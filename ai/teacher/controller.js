@@ -256,7 +256,10 @@ export function buildTeachingRequest(body = {}) {
   if (!['image_quiz', 'continue'].includes(mode)) parts.push(M.examFocus(exam));
   if (policy.step1_high_yield && !['recall', 'image_quiz'].includes(mode)) parts.push(M.examHighYield(exam));
   const wantsCards = /flash ?cards?/i.test(last.content);
-  if (wantsCards || (policy.flashcards && (mode === 'learn' || (mode === 'standard' && depth === 'comprehensive')))) parts.push(M.FLASHCARDS);
+  // Flashcards on means every full teaching answer ends with cards (not one-liners, and not
+  // case vignettes, where cards would give the answer away).
+  const cardModes = ['learn', 'standard', 'compare', 'reexplain', 'image', 'image_eval'];
+  if (wantsCards || (policy.flashcards && cardModes.includes(mode) && !(mode === 'standard' && depth === 'quick'))) parts.push(M.FLASHCARDS);
   if (policy.active_recall && mode === 'learn') parts.push(M.ACTIVE_RECALL_END);
   if (policy.ghana_context) parts.push(M.GHANA);
   if (mode === 'recall' || mode === 'case') parts.push(P.QUESTION_LEVELS);

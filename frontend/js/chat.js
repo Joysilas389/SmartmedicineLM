@@ -724,6 +724,14 @@ async function runAssistant(chat, userMsg, images, pinned) {
   enableHighlighting(node.querySelector('.prose'), `msg:${aiMsg.id}`);
   addSectionDials(node.querySelector('.prose'));
   addSourcesToggle(node, aiMsg);
+  // Lesson flashcards go straight into the deck (duplicates are skipped), unless turned off.
+  const deckEl = node.querySelector('.fc-deck');
+  if (deckEl?._cards?.length && state.settings.autoAddCards !== false && aiMsg.mode !== 'offline') {
+    const n = await addCards(deckEl._cards, { chatId: chat.id, topic: chat.title?.replace(/ — .*/, '') || '', concept: aiMsg.concept || '', system: aiMsg.system || '', source: 'lesson' });
+    aiMsg.cardsAdded = true;
+    markDeckAdded(deckEl, n);
+    if (n) toast(`${n} flashcard${n === 1 ? '' : 's'} added to your deck.`, 'success', 2500);
+  }
   aiMsg.cost = estimateCost(JSON.stringify(payload.messages).length + SYSTEM_PROMPT_CHARS, text.length, state.settings.prices || undefined);
   renderCost(node, aiMsg);
   await db.put('messages', aiMsg);
@@ -772,6 +780,7 @@ async function appendMessage(m, { streaming = false } = {}) {
       renderLessonCheck(el, m);
       renderCost(el, m);
       if (m.role === 'assistant' && !m.error) {
+        if (m.cardsAdded) markDeckAdded(el.querySelector('.fc-deck'));
         enableHighlighting(body, `msg:${m.id}`);
         addSectionDials(body);
         addSourcesToggle(el, m);
@@ -873,8 +882,9 @@ async function onThreadClick(e) {
       system: msg?.system || '',
       source: 'lesson',
     });
-    act.disabled = true;
-    act.innerHTML = `<i class="bi bi-check2 me-1"></i>Added ${n}`;
+    msg.cardsAdded = true;
+    await db.put('messages', msg);
+    markDeckAdded(deck, n);
     toast(`${n} card${n === 1 ? '' : 's'} added to your deck.`, 'success');
   } else if (act.dataset.action === 'explainback') {
     els.input.value = 'In my own words: ';
@@ -1284,4 +1294,12 @@ export async function startExplainBack(concept) {
   els.input.focus();
   els.input.setSelectionRange(els.input.value.length, els.input.value.length);
   toast('Explain it as if teaching a classmate, then send it to be graded.', 'info', 4000);
+}
+
+/** Shows that a lesson's cards are already in the deck. */
+function markDeckAdded(deckEl, n = null) {
+  const btn = deckEl?.querySelector('[data-action="save-cards"]');
+  if (!btn) return;
+  btn.disabled = true;
+  btn.innerHTML = `<i class="bi bi-check2 me-1"></i>${n == null ? 'In your deck' : n ? `Added ${n} to your deck` : 'Already in your deck'}`;
 }

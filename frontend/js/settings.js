@@ -99,6 +99,7 @@ export function renderSettings() {
       <h3>Answers</h3>
       ${row('setAnswerMode', 'How questions are answered', '"Save credits" answers every question from your own documents, earlier lessons and flashcards, with no AI cost. Switch back for full explanations.',
         select('setAnswerMode', s.answerMode || 'ai', [['ai', 'AI tutor (uses API credit)'], ['offline', 'Save credits: from my own material']]))}
+      ${row('setAutoCards', 'Add lesson flashcards to my deck automatically', 'Cards at the end of an answer go straight into Flashcards (duplicates are skipped). Turn off to add them yourself with "Add to my deck".', toggle('setAutoCards', s.autoAddCards !== false))}
       ${row('setFallback', 'Answer from my material if AI is unavailable', 'When credit runs out or the connection drops, you still get an answer built from your library and past lessons instead of an error.', toggle('setFallback', s.offlineFallback !== false))}
     </section>
 
@@ -164,6 +165,7 @@ export function renderSettings() {
     document.dispatchEvent(new CustomEvent('ai:status'));
   });
   on('setFallback', 'change', (e) => saveSettings({ offlineFallback: e.target.checked }));
+  on('setAutoCards', 'change', (e) => saveSettings({ autoAddCards: e.target.checked }));
   on('setGroupChats', 'change', (e) => {
     saveSettings({ chatGrouping: e.target.checked ? 'grouped' : 'flat' });
     document.dispatchEvent(new CustomEvent('chats:regroup'));

@@ -71,7 +71,7 @@ export const STEP1 = EXAM_HIGH_YIELD.step1; // kept for compatibility
 
 export const COMMIT = `Classify knowledge silently before teaching: things that must be understood get mechanisms; true foundation facts that cannot be derived go in [!MEMORY] callouts.`;
 
-export const FLASHCARDS = `Flashcards: end comprehensive lessons with 6–8 mechanism-based cards in a fenced block with the language "flashcards". Format each card as:
+export const FLASHCARDS = `Flashcards: ALWAYS end the answer with a fenced block with the language "flashcards": 6–8 cards after a full lesson, 3–5 after a shorter explanation. If you are running short of space, shorten earlier sections rather than leave the cards out, because the learner's spaced repetition depends on them. Format each card as:
 Q: question that requires reconstruction (e.g. "Why does loss of X cause increased Y?")
 A: concise mechanistic answer
 (blank line between cards). Avoid trivia such as "What gene causes X?".`;

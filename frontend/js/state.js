@@ -24,6 +24,7 @@ const DEFAULTS = {
   level: 'auto',
   rotation: 'none',
   answerMode: 'ai',
+  autoAddCards: true,
   offlineFallback: true,
   showCost: true,
   prices: { input: 3, output: 15 },

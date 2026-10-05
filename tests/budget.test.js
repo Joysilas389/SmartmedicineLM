@@ -52,3 +52,15 @@ test('explanatory answers always get enough room; the retry boost multiplies it,
   const boosted = buildTeachingRequest({ messages: [{ role: 'user', content: 'Explain breech presentation in detail' }], controls: { depth: 'standard', budgetBoost: 2.5 } });
   assert.equal(boosted.maxTokens, 15000);
 });
+
+test('with Flashcards on, every full teaching answer asks for cards; one-liners and cases do not', () => {
+  const has = (content, controls = {}) => /language "flashcards"/.test(buildTeachingRequest({ messages: [{ role: 'user', content }], controls }).system);
+  assert.ok(has("Explain to me the RCOG guidelines of breech presentation and it's management in detail"), 'the request that produced no cards');
+  assert.ok(has('Explain preload'));
+  assert.ok(has('Compare nephrotic vs nephritic syndrome'));
+  assert.ok(has('Teach me asthma from absolute zero'));
+  assert.ok(!has('What is the normal serum potassium?'), 'a one-line answer');
+  assert.ok(!has('Give me a clinical case on chest pain'), 'cards would give the case away');
+  assert.ok(!has('Explain preload', { policy: { flashcards: false } }), 'the setting is respected');
+  assert.match(buildTeachingRequest({ messages: [{ role: 'user', content: 'Explain preload' }] }).system, /shorten earlier sections rather than leave the cards out/);
+});
