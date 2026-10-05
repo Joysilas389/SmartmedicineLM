@@ -13,11 +13,16 @@
  */
 
 export class ProviderError extends Error {
-  constructor(message, status = 502) {
+  constructor(message, status = 502, code = undefined) {
     super(message);
     this.status = status;
+    this.code = code;
   }
 }
+
+/** Out of API credit / quota, as each provider words it. */
+export const isCreditError = (status, detail = '') =>
+  /credit balance|insufficient[_ ]quota|exceeded your current quota|billing|payment required|purchase credits|out of credits/i.test(detail) || status === 402;
 
 const encoder = new TextEncoder();
 
@@ -104,6 +109,8 @@ export function errorFromBody(status, text, providerName) {
       : status === 429
       ? ' The provider is rate-limiting requests; wait a moment and try again.'
       : '';
+  if (isCreditError(status, detail))
+    return new ProviderError(`${providerName} reports that your API credit has run out (${detail}). Top up your balance to restore AI answers.`, 402, 'NO_CREDIT');
   return new ProviderError(`${providerName} returned ${status}: ${detail}.${hint}`, 502);
 }
 

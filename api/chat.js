@@ -54,6 +54,6 @@ export default async function handler(req) {
     });
     return new Response(stream, { headers: { ...headers, 'x-provider': provider.id } });
   } catch (err) {
-    return json({ error: err.message || 'The model request failed.' }, err.status || 502);
+    return json({ error: err.message || 'The model request failed.', code: err.code }, err.status || 502);
   }
 }

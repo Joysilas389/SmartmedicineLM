@@ -23,6 +23,8 @@ const DEFAULTS = {
   exam: 'step1',
   level: 'auto',
   rotation: 'none',
+  answerMode: 'ai',
+  offlineFallback: true,
   showCost: true,
   prices: { input: 3, output: 15 },
   readAloud: false,

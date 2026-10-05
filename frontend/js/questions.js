@@ -413,6 +413,7 @@ async function requestQuestions(body, signal, onProgress) {
       const j = await res.json();
       msg = j.error || msg;
       if (j.code === 'LOGIN') document.dispatchEvent(new CustomEvent('account:signedout'));
+      if (j.code === 'NO_CREDIT') msg += ' Questions you already have still work with no credit: choose "Question bank" as the source, or use Practice for calculations.';
     } catch { /* not JSON */ }
     throw new Error(msg);
   }

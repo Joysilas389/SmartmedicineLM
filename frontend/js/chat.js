@@ -8,6 +8,7 @@ import { planFor, mergeLessonBlock, recordEvidence } from './knowledge-store.js'
 import { enableHighlighting } from './highlights.js';
 import { suggestPrompts, classifyInput, PROMPT_LIBRARY, firstPlaceholder } from './prompt-coach.js';
 import { graph } from './knowledge-store.js';
+import { offlineAnswer } from './offline-gather.js';
 import { estimateCost, formatUsd, SYSTEM_PROMPT_CHARS } from './cost.js';
 import { checkCitations } from './validators.js';
 import { search } from './retrieval.js';
@@ -33,7 +34,7 @@ let lastRequest = null;
 const BRAND_SVG = document.querySelector('.brand-mark')?.innerHTML || '';
 const MODE_LABEL = { auto: 'Auto', learn: 'Learn', review: 'Review', recall: 'Active recall' };
 const KNOW_LABEL = { hybrid: 'Hybrid', library: 'My library', general: 'General' };
-const TAG_LABEL = { learn: 'Learn', review: 'Review', recall: 'Active recall', concise: 'Direct answer', standard: 'Explain', image: 'Image', image_quiz: 'Image practice', image_eval: 'Image feedback', continue: 'Continued' };
+const TAG_LABEL = { learn: 'Learn', review: 'Review', recall: 'Active recall', concise: 'Direct answer', standard: 'Explain', image: 'Image', image_quiz: 'Image practice', image_eval: 'Image feedback', continue: 'Continued', offline: 'Offline · your material' };
 
 export function currentChat() {
   return state.chats.find((c) => c.id === state.currentChatId) || null;
@@ -512,6 +513,8 @@ async function runAssistant(chat, userMsg, images, pinned) {
 
   // ---- retrieval ----
   let sources = [];
+  let errCode = null;
+  let netFail = false;
   if (s.knowledgeMode !== 'general') {
     try {
       const readyIds = new Set(state.documents.filter((d) => d.status === 'ready').map((d) => d.id));
@@ -599,7 +602,8 @@ async function runAssistant(chat, userMsg, images, pinned) {
 
   // One automatic retry when the model used its whole budget before writing anything
   // (typically on reasoning). "Continue" would have nothing to continue in that case.
-  for (let attempt = 1; attempt <= 2; attempt++) {
+  const offlineChosen = s.answerMode === 'offline';
+  for (let attempt = 1; attempt <= 2 && !offlineChosen; attempt++) {
     try {
       const res = await fetch('/api/chat', {
         method: 'POST',
@@ -612,6 +616,7 @@ async function runAssistant(chat, userMsg, images, pinned) {
         try {
           const j = await res.json();
           msg = j.error || msg;
+          errCode = j.code || null;
           if (j.code === 'ACCESS_CODE') msg += ' Open Settings to add it.';
           if (j.code === 'LOGIN') document.dispatchEvent(new CustomEvent('account:signedout'));
         } catch { /* not JSON */ }
@@ -640,6 +645,7 @@ async function runAssistant(chat, userMsg, images, pinned) {
         text += text ? '\n\n*Stopped.*' : '*Stopped before a response arrived.*';
       } else {
         aiMsg.error = err.message || 'Something went wrong.';
+        netFail = err instanceof TypeError; // the network, not the model
       }
     } finally {
       clearTimeout(renderTimer);
@@ -658,6 +664,32 @@ async function runAssistant(chat, userMsg, images, pinned) {
   if (/\[\[SM:EMPTY\]\]/.test(text) && !text.replace(/\[\[SM:[A-Z]+\]\]/g, '').trim()) {
     text = '';
     aiMsg.error = 'The model used its whole length budget before writing anything, even after a retry with more room. Try asking for one part at a time (for example "the recommendations on mode of delivery"), or set Depth to Comprehensive in Settings.';
+  }
+  if (offlineChosen) {
+    // No request was made, so release the composer here (normally done after the request).
+    state.streaming = null;
+    setSending(false);
+  }
+  const fallback =
+    offlineChosen ||
+    (!text && aiMsg.error && s.offlineFallback !== false && (errCode === 'NO_CREDIT' || netFail || navigator.onLine === false));
+  if (fallback) {
+    const reason = offlineChosen
+      ? 'You chose to save AI credits (Settings → Answers).'
+      : errCode === 'NO_CREDIT'
+      ? 'Your AI credit has run out.'
+      : 'The AI service could not be reached (you may be offline).';
+    state.aiUnavailable = errCode === 'NO_CREDIT' ? 'credit' : offlineChosen ? null : 'network';
+    document.dispatchEvent(new CustomEvent('ai:status'));
+    const out = await offlineAnswer(userMsg.content, reason, { docIds: chat.docIds?.length ? chat.docIds : null });
+    text = out.markdown;
+    sources = out.sources;
+    aiMsg.error = undefined;
+    aiMsg.mode = 'offline';
+    setModeTag(node, 'offline');
+  } else if (text && state.aiUnavailable) {
+    state.aiUnavailable = null; // AI answered again
+    document.dispatchEvent(new CustomEvent('ai:status'));
   }
   if (/^\s*\[\[SM:REFUSED\]\]\s*$/.test(text)) {
     text = '';

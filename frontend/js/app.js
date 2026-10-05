@@ -170,6 +170,30 @@ function applySidebar() {
 }
 
 /* ---------------- model status pill ---------------- */
+/** The sidebar pill also says when answers are coming from your own material. */
+function renderAiStatus() {
+  const pill = $('#modelPill');
+  const text = $('#modelPillText');
+  if (!pill || !text) return;
+  if (state.settings.answerMode === 'offline') {
+    pill.classList.remove('ok');
+    pill.classList.add('warn');
+    text.textContent = 'Saving credits · own material';
+    pill.title = 'Questions are answered from your documents, lessons and flashcards (Settings → Answers).';
+  } else if (state.aiUnavailable === 'credit') {
+    pill.classList.remove('ok');
+    pill.classList.add('warn');
+    text.textContent = 'AI credit used up · offline answers';
+    pill.title = 'Top up your API credit to restore full AI answers.';
+  } else if (state.modelInfo) {
+    const m = state.modelInfo;
+    pill.classList.toggle('ok', m.configured);
+    pill.classList.toggle('warn', !m.configured);
+    text.textContent = m.configured ? m.model || m.name : 'Demo mode (no API key)';
+  }
+}
+document.addEventListener('ai:status', renderAiStatus);
+
 async function loadModelInfo() {
   const pill = $('#modelPill');
   const text = $('#modelPillText');
@@ -182,6 +206,7 @@ async function loadModelInfo() {
     pill.classList.toggle('warn', !m.configured);
     text.textContent = m.configured ? m.model || m.name : 'Demo mode (no API key)';
     pill.title = m.configured ? `${m.name} · ${m.model}` : 'Add an API key in Vercel to connect a model';
+    renderAiStatus();
   } catch {
     state.modelInfo = null;
     pill.classList.add('warn');

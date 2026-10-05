@@ -51,6 +51,12 @@ Built from the *SmartMedicineLM Engineering Specification* (83 sections). This r
 - **Chat tags**: tag chats and filter with `#tag` in the chat search.
 - **Offline**: once visited, flashcards, notebook, practice and saved lessons work without a connection (network-first, so updates are never hidden).
 
+### When AI credit runs out: offline answers
+
+If the provider reports that your credit has run out, or the AI service cannot be reached, a question is answered from **your own material** instead of failing: the most relevant sentences from your documents (recommendation language preferred; methods, references and footers excluded; distinctive words weighted over ubiquitous ones) with page citations, the most relevant paragraphs from lessons the AI already wrote for you, what the knowledge map says about the concept, and your related flashcards. Nothing is generated, so nothing can be invented. Settings → Answers can also switch to *Save credits* (always answer this way, no AI cost) or turn the fallback off. The sidebar shows "AI credit used up · offline answers" until AI answers work again. Questions you already have (Question bank), flashcards, Practice calculations, the notebook and search all work with no credit.
+
+Why not train a private model on the documents? Training or fine-tuning needs GPU time and money, and a trained model still blends what it absorbed and cannot cite the page a claim came from. Retrieval answers only from what is there, with sources, at no cost.
+
 ### Prompt coach
 
 As you type or paste, the app works out what you have (a topic, a passage from a book, a question vignette, lab values, a question) and offers the prompts most likely to produce understanding: for a vignette, *walk me through it*, *hint only, no answer*, *next best step* or *mechanism* depending on your exam, *what if one detail changed*; for a passage, *explain in plain language*, *what must I remember*, *what does it assume I know*; for a topic, prompts built from the knowledge graph such as *compare with its classic differential*, *why does it cause its hallmark finding* and *what do I need first*. The lightbulb in the composer opens a categorised library of prompt templates.

@@ -96,6 +96,13 @@ export function renderSettings() {
     </section>
 
     <section class="settings-section">
+      <h3>Answers</h3>
+      ${row('setAnswerMode', 'How questions are answered', '"Save credits" answers every question from your own documents, earlier lessons and flashcards, with no AI cost. Switch back for full explanations.',
+        select('setAnswerMode', s.answerMode || 'ai', [['ai', 'AI tutor (uses API credit)'], ['offline', 'Save credits: from my own material']]))}
+      ${row('setFallback', 'Answer from my material if AI is unavailable', 'When credit runs out or the connection drops, you still get an answer built from your library and past lessons instead of an error.', toggle('setFallback', s.offlineFallback !== false))}
+    </section>
+
+    <section class="settings-section">
       <h3>Cost of AI answers</h3>
       ${row('setShowCost', 'Show estimated cost under answers', 'An estimate from the length of what is sent and received (about 4 characters per token). Your provider\'s bill is the real figure.', toggle('setShowCost', s.showCost !== false))}
       <div class="price-row">
@@ -152,6 +159,11 @@ export function renderSettings() {
   on('setSched', 'change', (e) => saveSettings({ scheduler: e.target.value }));
   on('setLevel', 'change', (e) => saveSettings({ level: e.target.value }));
   on('setRotation', 'change', (e) => saveSettings({ rotation: e.target.value }));
+  on('setAnswerMode', 'change', (e) => {
+    saveSettings({ answerMode: e.target.value });
+    document.dispatchEvent(new CustomEvent('ai:status'));
+  });
+  on('setFallback', 'change', (e) => saveSettings({ offlineFallback: e.target.checked }));
   on('setGroupChats', 'change', (e) => {
     saveSettings({ chatGrouping: e.target.checked ? 'grouped' : 'flat' });
     document.dispatchEvent(new CustomEvent('chats:regroup'));
