@@ -1,5 +1,6 @@
 import { getProvider } from '../ai/providers/index.js';
 import { json } from './_http.js';
+import { donateUrl } from './_donate.js';
 
 export const config = { runtime: 'edge' };
 
@@ -15,5 +16,6 @@ export default async function handler() {
     fallback: p.fallback || null,
     questions: q.model !== p.model ? { name: q.name, model: q.model } : null,
     accessCodeRequired: Boolean(process.env.APP_ACCESS_CODE),
+    donate: donateUrl(process.env),
   });
 }

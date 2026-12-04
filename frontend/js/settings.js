@@ -138,6 +138,13 @@ export function renderSettings() {
       </div>
     </section>
 
+    ${state.modelInfo?.donate ? `<section class="settings-section support-section">
+      <h3><i class="bi bi-heart-fill me-1"></i>Support SmartMedicineLM</h3>
+      <p class="small text-body-secondary">SmartMedicineLM is free for students. Donations pay for the AI that writes your lessons, questions and illustrations, and keep it free for everyone preparing for the USMLE. Any amount helps.</p>
+      <a class="btn btn-sm btn-primary" href="${escapeHtml(state.modelInfo.donate)}" target="_blank" rel="noopener noreferrer"><i class="bi bi-heart me-1"></i>Donate</a>
+      <span class="small text-body-secondary ms-2">Mobile money or card · secure checkout by Paystack</span>
+    </section>` : ''}
+
     <section class="settings-section">
       <h3>About</h3>
       <p class="small text-body-secondary mb-0">SmartMedicineLM is an educational tool. It is not a substitute for professional clinical judgement, and it should not be used to make decisions about real patients.</p>

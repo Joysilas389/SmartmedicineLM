@@ -216,3 +216,15 @@ test('dialogue source text drops drawings and machine blocks', () => {
   assert.doesNotMatch(t, /svg|errors|\[S1\]|==|\[!MEMORY\]/);
   assert.match(t, /clue/);
 });
+
+/* ---- donations: only real Paystack links ---- */
+import { donateUrl } from '../api/_donate.js';
+test('donate link accepts only Paystack payment pages', () => {
+  assert.equal(donateUrl({}), null, 'no link → no button');
+  assert.equal(donateUrl({ PAYSTACK_DONATE_URL: 'https://paystack.com/pay/smartmedicinelm' }), 'https://paystack.com/pay/smartmedicinelm');
+  assert.equal(donateUrl({ PAYSTACK_DONATE_URL: ' https://paystack.shop/smartmedicinelm ' }), 'https://paystack.shop/smartmedicinelm');
+  assert.equal(donateUrl({ PAYSTACK_DONATE_URL: 'http://paystack.com/pay/x' }), null, 'https only');
+  assert.equal(donateUrl({ PAYSTACK_DONATE_URL: 'https://paystack.com.evil.example/pay/x' }), null);
+  assert.equal(donateUrl({ PAYSTACK_DONATE_URL: 'https://example.com/pay/x' }), null);
+  assert.equal(donateUrl({ PAYSTACK_DONATE_URL: 'not a url' }), null);
+});
