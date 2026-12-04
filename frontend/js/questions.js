@@ -11,6 +11,7 @@ import { parseQuestions, countStems } from './question-parse.js';
 import { graph, records, loadKnowledge, recordEvidence } from './knowledge-store.js';
 import { ERROR_TYPES, mastery, status, bottlenecks, errorBreakdown } from './learner-model.js';
 import { SYSTEMS } from './graph-seed.js';
+import { USMLE_SUBJECTS } from './subjects.js';
 import { search } from './retrieval.js';
 import { renderMessage } from './render.js';
 import { addCards } from './flashcards.js';
@@ -27,7 +28,7 @@ let block = null; // active block record
 let bank = new Map(); // questionId -> question
 let timer = null;
 let generating = null; // AbortController
-let form = { exam: null, source: 'topics', topic: '', system: '', count: 5, mode: 'tutor', difficulty: 'mixed', docId: '', sourceLocked: false };
+let form = { exam: null, source: 'topics', topic: '', system: '', subject: '', count: 5, mode: 'tutor', difficulty: 'mixed', docId: '', sourceLocked: false };
 
 const page = () => $('#questionsPage');
 
@@ -147,6 +148,8 @@ function sourceFields(docs, unseen, missedCount) {
         <input class="form-control form-control-sm" id="qTopic" list="conceptList" placeholder="e.g. nephrotic syndrome, or leave blank" value="${escapeHtml(form.topic)}"><datalist id="conceptList">${conceptOptions}</datalist></div>
       <div><label class="form-label small" for="qSystem">System</label>
         <select class="form-select form-select-sm" id="qSystem"><option value="">All systems</option>${SYSTEMS.map((s) => `<option ${form.system === s ? 'selected' : ''}>${escapeHtml(s)}</option>`).join('')}</select></div>
+      <div><label class="form-label small" for="qSubject">Subject</label>
+        <select class="form-select form-select-sm" id="qSubject"><option value="">All subjects</option>${USMLE_SUBJECTS.map((s) => `<option ${form.subject === s ? 'selected' : ''}>${escapeHtml(s)}</option>`).join('')}</select></div>
     </div>`;
   if (form.source === 'weak') {
     const weak = weakTopics();
@@ -190,6 +193,7 @@ function readForm() {
   const v = (id) => $(id, p)?.value;
   form.topic = (v('#qTopic') ?? v('#qDocTopic') ?? form.topic ?? '').trim();
   form.system = v('#qSystem') ?? form.system;
+  form.subject = v('#qSubject') ?? form.subject;
   form.count = Number(v('#qCount') || form.count);
   form.exam = examKey(v('#qExam') || form.exam || currentExam());
   form.mode = v('#qMode') || form.mode;
@@ -279,6 +283,7 @@ async function startBlock() {
       const t = form.topic ? graph.find(form.topic) || graph.match(form.topic) : null;
       topics = form.topic ? [{ name: t?.name || form.topic, system: t?.system || form.system }] : randomConcepts(form.system, Math.min(count, 6));
       label = form.topic ? t?.name || form.topic : form.system ? `${form.system} (mixed)` : 'Mixed systems';
+      if (form.subject) label = `${form.subject} · ${label}`;
     } else if (form.source === 'weak') {
       topics = weakTopics();
       if (!topics.length) return toast('No weak areas yet. Try a Topics block first.', 'warning');
@@ -292,7 +297,7 @@ async function startBlock() {
       label = `${state.documents.find((d) => d.id === form.docId)?.title || 'Document'}${form.topic ? ` · ${form.topic}` : ''}`;
     }
     const recent = (await db.all('questions')).sort((a, b) => b.createdAt - a.createdAt).slice(0, 30).map((q) => q.stem.slice(0, 90));
-    request = { task: 'questions', exam: form.exam || currentExam(), topics, sources, sourceLocked: form.source === 'library' && form.sourceLocked, difficulty: form.difficulty, focusErrors, avoid: recent };
+    request = { task: 'questions', exam: form.exam || currentExam(), topics, sources, sourceLocked: form.source === 'library' && form.sourceLocked, difficulty: form.difficulty, focusErrors, avoid: recent, subject: form.source === 'library' ? '' : form.subject };
   }
 
   for (const old of (await db.all('blocks')).filter((b) => b.status === 'active' && !Object.values(b.answers || {}).some((x) => x.chosen)))
@@ -469,7 +474,7 @@ function renderSession() {
     </div>
     <div class="q-nav" id="qNav"></div>
     <article class="q-card">
-      <div class="q-meta">${escapeHtml(q.system || '')}${q.difficulty ? ` · ${q.difficulty}` : ''}</div>
+      <div class="q-meta">${escapeHtml([q.subject, q.system].filter(Boolean).join(' · '))}${q.difficulty ? ` · ${q.difficulty}` : ''}</div>
       <p class="q-stem">${escapeHtml(q.stem)}</p>
       <div class="q-options" role="radiogroup" aria-label="Answer options">
         ${q.options.map((o) => optionHtml(q, o, a, reveal)).join('')}

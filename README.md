@@ -53,6 +53,9 @@ Built from the *SmartMedicineLM Engineering Specification* (83 sections). This r
 - **Owner dashboard** (`OWNER_EMAIL` only): total accounts, new and active learners, feedback inbox, and approval of reviews. Reviews appear on the home page only after you approve them, and only when their author allowed it.
 - **Add to Home Screen:** installs like an app on Android (one tap), iPhone/iPad (guided Share → Add to Home Screen) and computers.
 - **Visits:** Vercel Web Analytics (enable it in the project's Analytics tab).
+- **Steps and subjects:** the home page covers Step 1, Step 2 CK and Step 3. Flashcard decks and the Questions page use the 13 Step 1 subjects as question banks list them (Anatomy … Physiology), alongside organ systems.
+- **Share:** WhatsApp, Telegram, Facebook, X, LinkedIn, email, copy link or the phone's share sheet, on the home page and in the app (account menu / Me tab). Shared links show a preview card.
+- **Answers that fit:** every answer is told how much room it has and plans to finish cleanly; if one still runs out, the app fetches the rest automatically (up to two rounds) into the same message.
 
 ### Web evidence when your library has nothing
 - Library passages count as sources only when they share the question's distinctive terms (or match it strongly by meaning), so an unrelated note no longer gets forced into an answer.

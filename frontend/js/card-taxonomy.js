@@ -6,6 +6,8 @@
  * Pure functions (no DOM, no storage) so they can be tested directly.
  */
 
+import { USMLE_SUBJECTS } from './subjects.js';
+
 export const CATEGORIES = {
   basic: { label: 'Foundational & basic science', icon: 'bi-diagram-2' },
   clinical: { label: 'Clinical specialties', icon: 'bi-hospital' },
@@ -13,14 +15,23 @@ export const CATEGORIES = {
 
 /** Deck order within each category. */
 export const DECKS = {
-  basic: ['Anatomy', 'Physiology', 'Biochemistry & Genetics', 'Pathology', 'Pharmacology', 'Microbiology', 'Immunology', 'Behavioural science', 'General principles'],
+  // The USMLE Step 1 subjects, in the order question banks such as UWorld list them.
+  basic: USMLE_SUBJECTS.concat('General principles'),
   clinical: [
     'Cardiology', 'Pulmonology', 'Nephrology', 'Endocrinology', 'Gastroenterology & Hepatology', 'Hematology & Oncology', 'Infectious disease',
     'Neurology', 'Psychiatry', 'Obstetrics & Gynecology', 'Pediatrics', 'Surgery & Emergency', 'Musculoskeletal & Rheumatology', 'Dermatology',
     'Preventive medicine, Biostatistics & Ethics', 'General clinical',
   ],
 };
-export const deckCategory = (deck) => (DECKS.basic.includes(deck) ? 'basic' : 'clinical');
+export const deckCategory = (deck) => (DECKS.basic.includes(normaliseDeck(deck)) ? 'basic' : 'clinical');
+
+/** Decks saved under earlier names keep working. */
+const LEGACY_DECKS = { 'Behavioural science': 'Behavioral science', 'Biochemistry & Genetics': 'Biochemistry' };
+const GENETIC = /\b(inherit\w*|autosomal|x[- ]linked|chromosom\w*|gene\b|genes\b|allele|trinucleotide|karyotype|imprinting|mosaicism|penetrance|hardy[- ]weinberg|mutation)\b/i;
+export function normaliseDeck(deck, card = null) {
+  if (deck === 'Biochemistry & Genetics' && card && GENETIC.test(`${card.q || ''} ${card.a || ''}`)) return 'Genetics';
+  return LEGACY_DECKS[deck] || deck;
+}
 
 /** A knowledge-graph system maps to a clinical deck (used when the card is clinical). */
 const SYSTEM_TO_CLINICAL = {
@@ -49,11 +60,16 @@ const DISCIPLINE_RULES = [
   ['Pharmacology', /\b(drug|dose|dosing|half[- ]life|receptor (agonist|antagonist)|agonist|antagonist|inhibitor of|blocks? the .*receptor|pharmacokinetic|pharmacodynamic|first[- ]pass|cyp\d|adverse effect|side effect|contraindicat\w+|toxicity of|antidote|mechanism of action)\b/i],
   ['Microbiology', /\b(bacteri\w*|virus\w*|viral|fungal|fungus|parasit\w*|protozo\w*|helminth|gram[- ](positive|negative)|culture|organism|toxin|spore|capsule|biofilm|antibiotic resistance|pathogen)\b/i],
   ['Immunology', /\b(antibod\w*|antigen|immunoglobulin|complement|t[- ]cell|b[- ]cell|mhc|hla|cytokine|interleukin|hypersensitivity|autoimmun\w*|vaccine response|immunodeficien\w*)\b/i],
-  ['Biochemistry & Genetics', /\b(enzyme|substrate|cofactor|coenzyme|vitamin|deficiency of vitamin|glycolysis|gluconeogenesis|krebs|citric acid cycle|beta[- ]oxidation|urea cycle|amino acid|nucleotide|purine|pyrimidine|dna|rna|transcription|translation|mutation|inherit\w*|autosomal|x[- ]linked|chromosom\w*|gene\b|allele|trinucleotide)\b/i],
+  ['Biostatistics', /\b(sensitivity|specificity|predictive value|likelihood ratio|odds ratio|relative risk|number needed to (treat|harm)|confidence interval|p[- ]value|type (i|ii|1|2) error|statistical power|study design|cohort study|case[- ]control|randomi[sz]ed|bias\b|confound\w*|incidence|prevalence)\b/i],
+  ['Embryology', /\b(embryo\w*|fetal development|pharyngeal (arch|pouch|cleft)|neural (tube|crest)|somite|gastrulation|germ layer|ectoderm|mesoderm|endoderm|derivative of|develops from)\b/i],
+  ['Genetics', GENETIC],
+  ['Biochemistry', /\b(enzyme|substrate|cofactor|coenzyme|vitamin|deficiency of vitamin|glycolysis|gluconeogenesis|krebs|citric acid cycle|beta[- ]oxidation|urea cycle|amino acid|nucleotide|purine|pyrimidine|dna|rna|transcription|translation|glycogen|lysosomal storage)\b/i],
   ['Anatomy', /\b(anatom\w*|nerve|innervat\w*|artery|arterial supply|vein|venous drainage|muscle|ligament|foramen|fossa|dermatome|lymphatic drainage|origin and insertion|course of the)\b/i],
-  ['Pathology', /\b(histolog\w*|biopsy|gross specimen|morpholog\w*|necrosis|apoptosis|dysplasia|metaplasia|neoplas\w*|carcinoma|sarcoma|granuloma|amyloid|inclusion bod\w*|stain\w*|microscop\w*)\b/i],
+  ['Histology', /\b(histolog\w*|epitheli\w* type|cell junction|tight junction|desmosome|hemidesmosome|organelle|cilia|microvilli|basement membrane|stain(s|ed)? for normal|normal tissue)\b/i],
+  ['Pathology', /\b(biopsy|gross specimen|morpholog\w*|necrosis|apoptosis|dysplasia|metaplasia|neoplas\w*|carcinoma|sarcoma|granuloma|amyloid|inclusion bod\w*|stain\w*|microscop\w*)\b/i],
   ['Physiology', /\b(physiolog\w*|homeostas\w*|feedback|gradient|pressure|compliance|resistance|filtration|reabsorb\w*|secret\w*|action potential|depolaris\w*|depolariz\w*|contractility|preload|afterload|cardiac output|osmo\w*|oncotic|clearance|ventilation|perfusion|shunt)\b/i],
-  ['Behavioural science', /\b(behaviou?ral|psychosocial|grief|coping|defen[cs]e mechanism|developmental milestone|learning theory)\b/i],
+  ['Pathophysiology', /\b(pathophysiolog\w*|pathogenesis|mechanism of (disease|injury|the (symptom|sign|finding))|why does .* (cause|lead to|result in) (the )?(symptom|sign|edema|hypo\w*|hyper\w*))\b/i],
+  ['Behavioral science', /\b(behaviou?ral|psychosocial|grief|coping|defen[cs]e mechanism|developmental milestone|learning theory)\b/i],
 ];
 
 /* Cues that a card is about caring for a patient rather than the science underneath. */
@@ -111,7 +127,7 @@ export function classifyCard(card, concept = null) {
 export function groupCards(cards, now = Date.now()) {
   const byDeck = new Map();
   for (const c of cards) {
-    const deck = c.deck || 'General principles';
+    const deck = normaliseDeck(c.deck || 'General principles', c);
     const entry = byDeck.get(deck) || { deck, category: c.category || deckCategory(deck), cards: [], due: 0 };
     entry.cards.push(c);
     if ((c.due || 0) <= now) entry.due++;

@@ -8,7 +8,7 @@ test('basic-science cards land in their discipline, whatever organ they concern'
   assert.equal(deckOf('How does spironolactone work?', 'It blocks the mineralocorticoid receptor.').deck, 'Pharmacology');
   assert.equal(deckOf('Which organism causes rice-water stools?', 'Vibrio cholerae, via its toxin.').deck, 'Microbiology');
   assert.equal(deckOf('What does MHC class II present?', 'Extracellular antigen to CD4 T cells.').deck, 'Immunology');
-  assert.equal(deckOf('Why does thiamine deficiency impair the citric acid cycle?', 'It is a cofactor.').deck, 'Biochemistry & Genetics');
+  assert.equal(deckOf('Why does thiamine deficiency impair the citric acid cycle?', 'It is a cofactor.').deck, 'Biochemistry');
   assert.equal(deckOf('What is the innervation of the diaphragm?', 'The phrenic nerve, C3-C5.').deck, 'Anatomy');
   assert.equal(deckOf('What does effacement of podocyte foot processes look like on microscopy?', 'Only on electron microscopy.').deck, 'Pathology');
   assert.equal(deckOf('Why does raising preload increase stroke volume?', 'Frank-Starling: more overlap of filaments.').deck, 'Physiology');
@@ -48,12 +48,30 @@ test('grouping keeps a fixed order, splits the two categories and counts what is
     { id: 'e', deck: 'Unlabelled deck', category: 'clinical', due: now + 1 },
   ];
   const g = groupCards(cards, now);
-  assert.deepEqual(g.basic.map((x) => x.deck), ['Physiology', 'Pharmacology'], 'fixed order, not insertion order');
+  assert.deepEqual(g.basic.map((x) => x.deck), ['Pharmacology', 'Physiology'], 'fixed (subject) order, not insertion order');
   assert.deepEqual(g.clinical.map((x) => x.deck), ['Cardiology', 'Unlabelled deck'], 'unknown decks come last');
-  assert.equal(g.basic[0].cards.length, 2);
-  assert.equal(g.basic[0].due, 1);
+  assert.equal(g.basic[1].cards.length, 2);
+  assert.equal(g.basic[1].due, 1);
   assert.equal(g.clinical[0].due, 1);
   assert.equal(deckCategory('Cardiology'), 'clinical');
   assert.equal(deckCategory('Anatomy'), 'basic');
   assert.ok(DECKS.basic.length + DECKS.clinical.length >= 20);
+});
+
+test('decks follow the USMLE Step 1 subjects, and old deck names still group correctly', async () => {
+  const { USMLE_SUBJECTS } = await import('../frontend/js/subjects.js');
+  const server = await import('../ai/subjects.js');
+  assert.deepEqual(server.USMLE_SUBJECTS, USMLE_SUBJECTS, 'browser and server lists match');
+  assert.equal(USMLE_SUBJECTS.length, 13);
+  for (const s of USMLE_SUBJECTS) assert.equal(deckCategory(s), 'basic');
+  const deckOf = (q, a) => classifyCard({ q, a }).deck;
+  assert.equal(deckOf('What is the inheritance pattern of cystic fibrosis?', 'Autosomal recessive.'), 'Genetics');
+  assert.equal(deckOf('What does the first pharyngeal arch give rise to?', 'Muscles of mastication.'), 'Embryology');
+  assert.equal(deckOf('How do you calculate sensitivity?', 'True positives over all with disease.'), 'Biostatistics');
+  const g = groupCards([
+    { id: 'x', deck: 'Biochemistry & Genetics', category: 'basic', q: 'Which enzyme is deficient?', a: 'G6PD', due: 0 },
+    { id: 'y', deck: 'Biochemistry & Genetics', category: 'basic', q: 'Inheritance of Huntington disease?', a: 'Autosomal dominant', due: 0 },
+    { id: 'z', deck: 'Behavioural science', category: 'basic', q: 'Defence mechanisms?', a: '…', due: 0 },
+  ]);
+  assert.deepEqual(g.basic.map((d) => d.deck), ['Behavioral science', 'Biochemistry', 'Genetics']);
 });

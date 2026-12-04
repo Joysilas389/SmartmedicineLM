@@ -7,6 +7,8 @@
 import { mountMonitor } from './monitor.js';
 import { mountReviews } from './review-carousel.js';
 import { refreshInstallButtons } from './install.js';
+import { shareButtonsHtml, initShare, wireShare } from './social-share.js';
+import { USMLE_SUBJECTS } from './subjects.js';
 
 const DEMO_Q = 'A 24-year-old with type 1 diabetes has polyuria, fruity breath and deep, rapid breathing. Why is she breathing like that?';
 const DEMO_A = [
@@ -23,7 +25,7 @@ export function renderLanding(el, { onAuth, donate = null } = {}) {
   <header class="ld-head" id="ldHead">
     <a class="ld-brand" href="#top" aria-label="SmartMedicineLM">
       <img src="assets/icons/icon.svg" width="30" height="30" alt=""><span>SmartMedicine<span class="lm">LM</span></span></a>
-    <nav class="ld-links" aria-label="Page sections"><a href="#why">Why</a><a href="#how">How it works</a><a href="#inside">Inside</a><a href="#reviews">Reviews</a></nav>
+    <nav class="ld-links" aria-label="Page sections"><a href="#why">Why</a><a href="#how">How it works</a><a href="#subjects">Step 1 · 2 · 3</a><a href="#reviews">Reviews</a></nav>
     <div class="ld-head-actions">
       <a class="ld-support ${donate ? '' : 'd-none'}" data-donate href="${donate || '#'}" target="_blank" rel="noopener noreferrer" title="Support SmartMedicineLM"><i class="bi bi-heart-fill"></i><span>Support</span></a>
       <button class="btn btn-sm ld-ghost" type="button" data-auth="login">Sign in</button>
@@ -35,8 +37,9 @@ export function renderLanding(el, { onAuth, donate = null } = {}) {
     <section class="ld-hero">
       <div class="ld-hero-copy">
         <span class="ld-pill reveal"><span class="dot"></span>Early access · shaped by your feedback</span>
+        <div class="ld-steps-pills reveal" aria-label="Exams covered"><span>USMLE Step 1</span><span>Step 2 CK</span><span>Step 3</span></div>
         <h1 class="reveal">Understand it.<br><span class="ld-grad">Then remember it.</span></h1>
-        <p class="ld-lead reveal">USMLE material is hyper-condensed. SmartMedicineLM turns those dense resources into clear teaching built from first principles, from the sources <em>you</em> choose. No oversimplification, and no getting lost in detail.</p>
+        <p class="ld-lead reveal">USMLE material is hyper-condensed. SmartMedicineLM turns those dense resources into clear teaching built from first principles, from the sources <em>you</em> choose, and makes abstract concepts easy to picture. No oversimplification, and no getting lost in detail.</p>
         <div class="ld-ctas reveal">
           <button class="btn btn-primary btn-lg" type="button" data-auth="signup">Create free account <i class="bi bi-arrow-right ms-1"></i></button>
           <button class="btn btn-lg ld-ghost" type="button" data-auth="login">Sign in</button>
@@ -60,6 +63,7 @@ export function renderLanding(el, { onAuth, donate = null } = {}) {
         <article class="ld-card reveal"><i class="bi bi-layers-half"></i><h3>Synthesises dense resources</h3><p>Upload your notes, PDFs and review books. SmartMedicineLM pulls the scattered facts together into one coherent explanation, with page-level citations back to your source.</p></article>
         <article class="ld-card reveal"><i class="bi bi-shield-check"></i><h3>Teaches from sources you control</h3><p>Lock it to your own library, or let it check reputable guidelines and references when your library has nothing on a topic. You always see where each claim comes from.</p></article>
         <article class="ld-card reveal"><i class="bi bi-diagram-3"></i><h3>First principles, the right depth</h3><p>Every topic is rebuilt from the mechanism up: never oversimplified, never buried in trivia. You learn why, so the what sticks.</p></article>
+        <article class="ld-card reveal"><i class="bi bi-lightbulb"></i><h3>Abstract made concrete</h3><p>Acid–base, pressure–volume loops, receptor signalling, immune cascades: the hard-to-picture topics are shown with diagrams, live models and everyday analogies until they click.</p></article>
       </div>
     </section>
 
@@ -91,6 +95,18 @@ export function renderLanding(el, { onAuth, donate = null } = {}) {
       </div>
     </section>
 
+    <section class="ld-section ld-subjects" id="subjects">
+      <div class="ld-kicker reveal">Built for every step</div>
+      <h2 class="reveal">Study for Step 1, Step 2 CK and Step 3</h2>
+      <div class="ld-exams">
+        <article class="ld-exam reveal"><b>Step 1</b><p>Mechanisms and the basic sciences behind disease, organised by subject and organ system.</p></article>
+        <article class="ld-exam reveal"><b>Step 2 CK</b><p>Clinical reasoning: diagnosis, next best step and management, with the science that explains it.</p></article>
+        <article class="ld-exam reveal"><b>Step 3</b><p>Patient management over time: long-term care, prognosis and practice-based decisions.</p></article>
+      </div>
+      <p class="ld-subjects-lead reveal">Step 1 subjects, grouped the way question banks list them:</p>
+      <div class="ld-subject-chips reveal">${USMLE_SUBJECTS.map((s) => `<span>${s}</span>`).join('')}</div>
+    </section>
+
     <section class="ld-section ld-early reveal">
       <div class="ld-early-card">
         <i class="bi bi-stars"></i>
@@ -118,13 +134,25 @@ export function renderLanding(el, { onAuth, donate = null } = {}) {
       <h2>Stop memorising what you don't understand.</h2>
       <div class="ld-ctas center"><button class="btn btn-primary btn-lg" type="button" data-auth="signup">Create free account</button>
         <button class="btn btn-lg ld-ghost" type="button" data-install><i class="bi bi-plus-square me-1"></i>Add to Home Screen</button></div>
+      <div class="ld-share"><p>Share it with your study group</p>${shareButtonsHtml()}</div>
+    </section>
+
+    <section class="ld-section ld-disclaimer-box reveal" id="disclaimer" aria-labelledby="disclaimerTitle">
+      <div class="ld-note"><i class="bi bi-info-circle"></i><div>
+        <h2 id="disclaimerTitle">Please read</h2>
+        <ul>
+          <li><b>For education only.</b> SmartMedicineLM helps you learn and revise. It is not medical advice and must not be used to diagnose or treat real patients.</li>
+          <li><b>AI can make mistakes.</b> Answers are generated by AI and may be incomplete, out of date or wrong. Check important facts against your textbooks, guidelines and the cited sources, and use "Report an error" when you find one.</li>
+          <li><b>Not affiliated.</b> SmartMedicineLM is independent. It is not affiliated with or endorsed by the USMLE program (FSMB and NBME), UWorld or any other question bank or publisher. USMLE is a registered trademark of the FSMB and NBME.</li>
+          <li><b>Your materials stay yours.</b> Upload only content you have the right to use; it is used to teach you, not shown to other learners.</li>
+        </ul></div></div>
     </section>
   </main>
 
   <footer class="ld-foot">
     <div><b>SmartMedicine<span class="lm">LM</span></b> · learn medicine from first principles</div>
     <div class="ld-foot-links"><a href="#why">Why</a><a href="#how">How it works</a><a data-donate class="${donate ? '' : 'd-none'}" href="${donate || '#'}" target="_blank" rel="noopener noreferrer">Support</a><button type="button" data-auth="login">Sign in</button></div>
-    <p class="ld-disclaimer">An educational tool. It is not a substitute for professional clinical judgement and must not be used for decisions about real patients.</p>
+    <p class="ld-disclaimer">An educational tool, not medical advice. AI answers can be wrong; verify with trusted sources. Not affiliated with the USMLE program, NBME, FSMB or UWorld. <a href="#disclaimer">Full disclaimer</a></p>
   </footer>`;
 
   // actions
@@ -168,6 +196,8 @@ export function renderLanding(el, { onAuth, donate = null } = {}) {
     items.forEach((x) => io.observe(x));
   }
 
+  initShare(el);
+  wireShare();
   mountMonitor(el.querySelector('#ldMonitor'));
   playDemo(el.querySelector('#ldDemo'), still);
   refreshInstallButtons();

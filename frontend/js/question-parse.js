@@ -1,3 +1,4 @@
+import { USMLE_SUBJECTS } from './subjects.js';
 /*
  * Turns the model's question JSON into validated question records.
  * Tolerates code fences, leading text and truncated output (keeps every complete question),
@@ -90,6 +91,7 @@ export function normalizeQuestion(q, { rand = Math.random, uid = () => Math.rand
     id: `q_${uid()}`,
     concept: str(q.concept, 80) || 'General',
     system: str(q.system, 60),
+    subject: USMLE_SUBJECTS.includes(q.subject) ? q.subject : '',
     difficulty: ['easy', 'medium', 'hard'].includes(q.difficulty) ? q.difficulty : 'medium',
     stem,
     options: shuffled,

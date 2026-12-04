@@ -69,9 +69,9 @@ test('the three menus agree', () => {
 
 test('account menu shows what applies', () => {
   const ids = (o) => accountItems(o).filter((x) => !x.divider).map((x) => x.id);
-  assert.deepEqual(ids({}), ['settings']);
-  assert.deepEqual(ids({ enabled: true }), ['settings', 'signin']);
-  assert.deepEqual(ids({ enabled: true, user: { email: 'a' }, donate: 'https://paystack.shop/pay/x', installable: true }), ['settings', 'install', 'feedback', 'support', 'signout']);
+  assert.deepEqual(ids({}), ['settings', 'share']);
+  assert.deepEqual(ids({ enabled: true }), ['settings', 'share', 'signin']);
+  assert.deepEqual(ids({ enabled: true, user: { email: 'a' }, donate: 'https://paystack.shop/pay/x', installable: true }), ['settings', 'install', 'feedback', 'share', 'support', 'signout']);
   assert.ok(ids({ enabled: true, user: { email: 'a', owner: true } }).includes('inbox'));
 });
 
@@ -124,4 +124,39 @@ test('install path per device', () => {
   assert.equal(installKind(android, { standalone: false, canPrompt: false }), 'android-menu');
   assert.equal(installKind(ipad, { standalone: false, canPrompt: false, touchMac: false }), 'desktop-menu');
   assert.equal(installKind(iphone, { standalone: true }), 'installed');
+});
+
+test('share links point at the site with a clear message', async () => {
+  const { shareLink, SHARE_URL } = await import('../frontend/js/social-share.js');
+  assert.match(shareLink('whatsapp'), /^https:\/\/wa\.me\/\?text=.*smartmedicinelm\.vercel\.app/);
+  assert.match(shareLink('telegram'), /^https:\/\/t\.me\/share\/url\?url=https%3A%2F%2Fsmartmedicinelm/);
+  assert.match(shareLink('facebook'), /facebook\.com\/sharer/);
+  assert.match(shareLink('x'), /^https:\/\/x\.com\/intent\/post/);
+  assert.match(shareLink('email'), /^mailto:/);
+  assert.equal(shareLink('nope'), undefined);
+  assert.equal(SHARE_URL, 'https://smartmedicinelm.vercel.app/');
+});
+
+test('questions can focus on one Step 1 subject', async () => {
+  const { buildQuestionRequest } = await import('../ai/tasks/questions.js');
+  const r = buildQuestionRequest({ subject: 'Embryology', count: 3 });
+  assert.ok(!r.error);
+  assert.match(JSON.stringify(r.messages), /Subject: Embryology/);
+  assert.match(r.system + JSON.stringify(r.messages), /"subject"/);
+  const bad = buildQuestionRequest({ subject: 'Astrology', count: 3 });
+  assert.ok(bad.error, 'unknown subject is ignored, so a topic is still required');
+  const { normalizeQuestion } = await import('../frontend/js/question-parse.js').catch(() => ({}));
+  if (normalizeQuestion) {
+    const q = normalizeQuestion({ stem: 'A 23-year-old woman presents with a neck mass that moves upward on tongue protrusion. What is it?', subject: 'Embryology', options: [{ text: 'Thyroglossal duct cyst', correct: true }, { text: 'Branchial cleft cyst' }, { text: 'Cystic hygroma' }, { text: 'Lymphoma' }] });
+    assert.equal(q?.subject, 'Embryology');
+  }
+});
+
+test('answers know their room, so they finish cleanly', async () => {
+  const { buildTeachingRequest, lengthGuide } = await import('../ai/teacher/controller.js');
+  const r = buildTeachingRequest({ messages: [{ role: 'user', content: 'Explain the renin-angiotensin system' }], controls: {} });
+  assert.match(r.system, /LENGTH: you have room for about \d+ words/);
+  assert.match(r.system, /never stop mid-sentence/);
+  assert.equal(lengthGuide('concise', 2000), '');
+  assert.match(lengthGuide('continue', 8000), /more words of room/);
 });

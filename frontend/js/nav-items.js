@@ -62,6 +62,7 @@ export function accountItems({ enabled = false, user = null, donate = null, inst
   if (installable) items.push({ id: 'install', icon: 'bi-plus-square', label: 'Add to Home Screen' });
   if (user) items.push({ id: 'feedback', icon: 'bi-chat-heart', label: 'Send feedback' });
   if (user?.owner) items.push({ id: 'inbox', icon: 'bi-inbox', label: 'Owner dashboard', href: '#/feedback' });
+  items.push({ id: 'share', icon: 'bi-share', label: 'Share SmartMedicineLM' });
   if (donate) items.push({ id: 'support', icon: 'bi-heart-fill', label: 'Support SmartMedicineLM', href: donate, external: true, tone: 'support' });
   if (enabled && user) items.push({ divider: true }, { id: 'signout', icon: 'bi-box-arrow-right', label: 'Sign out' });
   if (enabled && !user) items.push({ divider: true }, { id: 'signin', icon: 'bi-person', label: 'Sign in' });
