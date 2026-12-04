@@ -118,7 +118,7 @@ function modeInstructions(mode, depth, policy, imageKind = 'auto', exam = 'step1
 
   switch (mode) {
     case 'continue':
-      return `MODE: CONTINUE. Your previous answer was cut off by the length limit. Continue exactly where it stopped, in the same format and depth. Do not repeat what was already written and do not restart the lesson. If it stopped inside a code block (a chain, mermaid diagram or flashcards), start that block again from its opening fence and write it completely.`;
+      return `MODE: CONTINUE. Your previous answer (the last assistant message) was cut off by the length limit. Your reply will be joined directly onto its last character, so begin with the very next words of the answer, mid-sentence if it stopped mid-sentence, and keep the same format and depth. Do not repeat, summarise or introduce anything already written, do not restart the lesson or a section, and add no preface such as "Continuing…". If it stopped inside an unfinished fenced block (a chain, mermaid diagram or flashcards), start that block again from its opening fence and write it completely; a block that is already closed is finished.`;
     case 'learn':
       return `MODE: LEARN FROM ZERO. ${depthLine}
 Assume the learner may know nothing about this topic. Follow these layers in order, using them as "##" headings (skip any that truly do not apply to this topic):

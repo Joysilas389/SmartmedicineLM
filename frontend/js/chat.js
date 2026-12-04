@@ -17,6 +17,7 @@ import { uploadFiles } from './library.js';
 import { addCards } from './flashcards.js';
 import { openBookletSetup, bookletOpening, bookletBarHtml, printPages } from './booklet.js';
 import { questionHeadings, questionsDone, nextRange } from './booklet-pure.js';
+import { continuationBase, stitch } from './continue-text.js';
 
 const els = {};
 const composer = { images: [], pinned: null, uploads: new Map(), imageKind: 'auto', imageTask: 'explain' };
@@ -738,8 +739,14 @@ async function runAssistant(chat, userMsg, images, pinned) {
     return;
   }
 
-  const { citedTags } = await renderMessage(body, text, { final: true, sources, booklet: aiMsg.mode === 'booklet' });
   if (aiMsg.mode === 'booklet') aiMsg.bookletTurn = userMsg.bookletTurn || true;
+  await finishAnswer({ chat, node, aiMsg, text, sources, inputChars: JSON.stringify(payload.messages).length });
+}
+
+/** Everything after the final text is known: render, citations, concepts, cards, cost, save. */
+async function finishAnswer({ chat, node, aiMsg, text, sources, inputChars, outChars = null, addCost = false }) {
+  const body = node.querySelector('.prose');
+  const { citedTags } = await renderMessage(body, text, { final: true, sources, booklet: aiMsg.mode === 'booklet' });
   const check = checkCitations(citedTags, sources);
   const used = sources.filter((s2) => check.valid.includes(s2.tag));
   aiMsg.sources = (used.length ? used : sources).map(({ tag, docId, docName, page, section, text: t }) => ({ tag, docId, docName, page, section, snippet: t.slice(0, 280) }));
@@ -777,12 +784,113 @@ async function runAssistant(chat, userMsg, images, pinned) {
     if (boxes.length) aiMsg.cardsAdded = true;
     if (n) toast(`${n} recall card${n === 1 ? '' : 's'} added to your deck.`, 'success', 2500);
   }
-  aiMsg.cost = estimateCost(JSON.stringify(payload.messages).length + SYSTEM_PROMPT_CHARS, text.length, state.settings.prices || undefined);
+  const cost = estimateCost(inputChars + SYSTEM_PROMPT_CHARS, outChars ?? text.length, state.settings.prices || undefined);
+  const prev = aiMsg.cost;
+  aiMsg.cost = addCost && prev ? { inTok: (prev.inTok || 0) + cost.inTok, outTok: (prev.outTok || 0) + cost.outTok, usd: (prev.usd || 0) + cost.usd } : cost;
   renderCost(node, aiMsg);
   await db.put('messages', aiMsg);
   await updateChat(chat, {});
   if (aiMsg.mode === 'booklet') await renderBookletBar(node, aiMsg);
   if (nearBottom()) scrollToBottom();
+}
+
+/**
+ * Continue a cut-off answer in place: the model sees the answer so far (its end in full) and
+ * writes the rest, which is appended to the same message, with any repeated text removed.
+ * A fenced block (illustration, chain, cards) cut in half is rewritten whole.
+ */
+async function continueInPlace(node) {
+  if (state.streaming) return;
+  const chat = currentChat();
+  const msg = await db.get('messages', node?.dataset.id);
+  if (!chat || !msg) return;
+  const s = state.settings;
+  const all = await chatMessages(chat.id);
+  const idx = all.findIndex((m) => m.id === msg.id);
+  const before = all.slice(0, idx).filter((m) => !m.error && m.content).slice(-8);
+  const { base } = continuationBase(msg.content);
+  const shown = base.length > 16000 ? `[…the earlier part of this answer is omitted…]\n${base.slice(-16000)}` : base;
+  const booklet = msg.mode === 'booklet';
+  const sources = (msg.sources || []).map((x) => ({ tag: x.tag, docId: x.docId, docName: x.docName, page: x.page, section: x.section, text: x.snippet || '' }));
+  const turn = msg.bookletTurn && msg.bookletTurn !== true ? msg.bookletTurn : null;
+  const payload = {
+    messages: [
+      ...before.map((m) => ({ role: m.role, content: m.role === 'assistant' ? m.content.slice(0, 4000) : m.content })),
+      { role: 'assistant', content: shown },
+      { role: 'user', content: 'Continue' },
+    ],
+    sources: sources.map(({ tag, docName, page, section, text }) => ({ tag, docName, page, section, text })),
+    controls: {
+      mode: booklet ? 'booklet' : 'continue',
+      booklet: booklet && chat.booklet ? { ...chat.booklet, ...(turn || { total: 1, start: 1, end: 1 }), covered: [] } : undefined,
+      depth: msg.depth || s.depth,
+      knowledgeMode: sources.length ? s.knowledgeMode : s.knowledgeMode === 'library' ? 'general' : s.knowledgeMode,
+      exam: s.exam || 'step1',
+      level: s.level || 'auto',
+      temperature: s.temperature,
+      policy: { ...s.policy, ghana_context: s.ghanaContext },
+      rotation: s.rotation || 'none',
+    },
+  };
+
+  const body = node.querySelector('.prose');
+  const ac = new AbortController();
+  state.streaming = ac;
+  setSending(true);
+  let text = '';
+  let failed = '';
+  let timer = null;
+  const paint = async (final) => {
+    const stick = nearBottom();
+    await renderMessage(body, stitch(base, text), { final, sources, booklet });
+    if (stick) scrollToBottom();
+  };
+  await paint(false);
+  body.insertAdjacentHTML('beforeend', '<div class="thinking" aria-label="Continuing"><span></span><span></span><span></span></div>');
+  try {
+    const res = await fetch('/api/chat', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', ...(s.accessCode ? { 'x-access-code': s.accessCode } : {}) },
+      body: JSON.stringify(payload),
+      signal: ac.signal,
+    });
+    if (!res.ok) {
+      let m = `The request failed (${res.status}).`;
+      try {
+        m = (await res.json()).error || m;
+      } catch { /* not JSON */ }
+      throw new Error(m);
+    }
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      text += decoder.decode(value, { stream: true });
+      if (!timer)
+        timer = setTimeout(async () => {
+          timer = null;
+          await paint(false);
+        }, 70);
+    }
+    text += decoder.decode();
+  } catch (err) {
+    if (err.name !== 'AbortError') failed = err.message || 'Something went wrong.';
+  } finally {
+    clearTimeout(timer);
+    state.streaming = null;
+    setSending(false);
+  }
+  const nothing = !text.replace(/\[\[SM:[A-Z]+\]\]/g, '').trim();
+  if (nothing) {
+    await renderMessage(body, msg.content, { final: true, sources, booklet });
+    toast(failed ? `Couldn't continue: ${failed}` : 'The model had nothing more to add. Try Continue again, or ask for the missing part directly.', 'warning', 5000);
+    return;
+  }
+  const added = text.replace(/\n*\[\[SM:REFUSED\]\]/g, '\n\n> [!NOTE]\n> The model stopped here because it declined to continue.');
+  msg.content = stitch(base, added);
+  await finishAnswer({ chat, node, aiMsg: msg, text: msg.content, sources, inputChars: JSON.stringify(payload.messages).length, outChars: added.length, addCost: true });
+  if (failed) toast(`The answer stopped early: ${failed}`, 'warning', 5000);
 }
 
 function stop() {
@@ -1025,11 +1133,7 @@ async function onThreadClick(e) {
   } else if (act.dataset.action === 'continue') {
     if (state.streaming) return;
     act.disabled = true;
-    const cut = await db.get('messages', act.closest('.msg')?.dataset.id);
-    if (cut?.mode === 'booklet') composer.bookletTurn = cut.bookletTurn || true;
-    els.input.value = 'Continue';
-    autosize();
-    send();
+    continueInPlace(act.closest('.msg'));
   } else if (act.dataset.action === 'retry' && lastRequest) {
     act.closest('.msg').remove();
     const { chat, userMsg, images, pinned } = lastRequest;
