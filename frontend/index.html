@@ -19,6 +19,13 @@
   <link rel="stylesheet" href="css/auth.css">
 </head>
 <body>
+<script>
+  // Avoid showing the app for a moment before the sign-in screen: unless this device is known to be
+  // signed in (or to have no accounts), keep the app hidden until the account check has answered.
+  try { var a = localStorage.getItem('sm.account'); if (a !== 'in' && a !== 'off') document.documentElement.classList.add('auth-pending'); } catch (e) {}
+  // Failsafe: never keep the app hidden for long if start-up stalls.
+  setTimeout(function () { if (!document.getElementById('authScreen')) document.documentElement.classList.remove('auth-pending'); }, 12000);
+</script>
 <a class="visually-hidden-focusable skip-link" href="#main">Skip to content</a>
 
 <div class="app-shell">

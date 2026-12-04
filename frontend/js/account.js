@@ -10,17 +10,43 @@ import { sync, syncNow, startAutoSync, adoptDevice, forgetDevice } from './sync.
 
 state.account = { enabled: false, user: null, loginRequired: false, signupCode: false };
 
+/* What this device last knew: 'in' (signed in), 'out' (sign-in required, signed out), 'off' (no accounts). */
+const MEMO = 'sm.account';
+const remembered = () => {
+  try {
+    return localStorage.getItem(MEMO);
+  } catch {
+    return null;
+  }
+};
+const remember = (v) => {
+  try {
+    localStorage.setItem(MEMO, v);
+  } catch {
+    /* private mode */
+  }
+};
+const revealApp = () => document.documentElement.classList.remove('auth-pending');
+
+/** Called first thing at start-up: a device that was signed out sees the sign-in screen from the first frame. */
+export function earlyAuthScreen() {
+  if (remembered() === 'out') showAuthScreen('login');
+}
+
 export async function initAccount() {
   try {
     const ctrl = new AbortController();
     const t = setTimeout(() => ctrl.abort(), 8000);
     const res = await fetch('/api/auth', { signal: ctrl.signal });
     clearTimeout(t);
-    if (res.ok) Object.assign(state.account, await res.json());
+    if (res.ok) {
+      Object.assign(state.account, await res.json());
+      state.account.checked = true;
+    }
     else if (res.status === 503) {
       // Accounts are configured but the database can't be reached right now.
       const j = await res.json().catch(() => ({}));
-      Object.assign(state.account, { enabled: true, loginRequired: true, error: j.error || 'The account service is unavailable.' });
+      Object.assign(state.account, { enabled: true, loginRequired: true, checked: true, error: j.error || 'The account service is unavailable.' });
     }
   } catch {
     /* offline or an older deployment: stay local-only */
@@ -29,14 +55,29 @@ export async function initAccount() {
   document.addEventListener('account:signedout', () => {
     state.account.user = null;
     state.account.enabled = true; // the server asked for a sign-in, so accounts are on
+    remember('out');
     renderAccountPill();
     if (state.account.enabled) showAuthScreen('login', 'Your session has ended. Please sign in again.');
   });
+  const early = $('#authScreen');
+  const needsLogin = !state.account.user && state.account.enabled && state.account.loginRequired;
   if (state.account.user) {
+    remember('in');
+    early?.remove(); // shown from memory, but the session is still valid
+    revealApp();
     await adoptDevice(state.account.user, async () => true);
     startAutoSync();
-  } else if (state.account.enabled && state.account.loginRequired) {
-    showAuthScreen('login', state.account.error ? `${state.account.error} Your work on this device is safe; try again in a moment.` : '');
+  } else if (needsLogin) {
+    remember('out');
+    const mode = early && !early.hidden ? early.dataset.mode : 'login';
+    // Keep the screen already on display; repaint only if it must show something new.
+    if (!early || early.hidden || state.account.error || (mode === 'signup' && state.account.signupCode))
+      showAuthScreen(mode || 'login', state.account.error ? `${state.account.error} Your work on this device is safe; try again in a moment.` : '');
+  } else {
+    // Accounts off or sign-in optional: open the app. If the check failed (offline), keep what we knew.
+    if (state.account.checked) remember('off');
+    early?.remove();
+    revealApp();
   }
   renderAccountPill();
   document.dispatchEvent(new CustomEvent('account:ready'));
@@ -56,6 +97,7 @@ export function showAuthScreen(mode = 'login', notice = '') {
   }
   const signup = mode === 'signup';
   el.hidden = false;
+  el.dataset.mode = signup ? 'signup' : 'login';
   el.classList.remove('closing');
   // The backdrop and side panel are built once and keep moving while the form switches.
   if (!el.querySelector('.auth-bg')) {
@@ -258,8 +300,10 @@ async function signedIn(user) {
   const hadData = await db.hasUserData();
   state.account.user = user;
   await adoptDevice(user, async () => true);
+  remember('in');
   await celebrate(user);
   $('#authScreen')?.remove();
+  revealApp();
   startAutoSync();
   await syncNow();
   document.dispatchEvent(new CustomEvent('sync:applied'));
@@ -324,6 +368,7 @@ export async function accountAction(action, rerender) {
       return;
     await fetch('/api/auth', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: action === 'signout_all' ? 'logout_all' : 'logout' }) });
     await forgetDevice(); // your data is safe on the server; this browser is left clean
+    remember(state.account.loginRequired ? 'out' : 'off');
     location.hash = '#/chat';
     location.reload();
     return;
@@ -335,6 +380,7 @@ export async function accountAction(action, rerender) {
     const j = await res.json().catch(() => ({}));
     if (!res.ok) return toast(j.error || 'Could not delete the account.', 'danger');
     await forgetDevice();
+    remember(state.account.loginRequired ? 'out' : 'off');
     location.hash = '#/chat';
     location.reload();
   }
