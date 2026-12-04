@@ -4,3 +4,7 @@ node_modules/
 .vercel/
 .DS_Store
 *.log
+
+# improvement pipeline output (anonymised, but keep it off GitHub)
+tools/improve/out/
+__pycache__/

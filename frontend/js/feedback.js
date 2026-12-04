@@ -130,16 +130,27 @@ export function openFeedback(preset = {}) {
 }
 
 /* ---------------- owner inbox ---------------- */
+let accountReady = false;
+document.addEventListener('account:ready', () => {
+  accountReady = true;
+  if (document.body.dataset.view === 'feedback') renderFeedbackInbox();
+});
 let inboxFilter = 'new';
 
 export async function renderFeedbackInbox() {
   const page = $('#feedbackPage');
   if (!state.account?.user?.owner) {
+    // Opened straight from a link: wait for the account check before deciding.
+    if (!accountReady) {
+      page.innerHTML = '<div class="text-body-secondary small p-3"><span class="spinner-border spinner-border-sm me-2"></span>Checking your account…</div>';
+      return;
+    }
     page.innerHTML = `<div class="empty-block"><i class="bi bi-lock"></i><p class="mb-0">Only the site owner can see feedback. Set <code>OWNER_EMAIL</code> in Vercel to your account's email.</p></div>`;
     return;
   }
   page.innerHTML = `<div class="page-head"><div><h2 class="page-title">Owner dashboard</h2><p class="page-sub">How many people use SmartMedicineLM, and what they tell you. For visits, page views and countries, open <a href="https://vercel.com/dashboard" target="_blank" rel="noopener noreferrer">Vercel → your project → Analytics</a>.</p></div></div>
     <div class="stat-grid mb-4" id="ownerStats">${['Total accounts', 'New this week', 'Active this week', 'Active this month'].map((l) => `<div class="stat-tile"><b>…</b><small>${l}</small></div>`).join('')}</div>
+    <div id="improveBox"></div>
     <h3 class="h5 mb-2">Feedback inbox</h3><p class="small text-body-secondary">Approve a review to show it on the home page; only reviews whose author allowed it can be approved.</p>
     <div class="fb-filters mb-3" role="tablist">${[
       ['new', 'New'],
@@ -157,6 +168,7 @@ export async function renderFeedbackInbox() {
     }),
   );
   loadOwnerStats();
+  loadImprovements();
   let items = [];
   try {
     const res = await fetch('/api/feedback', { cache: 'no-store' });
@@ -220,6 +232,54 @@ async function loadOwnerStats() {
   } catch (ex) {
     if (box) box.innerHTML = `<div class="alert alert-warning small mb-0">${escapeHtml(ex.message || 'Could not load stats.')}</div>`;
   }
+}
+
+/* Proposals from the Python improvement pipeline (tools/improve), waiting for the owner. */
+async function loadImprovements() {
+  const box = $('#improveBox');
+  if (!box) return;
+  let data;
+  try {
+    const res = await fetch('/api/improvements?status=pending', { cache: 'no-store' });
+    data = await res.json();
+    if (!res.ok) throw new Error(data.error);
+  } catch (ex) {
+    box.innerHTML = '';
+    return;
+  }
+  const items = data.items || [];
+  box.innerHTML = `<h3 class="h5 mb-1">Improvements to review</h3>
+    <p class="small text-body-secondary">Proposed by the improvement pipeline from ${Number(data.optedIn).toLocaleString()} learner${data.optedIn === 1 ? '' : 's'} who opted in. Approved corrections and teaching notes are checked by every answer on that topic. Edit the wording before approving if needed.</p>
+    ${
+      items.length
+        ? items
+            .map(
+              (i) => `<article class="fb-item imp-item" data-id="${i.id}">
+        <div class="fb-item-head"><span class="fb-tag ${i.kind === 'correction' ? 'k-bug' : 'k-idea'}">${i.kind === 'correction' ? 'Correction' : 'Teaching note'}</span>
+          <input class="form-control form-control-sm imp-topic" value="${escapeHtml(i.topic)}" aria-label="Topic"><small class="text-body-secondary ms-auto text-nowrap">${i.evidence} signal${i.evidence === 1 ? '' : 's'}</small></div>
+        <textarea class="form-control form-control-sm imp-text mt-2" rows="2" aria-label="Wording">${escapeHtml(i.text)}</textarea>
+        ${i.detail?.examples?.length ? `<details class="small mt-2"><summary>Why this was proposed</summary><ul class="mb-0">${i.detail.examples.slice(0, 5).map((x) => `<li>${escapeHtml(String(x).slice(0, 300))}</li>`).join('')}</ul></details>` : ''}
+        <div class="fb-actions"><button class="btn btn-sm btn-success" data-imp="approve"><i class="bi bi-check2-circle me-1"></i>Approve</button>
+          <button class="btn btn-sm btn-outline-secondary" data-imp="reject">Reject</button></div></article>`,
+            )
+            .join('')
+        : `<div class="empty-block mb-3"><i class="bi bi-check2-all"></i><p class="mb-0">Nothing waiting. Run the improvement pipeline (tools/improve) to look for new proposals.</p></div>`
+    }`;
+  $$('#improveBox [data-imp]').forEach((b) =>
+    b.addEventListener('click', async () => {
+      const card = b.closest('[data-id]');
+      const id = card.dataset.id;
+      b.disabled = true;
+      const send = (body) => fetch('/api/improvements', { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id, ...body }) });
+      let res = await send({ text: $('.imp-text', card).value, topic: $('.imp-topic', card).value });
+      if (res.ok) res = await send({ action: b.dataset.imp });
+      if (!res.ok) toast((await res.json().catch(() => ({}))).error || 'Could not update.', 'danger');
+      else {
+        card.classList.add('leaving');
+        setTimeout(loadImprovements, 250);
+      }
+    }),
+  );
 }
 
 /* ---------------- monthly Support card (Today) ---------------- */

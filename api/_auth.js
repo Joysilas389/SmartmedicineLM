@@ -77,7 +77,7 @@ export async function currentUser(req) {
   if (!session) return null;
   const db = getDb();
   await ensureSchema(db);
-  const rows = await db.query('SELECT id, email, display_name, session_version, created_at FROM users WHERE id = $1', [session.uid]);
+  const rows = await db.query('SELECT id, email, display_name, session_version, created_at, improve_opt_in FROM users WHERE id = $1', [session.uid]);
   const user = rows[0];
   return user && (user.session_version || 1) === session.v ? user : null;
 }
