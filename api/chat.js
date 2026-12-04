@@ -48,8 +48,12 @@ export default async function handler(req) {
   }
 
   try {
+    // Web evidence: only when the provider can search; otherwise the answer proceeds as before.
+    const web = Boolean(teaching.web && provider.supportsWeb);
+    if (web) headers['x-web-search'] = '1';
     const stream = await provider.stream({
-      system: teaching.system,
+      system: web ? `${teaching.system}\n\n${teaching.webInstructions}` : teaching.system,
+      web,
       messages: teaching.messages,
       maxTokens: teaching.maxTokens,
       temperature: teaching.temperature,

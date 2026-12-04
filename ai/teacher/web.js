@@ -1,0 +1,64 @@
+/**
+ * Web evidence. When the learner's library has nothing relevant (or they ask for web
+ * references alongside it), a provider that supports web search may search a fixed set of
+ * reputable, evidence-based medical sites and cite them.
+ *
+ *   webMode: off | fallback (default: only when the library has nothing relevant) | always
+ */
+export const WEB_MODES = ['off', 'fallback', 'always'];
+
+/** Reputable sources: government health agencies, guideline bodies, the NCBI Bookshelf
+ * (StatPearls), Cochrane, major journals, and specialty societies. Override with WEB_SEARCH_DOMAINS. */
+export const REPUTABLE_DOMAINS = [
+  'ncbi.nlm.nih.gov',
+  'nih.gov',
+  'medlineplus.gov',
+  'cdc.gov',
+  'who.int',
+  'fda.gov',
+  'uspreventiveservicestaskforce.org',
+  'nice.org.uk',
+  'cochranelibrary.com',
+  'nejm.org',
+  'thelancet.com',
+  'jamanetwork.com',
+  'bmj.com',
+  'ahajournals.org',
+  'acc.org',
+  'idsociety.org',
+  'aafp.org',
+  'acog.org',
+  'publications.aap.org',
+  'diabetesjournals.org',
+  'kdigo.org',
+  'ginasthma.org',
+  'goldcopd.org',
+  'cancer.gov',
+  'merckmanuals.com',
+  'usmle.org',
+];
+
+export function domainsFrom(env = {}) {
+  const custom = String(env.WEB_SEARCH_DOMAINS || '')
+    .split(',')
+    .map((d) => d.trim().replace(/^https?:\/\//, '').replace(/\/+$/, ''))
+    .filter((d) => /^[a-z0-9.-]+\.[a-z]{2,}(\/[\w./-]*)?$/i.test(d));
+  return custom.length ? custom.slice(0, 40) : REPUTABLE_DOMAINS;
+}
+
+/** Should this turn use the web? Never when source-locked to the library, never for continuations. */
+export function wantsWeb(controls = {}, knowledgeMode = 'hybrid', sources = [], mode = '') {
+  const webMode = WEB_MODES.includes(controls.webMode) ? controls.webMode : 'fallback';
+  if (webMode === 'off' || knowledgeMode === 'library' || mode === 'continue' || mode === 'image_quiz') return false;
+  if (webMode === 'always') return true;
+  return !sources.length;
+}
+
+/** Added to the system prompt only when the provider can actually search. */
+export function webInstructions(hasLibrarySources) {
+  return `WEB EVIDENCE: you have a web_search tool restricted to reputable medical sources (guideline bodies, government health agencies, the NCBI Bookshelf and StatPearls, Cochrane, major journals, specialty societies).
+- ${hasLibrarySources ? 'The learner\'s library passages above stay the primary source and keep their [S#] tags; use the web to check them, add what they lack, and flag any conflict or outdated recommendation.' : 'The learner\'s library has nothing relevant to this question, so ground the answer in what you find on the web. Say so once, briefly and warmly, at the start (for example "This is not covered in your library, so I have used reputable online sources."), then teach as usual.'}
+- Search 1–3 times with precise clinical queries (prefer the current guideline or a review). Base specific claims, numbers, drug choices and recommendations on what you found; do not stretch a source beyond what it says.
+- Citations to web results are attached automatically: do not write [W#] tags, URLs or a reference list yourself.
+- Keep the teaching format exactly as instructed; the search is evidence for the lesson, not a replacement for it.`;
+}

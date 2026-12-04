@@ -90,6 +90,8 @@ export function renderSettings() {
       <h3>Sources</h3>
       ${row('setKnow', 'Knowledge mode', '“My library” is source-locked: answers only from your documents.',
         select('setKnow', s.knowledgeMode, [['library', 'My library (source-locked)'], ['hybrid', 'Hybrid'], ['general', 'General knowledge']]))}
+      ${row('setWeb', 'Web evidence', 'When your library has nothing on a question, search reputable medical sources (guidelines, NIH and StatPearls, CDC, WHO, major journals) and cite them. Uses a little extra AI credit per search.',
+        select('setWeb', s.webMode || 'fallback', [['fallback', 'When my library has nothing'], ['always', 'Always add web references'], ['off', 'Off']]))}
       ${row('setK', 'Passages per answer', 'How many retrieved passages are sent to the model.',
         select('setK', s.retrievalK, [[4, '4'], [6, '6'], [8, '8'], [10, '10'], [12, '12']]))}
       ${row('setSem', 'Semantic search', 'Finds passages by meaning as well as by words (e.g. “why do the ankles swell” finds text about oncotic pressure). Downloads a 23 MB model once, then works offline in this browser.',
@@ -148,6 +150,7 @@ export function renderSettings() {
     saveSettings({ temperature: Number(e.target.value) });
   });
   on('setMode', 'change', (e) => saveSettings({ mode: e.target.value }));
+  on('setWeb', 'change', (e) => saveSettings({ webMode: e.target.value }));
   on('setDepth', 'change', (e) => saveSettings({ depth: e.target.value }));
   on('setGhana', 'change', (e) => saveSettings({ ghanaContext: e.target.checked }));
   on('setKnow', 'change', (e) => saveSettings({ knowledgeMode: e.target.value }));
