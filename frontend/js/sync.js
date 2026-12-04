@@ -96,8 +96,10 @@ export function syncNow() {
         const res = await fetch('/api/sync', {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ cursor, changes }),
+          // expect: the account this device's data belongs to; the server refuses a mismatch.
+          body: JSON.stringify({ cursor, changes, expect: state.account.user.id }),
         });
+        if (res.status === 409) throw new Error('Waiting for the account check'); // initAccount sorts it out
         if (res.status === 401) {
           state.account.user = null;
           document.dispatchEvent(new CustomEvent('account:signedout'));

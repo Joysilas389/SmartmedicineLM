@@ -60,10 +60,39 @@ export const SCHEMA = [
   ...IMPROVE_SCHEMA, // opt-in improvement learning (tools/improve)
 ];
 
-/** Creates the account/sync tables once per server instance. */
+/** A fingerprint of SCHEMA: when the statements change, the next request migrates once. */
+export const SCHEMA_VERSION = (() => {
+  let h = 5381;
+  for (const ch of SCHEMA.join('\n')) h = ((h << 5) + h + ch.charCodeAt(0)) | 0;
+  return `v${SCHEMA.length}-${(h >>> 0).toString(36)}`;
+})();
+
+const META = `CREATE TABLE IF NOT EXISTS sm_meta (key text PRIMARY KEY, value text NOT NULL)`;
+// The version only counts if every table is really there (a table dropped by hand re-migrates).
+const TABLES = [...new Set(SCHEMA.map((s) => /CREATE TABLE IF NOT EXISTS (\w+)/.exec(s)?.[1]).filter(Boolean))];
+const CHECK = `SELECT value FROM sm_meta WHERE key = 'schema'${TABLES.map((t) => ` AND to_regclass('${t}') IS NOT NULL`).join('')}`;
+
+/**
+ * Makes sure the account/sync tables exist, once per server instance. Fast path: ONE quick
+ * query reads the stored schema version; only when it is missing or out of date are the
+ * migration statements run (once), and the version recorded. Start-up used to run every
+ * statement one by one on each fresh instance, which made sign-in checks slow.
+ */
 export function ensureSchema(db = getDb()) {
   schemaReady ||= (async () => {
+    let current = null;
+    try {
+      current = (await db.query(CHECK))[0]?.value ?? null;
+    } catch {
+      current = null; // the table does not exist yet: first run
+    }
+    if (current === SCHEMA_VERSION) return;
     for (const stmt of SCHEMA) await db.query(stmt);
+    await db.query(META);
+    await db.query(
+      `INSERT INTO sm_meta (key, value) VALUES ('schema', $1) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`,
+      [SCHEMA_VERSION]
+    );
   })().catch((err) => {
     schemaReady = null;
     throw err;

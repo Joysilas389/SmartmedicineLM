@@ -25,10 +25,52 @@ const remembered = () => {
 const remember = (v) => {
   try {
     localStorage.setItem(MEMO, v);
+    if (v !== 'in') localStorage.removeItem(USER_MEMO);
   } catch {
     /* private mode */
   }
 };
+
+/* The signed-in profile (no secrets: the session itself stays in an HttpOnly cookie), so the
+   next start can show "signed in as …" and begin syncing at once, while the server confirms. */
+const USER_MEMO = 'sm.user';
+const rememberUser = (u) => {
+  try {
+    if (u?.id) localStorage.setItem(USER_MEMO, JSON.stringify({ id: u.id, email: u.email, name: u.name || '', owner: u.owner || undefined, improve: Boolean(u.improve), createdAt: u.createdAt }));
+  } catch {
+    /* private mode */
+  }
+};
+const cachedUser = () => {
+  try {
+    const u = JSON.parse(localStorage.getItem(USER_MEMO) || 'null');
+    return u && typeof u.id === 'string' && typeof u.email === 'string' ? u : null;
+  } catch {
+    return null;
+  }
+};
+
+/**
+ * Instant start for a device that was signed in: show the account and start syncing from
+ * the first frame, using the remembered profile. initAccount() confirms it with the server
+ * moments later (and signs out if the session has ended). Sync sends the expected account,
+ * and the server refuses it if the session belongs to someone else, so nothing can mix.
+ */
+export function restoreAccount() {
+  if (remembered() !== 'in') return false;
+  const u = cachedUser();
+  if (!u) return false;
+  Object.assign(state.account, { enabled: true, loginRequired: true, user: u, cached: true });
+  document.addEventListener('sync:status', renderAccountPill);
+  renderAccountPill();
+  document.dispatchEvent(new CustomEvent('account:ready'));
+  db.get('meta', 'owner')
+    .then((m) => {
+      if (m?.value === u.id && state.account.user?.id === u.id) startAutoSync();
+    })
+    .catch(() => {});
+  return true;
+}
 const revealApp = () => document.documentElement.classList.remove('auth-pending');
 
 /** Called first thing at start-up: a device that was signed out sees the sign-in screen from the first frame. */
@@ -38,12 +80,14 @@ export function earlyAuthScreen() {
 
 export async function initAccount() {
   try {
-    const ctrl = new AbortController();
-    const t = setTimeout(() => ctrl.abort(), 8000);
-    const res = await fetch('/api/auth', { signal: ctrl.signal });
-    clearTimeout(t);
+    // The page starts this request in its first inline script, before any module loads.
+    const early = window.__smAuth;
+    window.__smAuth = null;
+    const timeout = new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), 8000));
+    const res = await Promise.race([early || fetch('/api/auth', { cache: 'no-store' }), timeout]);
     if (res.ok) {
-      Object.assign(state.account, await res.json());
+      const j = await res.json();
+      Object.assign(state.account, j, { user: j.user || null, cached: false });
       state.account.checked = true;
     }
     else if (res.status === 503) {
@@ -54,7 +98,8 @@ export async function initAccount() {
   } catch {
     /* offline or an older deployment: stay local-only */
   }
-  document.addEventListener('sync:status', renderAccountPill);
+  if (!state.account.cached) document.addEventListener('sync:status', renderAccountPill);
+  state.account.cached = false;
   document.addEventListener('account:signedout', () => {
     state.account.user = null;
     state.account.enabled = true; // the server asked for a sign-in, so accounts are on
@@ -66,6 +111,7 @@ export async function initAccount() {
   const needsLogin = !state.account.user && state.account.enabled && state.account.loginRequired;
   if (state.account.user) {
     remember('in');
+    rememberUser(state.account.user);
     early?.remove(); // shown from memory, but the session is still valid
     revealApp();
     await adoptDevice(state.account.user, async () => true);
@@ -268,6 +314,7 @@ async function signedIn(user) {
   state.account.user = user;
   await adoptDevice(user, async () => true);
   remember('in');
+  rememberUser(user);
   await celebrate(user);
   $('#authScreen')?.remove();
   revealApp();

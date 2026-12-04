@@ -30,6 +30,9 @@ export default async function handler(req) {
   } catch {
     return json({ error: 'Request body must be valid JSON.' }, 400);
   }
+  // The device says which account its data belongs to (it may start syncing from a remembered
+  // profile before the sign-in check returns). Never write one account's data into another.
+  if (body?.expect && body.expect !== user.id) return json({ error: 'This device belongs to a different account.', code: 'ACCOUNT_MISMATCH' }, 409);
   const db = getDb();
   await ensureSchema(db);
 
