@@ -59,6 +59,7 @@ Vercel → your project → **Settings → Environment Variables**:
 
 - `ANTHROPIC_API_KEY` = your key from console.anthropic.com
 - optional `APP_ACCESS_CODE` = any password (then enter it in the app's Settings page)
+- optional MedGemma (Google's medical model): `HF_TOKEN`, `HF_ENDPOINT_URL`, `MODEL_PROVIDER=medgemma`; full steps in `docs/MEDGEMMA.md`
 
 Then **Deployments → ⋯ on the latest → Redeploy**. The sidebar pill turns green with the model name.
 

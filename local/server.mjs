@@ -159,5 +159,5 @@ server.listen(PORT, '127.0.0.1', () => {
   console.log(`  Data:  ${path.join(DATA_DIR, WORKBOOK)}`);
   console.log(`  Files: ${FILES_DIR}`);
   console.log(`  Backups kept: ${KEEP_BACKUPS} (hourly)\n`);
-  if (!process.env.ANTHROPIC_API_KEY && !process.env.OPENAI_API_KEY) console.log('  No API key found in .env: the app runs in demo mode.\n');
+  if (!process.env.ANTHROPIC_API_KEY && !process.env.OPENAI_API_KEY && !process.env.HF_TOKEN) console.log('  No API key found in .env: the app runs in demo mode.\n');
 });

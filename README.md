@@ -16,7 +16,7 @@ Built from the *SmartMedicineLM Engineering Specification* (83 sections). This r
 - **Flashcard decks**: every card is filed under a basic-science discipline (Anatomy, Physiology, Biochemistry & Genetics, Pathology, Pharmacology, Microbiology, Immunology…) or a clinical specialty (Cardiology, Nephrology, Obstetrics & Gynecology, Pediatrics, Infectious disease…), from its linked concept and its wording, so a large collection stays organised. Review one deck or everything; existing cards are filed automatically the first time you open the page.
 - **Flashcards**: FSRS spaced repetition (difficulty, stability, retrievability per card; SM-2 selectable), a live "recall now" estimate for every card and a due-count badge.
 - **Learn**: system-by-system topic launcher.
-- **Model-agnostic**: Anthropic (Claude), any OpenAI-compatible API (OpenAI, Groq, OpenRouter, Ollama, vLLM…), or **demo mode** when no key is set, so a fresh deployment always works.
+- **Model-agnostic**: Anthropic (Claude), **MedGemma** (Google's medical model, via a Hugging Face endpoint, with automatic fallback to Claude; see `docs/MEDGEMMA.md`), any OpenAI-compatible API (OpenAI, Groq, OpenRouter, Ollama, vLLM…), or **demo mode** when no key is set, so a fresh deployment always works.
 - **Responsive**: tested at 390 px (phone) and 1366 px (desktop), light and dark themes, reduced-motion support.
 
 ### Phase 2
@@ -105,7 +105,10 @@ Everything is **local-first**: chats, documents, flashcards, questions and progr
 | `ANTHROPIC_MODEL` | Optional, defaults to `claude-sonnet-5` |
 | `OPENAI_API_KEY`, `OPENAI_BASE_URL`, `OPENAI_MODEL` | Any OpenAI-compatible service instead |
 | `OPENAI_VISION` | `true` if that model accepts images |
-| `MODEL_PROVIDER` | Force `anthropic`, `openai` or `demo` |
+| `HF_TOKEN`, `HF_ENDPOINT_URL`, `HF_MODEL` | MedGemma on a Hugging Face Inference Endpoint (see `docs/MEDGEMMA.md`) |
+| `MODEL_PROVIDER` | Force `anthropic`, `openai`, `medgemma` or `demo` |
+| `CHAT_PROVIDER`, `QUESTIONS_PROVIDER` | Optional: a different provider for lessons/chat or for question writing |
+| `MODEL_FALLBACK` | `auto` (default): another configured provider answers if the chosen one fails; `none` to turn off |
 | `APP_ACCESS_CODE` | Optional password so strangers cannot spend your API credit |
 
 Without a key the app runs in demo mode and explains how to connect a model.
@@ -114,7 +117,7 @@ Without a key the app runs in demo mode and explains how to connect a model.
 
 ```
 api/              Vercel edge functions: /api/chat (streaming), /api/generate (questions), /api/auth, /api/sync, /api/models, /api/health
-ai/providers/     ModelProvider abstraction: anthropic, openai-compatible, demo
+ai/providers/     ModelProvider abstraction: anthropic, openai-compatible, huggingface (MedGemma), demo, fallback
 ai/teacher/       Teaching policy modules + controller (intent, mode, depth, sources, prerequisites)
 ai/tasks/         Structured generation tasks (question writer) + demo items
 frontend/         Static Bootstrap 5 app (served as-is)

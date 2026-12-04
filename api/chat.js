@@ -38,7 +38,10 @@ export default async function handler(req) {
     return new Response(teaching.refusal, { headers: { ...headers, 'x-source-locked': 'no-support' } });
   }
 
-  const provider = getProvider(process.env);
+  let provider = getProvider(process.env, 'chat');
+  // A text-only model (e.g. MedGemma 27B text) hands image questions to the fallback model.
+  if (teaching.messages.at(-1)?.images?.length && !provider.supportsVision && provider.fallbackProvider?.supportsVision)
+    provider = provider.fallbackProvider;
   if (teaching.messages.at(-1)?.images?.length && !provider.supportsVision) {
     if (provider.id !== 'demo')
       return json({ error: `The configured model (${provider.model}) cannot read images. Use a vision-capable model.` }, 400);
@@ -52,7 +55,7 @@ export default async function handler(req) {
       temperature: teaching.temperature,
       meta: { mode: teaching.mode, depth: teaching.depth, sourceCount: teaching.sources.length },
     });
-    return new Response(stream, { headers: { ...headers, 'x-provider': provider.id } });
+    return new Response(stream, { headers: { ...headers, 'x-provider': provider.servedBy || provider.id } });
   } catch (err) {
     return json({ error: err.message || 'The model request failed.', code: err.code }, err.status || 502);
   }
