@@ -36,7 +36,7 @@ test('options switch parts off; continue keeps the booklet format', () => {
   assert.doesNotMatch(r.system, /\[!MARGIN\]/);
   assert.doesNotMatch(r.system, /NO ABBREVIATIONS/);
   const c = ask('Continue', { booklet: { total: 4, perBatch: 2, start: 3, end: 4 } });
-  assert.match(c.system, /Continue exactly where it stopped/);
+  assert.match(c.system, /joined directly onto its last character/);
   assert.equal(c.mode, 'booklet');
 });
 

@@ -151,7 +151,7 @@ export function bookletInstructions(booklet, { continuing = false } = {}) {
   parts.push('Do not add a progress line, a preface, a table of contents or closing remarks: start directly with the first "## Question" heading and stop after the last page\'s recall block. Do not add a flashcards block or a concepts block.');
 
   if (continuing) {
-    parts.push('Your previous output was cut off by the length limit. Continue exactly where it stopped, in the same format. Do not repeat finished parts. If it stopped inside a fenced block (svg, chain or recall), start that block again from its opening fence and write it completely.');
+    parts.push('Your previous output (the last assistant message) was cut off by the length limit. Your reply is joined directly onto its last character: begin with the very next words, mid-sentence if needed, in the same format. Do not repeat, summarise or restart anything already written and add no preface. If it stopped inside an unfinished fenced block (svg, chain or recall), start that block again from its opening fence and write it completely; closed blocks are finished. Finish the current page, then any remaining pages of this batch.');
   } else if (!booklet || booklet.total === 1) {
     parts.push('Write ONE page (Question 1) about what the learner sent: if they pasted a question, annotate and teach that exact question; if they named a topic or concept, write the single best high-yield vignette that teaches it.');
   } else {
