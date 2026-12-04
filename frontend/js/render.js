@@ -6,6 +6,7 @@
 import { examShort } from './exams.js';
 import { escapeHtml } from './ui.js';
 import { validateMermaid } from './validators.js';
+import { repairSvgLayout } from './svg-layout.js';
 import { HIGHLIGHT_RE, HIGHLIGHT_COLORS, extractSvg, namespaceSvgIds, SVG_PURIFY, isExternalRef, parseRecall } from './booklet-pure.js';
 
 let mermaidReady = false;
@@ -510,7 +511,33 @@ function buildIllustration(src) {
   host.querySelector('.diagram-body').appendChild(svg);
   host.querySelector('.netter-caption').textContent = caption;
   host._source = raw;
+  scheduleRepair(svg, sketch ? '#fffdf6' : '#fbf6ec');
   return host;
+}
+
+/**
+ * Label repairs need real measurements, so they run the first time the drawing is on screen
+ * (and its fonts have loaded): overlapping labels move apart, overflowing box text shrinks.
+ */
+let repairObserver = null;
+function scheduleRepair(svg, paper) {
+  svg._paper = paper;
+  if (!('IntersectionObserver' in window)) return requestAnimationFrame(() => repairSvgLayout(svg, { paper }));
+  repairObserver ||= new IntersectionObserver((entries) => {
+    for (const e of entries) {
+      if (!e.isIntersecting) continue;
+      repairObserver.unobserve(e.target);
+      const run = () => {
+        try {
+          repairSvgLayout(e.target, { paper: e.target._paper });
+        } catch (err) {
+          console.warn('Illustration layout repair failed', err);
+        }
+      };
+      (document.fonts ? document.fonts.ready : Promise.resolve()).then(() => requestAnimationFrame(run));
+    }
+  });
+  repairObserver.observe(svg);
 }
 
 /** Three mechanism questions with their answers hidden until tapped (shown when printed). */
@@ -530,21 +557,43 @@ function buildRecall(src) {
   return box;
 }
 
-/** Splits a booklet answer into one page per "## Question N" heading. */
+/** A page heading: "Question 3 · …", "Q3.", "Question 3:" as a level 1–3 heading (or a bold first line). */
+const PAGE_HEAD_RE = /^\s*(?:Question|Q)\s*\.?\s*(\d+)\s*[·:.)\-–—]?\s*(.*)$/i;
+const isPageHead = (n) => n.nodeType === 1 && /^H[1-3]$/.test(n.tagName) && PAGE_HEAD_RE.test(n.textContent);
+
+/** Splits a booklet answer into one page per question heading; with no heading, the whole answer is one page. */
 export function paginate(root) {
   const nodes = [...root.childNodes];
-  let page = null;
-  for (const n of nodes) {
-    if (n.nodeType === 1 && n.tagName === 'H2' && /^\s*Question\s+\d+/i.test(n.textContent)) {
-      page = document.createElement('section');
-      page.className = 'booklet-page';
-      root.insertBefore(page, n);
-      const m = n.textContent.match(/^\s*Question\s+(\d+)\s*[·:.\-–—]?\s*(.*)$/i);
-      const parts = (m?.[2] || '').split(/\s+·\s+/).filter(Boolean);
-      n.className = 'page-head';
-      n.innerHTML = `<span class="page-num">${m ? m[1] : ''}</span><span class="page-titles">${parts.map((p, i) => `<span class="${i ? 'page-sub-title' : 'page-title'}">${escapeHtml(p)}</span>`).join('')}</span>`;
+  if (!nodes.some(isPageHead)) {
+    if (!root.textContent.trim()) return;
+    const page = document.createElement('section');
+    page.className = 'booklet-page';
+    root.insertBefore(page, root.firstChild);
+    for (const n of nodes) page.appendChild(n);
+  } else {
+    let page = null;
+    for (const n of nodes) {
+      if (isPageHead(n)) {
+        page = document.createElement('section');
+        page.className = 'booklet-page';
+        root.insertBefore(page, n);
+        const m = n.textContent.match(PAGE_HEAD_RE);
+        const parts = (m[2] || '').split(/\s+[·|]\s+|\s+[—–]\s+/).filter(Boolean);
+        const h = document.createElement('h2');
+        h.className = 'page-head';
+        h.innerHTML = `<span class="page-num">${m[1]}</span><span class="page-titles">${parts.map((p, i) => `<span class="${i ? 'page-sub-title' : 'page-title'}">${escapeHtml(p)}</span>`).join('') || `<span class="page-title">Question ${m[1]}</span>`}</span>`;
+        n.replaceWith(h);
+        page.appendChild(h);
+        continue;
+      }
+      if (page) page.appendChild(n);
     }
-    if (page) page.appendChild(n);
+  }
+  // section headings inside a page are h3 (some answers use h2 or h4)
+  for (const h of root.querySelectorAll('.booklet-page > h2:not(.page-head), .booklet-page > h4')) {
+    const h3 = document.createElement('h3');
+    h3.innerHTML = h.innerHTML;
+    h.replaceWith(h3);
   }
   // The vignette (and its margin notes) sits in a box, as in an annotated question book.
   for (const h of root.querySelectorAll('.booklet-page > h3')) {

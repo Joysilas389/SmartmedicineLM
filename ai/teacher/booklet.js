@@ -42,18 +42,37 @@ export function prepareBooklet(raw) {
 export const questionsThisTurn = (b) => (b ? b.end - b.start + 1 : 1);
 
 const SVG_COMMON = `ILLUSTRATION (one per question): a hand-made scalable vector graphic in a fenced block with the language "svg".
-- Start with <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 560"> and put a <title> with a full-text caption first.
-- Depict the exact mechanism of this question (receptor binding, toxin action, cellular invasion, vascular leakage, granuloma formation, drug target blockade, anatomical relationship…), not a generic picture.
-- Labels: full words. Place them in clear space and join them to their structure with thin leader lines or curved arrows. Labels must never overlap each other, a shape, or the edge of the canvas; keep every label inside x 15–785 and y 20–545; use <tspan> to break long labels over two lines. At most about 12 labels. Number the steps of a process (1, 2, 3…) in small circles when there is a sequence.
+- Start with <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 H"> where H is 600 to 900 (taller when there is more to show; never cram), and put a <title> with a full-text caption first.
+- Depict the exact mechanism of this question (receptor binding, toxin action, cellular invasion, vascular leakage, granuloma formation, drug target blockade, anatomical relationship…), not a generic picture. Fewer, larger, clearer elements beat many small ones.
+
+REALISM (non-negotiable): draw only real structures, faithfully. Never invent body parts, cells, organisms or objects, and never use metaphor objects (no scissors, keys, locks, shields, swords, faces, cartoon characters, or "toxin = scissors"); show the real thing instead (for example, the desmosome with its cleaved desmoglein-1, not scissors cutting skin). Choose the kind of picture that fits the question and draw it as a textbook would:
+- Anatomy: true shapes, proportions, relations and orientation (correct chambers, valves, vessels, layers, nerves; left and right as in a standard anterior view; add small orientation labels such as superior or anterior when it helps).
+- Pathology: the real gross or microscopic lesion (vegetation on a valve leaflet, caseating granuloma, fish-mouth mitral orifice, wedge infarct) in its real location.
+- Histology: real tissue architecture and cell morphology at a stated level (for example "high power"), in realistic stain colours (haematoxylin and eosin: purple-blue nuclei, pink cytoplasm and collagen; Gram stain: purple Gram-positive, pink Gram-negative), with correct layer order (for example stratum corneum → granulosum → spinosum → basale → basement membrane → dermis).
+- Microbiology: correct morphology and arrangement (cocci in clusters versus chains, diplococci, rods, spirochetes, budding yeast, septate hyphae branching at acute angles versus broad non-septate hyphae at right angles), and real virulence structures (capsule, pili, flagella, toxin subunits).
+- Physiology: real graphs with labelled axes and units (pressure–volume loops, oxygen–haemoglobin dissociation curve, action potential phases) or real flow through real structures.
+- Embryology: the correct stage, germ layers and derivatives, with real structures (pharyngeal arches, neural tube, heart tube looping).
+- Molecular and pharmacology: real molecules, receptors and pathways (receptor in the membrane, second messengers, ribosome with elongation factor-2), drawn as recognisable simplified shapes with correct names.
+- Concept maps and comparison boxes are fine for linking real entities, but every item in them must be real.
+Before drawing, silently list the real structures you will show, their true shapes, relative sizes and positions; if you are not sure how something really looks, draw a simpler accurate version rather than a guessed detailed one.
+
+LAYOUT (overlaps are the most common failure: plan coordinates before drawing).
+- Lay the canvas out as a grid of PANELS that do not touch: a title band (y 0–70), then one to four drawing panels, then an optional row of comparison boxes at the bottom. Leave at least 30 units of empty gutter between panels. Wrap each panel in <g transform="translate(x y)"> and keep everything in that panel, labels included, inside its own width and height: no shape or label may cross into another panel or the gutter.
+- Inside a panel, the drawing takes the middle and the labels go in the panel's free side space (left or right of the drawing, or above or below it), never on top of a shape. Reserve that label space when you size the drawing.
+- Text width: a line of handwriting is about 0.5 × font-size × number of characters wide (Caveat 22 → about 11 units per character; Source Sans 16 → about 8.5). Check every label fits its space with that rule; otherwise break it into lines with <tspan x="…" dy="1.15em"> (at most about 22 characters per line) or shorten it.
+- Stack labels in a column with at least 1.3 × font-size between baselines, so no two labels share space. Never place two labels at the same y in the same column.
+- Join each label to its target with one leader line or curved arrow that starts at the label's edge and ends on the structure; leader lines must not cross each other or pass through text.
+- Comparison boxes: equal widths, side by side with 20-unit gaps, each tall enough for its heading plus every line (heading 26 + about 26 per line + 20 padding); text centred with text-anchor="middle" and short enough to fit the box width by the text-width rule.
+- Everything inside x 15–785 and y 15–(H − 15).
 - Allowed elements only: svg, title, defs, linearGradient, radialGradient, stop, filter, feGaussianBlur, feOffset, feMerge, feMergeNode, feDropShadow, g, path, circle, ellipse, rect, line, polyline, polygon, text, tspan, marker. Use presentation attributes, not <style> or CSS classes. No <script>, <image>, <foreignObject>, links or external references.
-- Keep the source compact (roughly 3,000–7,000 characters): use paths and groups, not thousands of points.`;
+- Keep the source compact (roughly 3,000–8,000 characters): use paths and groups, not thousands of points.`;
 
 const SVG_STYLE = {
   sketch: `ILLUSTRATION STYLE: a hand-drawn VISUAL SKETCH-NOTE, as if drawn with ink and coloured pencils on a notebook page (the page frame and spiral binding are added for you; do not draw them).
 - Background: none or a very light cream rect (#fffdf6). Ink outlines #2b2b3a, stroke-width 2–2.5, stroke-linecap and stroke-linejoin "round". Draw organic, slightly irregular paths for anatomy, cells and organisms (curves, not perfect circles and rectangles).
 - Coloured-pencil fills in soft pastels with fill-opacity 0.75–0.9: tissue pink #f4b6c2, blood red #d9534f, venous blue #8fb3de, lavender #b9a7e0, mucosa coral #f19c86, pus yellow #f7e08a, organism green #9fd3a8, sky #a9cbe8, peach #f9c79a. A light linearGradient on large shapes gives depth.
-- Handwriting everywhere: every <text> uses font-family="Caveat, cursive", fill="#2b2b3a". A title at the top centre, font-size 32, underlined by a hand-drawn path. Labels font-size 21–24, joined to their structure by curved arrows (a <marker> arrowhead).
-- Where it helps discrimination, finish with 2–3 colour-coded comparison boxes along the bottom (rounded rect with a pastel fill and ink border; a handwritten heading, font-size 26, and 2–3 short lines, font-size 21), e.g. the look-alike syndromes and their single discriminator.
+- Handwriting everywhere: every <text> uses font-family="Caveat, cursive", fill="#2b2b3a". A title at the top centre of the title band, font-size 32, underlined by a hand-drawn path. Labels font-size 21–23, joined to their structure by curved arrows (a <marker> arrowhead). A small handwritten heading (font-size 24) above each drawing panel names it.
+- Where it helps discrimination, finish with 2–3 colour-coded comparison boxes along the bottom (rounded rect with a pastel fill and ink border; a handwritten heading, font-size 26, and 2–3 short lines of at most about 20 characters, font-size 21), e.g. the look-alike syndromes and their single discriminator.
 - Accent a key word with a highlighter-style rect behind it (#f7e08a or #a8e6b5, opacity 0.7) and mark a blocked step with a red ✕ (#d9534f).`,
   netter: `ILLUSTRATION STYLE: shaded medical illustration in the tradition of Frank H. Netter.
 - Shading: define <linearGradient> and <radialGradient> in <defs> and use them for depth (soft highlights, darker edges). Warm anatomical palette: arterial red #b3261e, venous blue #3b5b9a, mucosal coral #e8846b, tissue pink #f2c4c0, exudate yellow #e9c46a, necrotic dark #5a3a2e, immune-cell purple #6a4c93, organism green #4f7d3a, background parchment #fbf6ec.

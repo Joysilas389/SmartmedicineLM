@@ -62,7 +62,7 @@ export function parseRecall(src = '') {
   return out.filter((c) => c.q && c.a);
 }
 
-const Q_HEAD = /^##\s+Question\s+(\d+)\b(.*)$/gim;
+const Q_HEAD = /^#{1,3}\s+(?:Question|Q)\s*\.?\s*(\d+)\b(.*)$/gim;
 
 /** The question pages in a booklet answer: [{ n, title }]. */
 export function questionHeadings(text = '') {

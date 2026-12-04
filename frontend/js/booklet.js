@@ -8,6 +8,7 @@
  */
 import { escapeHtml, toast } from './ui.js';
 import { nextRange } from './booklet-pure.js';
+import { repairSvgLayout } from './svg-layout.js';
 
 export const BOOKLET_OPTION_LABELS = [
   ['illustrate', 'Shaded illustration on every page', 'A hand-drawn, labelled mechanism picture'],
@@ -139,6 +140,11 @@ export function printPages(pages, { title = 'SmartMedicineLM notes', subtitle = 
   if (pages.length > 1)
     root.innerHTML = `<div class="print-cover"><h1>${escapeHtml(title)}</h1><div class="hand">${escapeHtml(subtitle)}</div><div class="meta">${pages.length} pages · SmartMedicineLM · ${new Date().toLocaleDateString()}</div></div>`;
   for (const p of pages) {
+    p.querySelectorAll('.diagram.netter svg').forEach((svg) => {
+      try {
+        repairSvgLayout(svg, { paper: svg._paper });
+      } catch { /* print as drawn */ }
+    });
     const c = p.cloneNode(true);
     c.querySelectorAll('button, .sec-dial, .chain-tools, .diagram-hint, .diagram-tip').forEach((n) => n.remove());
     c.querySelectorAll('details').forEach((d) => d.setAttribute('open', ''));

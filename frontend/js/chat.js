@@ -876,7 +876,9 @@ async function bookletNext() {
 function bookletPrint(msgEl) {
   const chat = currentChat();
   const whole = chat?.booklet?.total > 1;
-  const pages = [...(whole ? els.thread : msgEl).querySelectorAll('.booklet-page')];
+  let pages = [...(whole ? els.thread : msgEl).querySelectorAll('.booklet-page')];
+  // An answer that was not split into pages prints whole.
+  if (!pages.length) pages = [...(whole ? els.thread : msgEl).querySelectorAll('.msg-ai .prose')].filter((p) => p.textContent.trim());
   printPages(pages, { title: whole ? `Study booklet: ${chat.booklet.topic}` : chat?.title || 'Illustrated notes', subtitle: whole ? `${chat.booklet.total} questions` : '' });
 }
 
