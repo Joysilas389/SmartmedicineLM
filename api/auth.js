@@ -5,6 +5,7 @@
 import { json } from './_http.js';
 import { getDb, ensureSchema } from './_db.js';
 import { authEnabled, loginRequired, hashPassword, verifyPassword, signSession, cookieFor, currentUser, sameOrigin } from './_auth.js';
+import { isOwner } from './_feedback.js';
 
 export const config = { runtime: 'edge' };
 
@@ -12,7 +13,7 @@ const MAX_FAILS = 8;
 const LOCK_MINUTES = 15;
 const EMAIL_RE = /^[^\s@]{1,64}@[^\s@]{1,190}\.[^\s@]{2,24}$/;
 
-const publicUser = (u) => (u ? { id: u.id, email: u.email, name: u.display_name || '', createdAt: u.created_at } : null);
+const publicUser = (u) => (u ? { id: u.id, email: u.email, name: u.display_name || '', createdAt: u.created_at, owner: isOwner(u, process.env) || undefined } : null);
 
 function withCookie(body, cookie, status = 200) {
   return new Response(JSON.stringify(body), {

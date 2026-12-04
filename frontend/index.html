@@ -9,6 +9,11 @@
   <title>SmartMedicineLM</title>
   <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
   <link rel="manifest" href="manifest.webmanifest">
+  <link rel="apple-touch-icon" href="assets/icons/apple-touch-icon.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="SmartMedicine">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Caveat:wght@500;700&display=swap" rel="stylesheet">
@@ -17,6 +22,11 @@
   <link href="css/app.css" rel="stylesheet">
   <link href="css/booklet.css" rel="stylesheet">
   <link rel="stylesheet" href="css/auth.css">
+  <link rel="stylesheet" href="css/nav.css">
+  <link rel="stylesheet" href="css/landing.css">
+  <!-- Vercel Web Analytics: visit counts, no cookies. Served by Vercel; does nothing locally. -->
+  <script>window.va = window.va || function () { (window.vaq = window.vaq || []).push(arguments); };</script>
+  <script defer src="/_vercel/insights/script.js"></script>
 </head>
 <body>
 <script>
@@ -47,46 +57,44 @@
         </button>
       </div>
 
-      <button class="btn btn-new-chat" id="newChatBtn" type="button">
-        <i class="bi bi-plus-lg"></i><span class="label">New chat</span>
-      </button>
+      <div class="side-top">
+        <button class="btn btn-new-chat" id="newChatBtn" type="button">
+          <i class="bi bi-plus-lg"></i><span class="label">New chat</span>
+        </button>
+        <a class="side-search" href="#/search" data-nav="search" title="Search chats, lessons, cards, notes and documents">
+          <i class="bi bi-search"></i><span class="label">Search everything</span>
+        </a>
+      </div>
 
       <nav class="side-nav" aria-label="Sections">
+        <div class="side-group label">Study</div>
         <a class="side-link" href="#/today" data-nav="today"><i class="bi bi-sunrise"></i><span class="label">Today</span></a>
-        <a class="side-link" href="#/chat" data-nav="chat"><i class="bi bi-chat-left-text"></i><span class="label">Chats</span></a>
-        <a class="side-link" href="#/library" data-nav="library"><i class="bi bi-journal-medical"></i><span class="label">Library</span></a>
         <a class="side-link" href="#/learn" data-nav="learn"><i class="bi bi-mortarboard"></i><span class="label">Learn</span></a>
         <a class="side-link" href="#/questions" data-nav="questions"><i class="bi bi-ui-checks"></i><span class="label">Questions</span></a>
         <a class="side-link" href="#/flashcards" data-nav="flashcards"><i class="bi bi-stack"></i><span class="label">Flashcards</span><span class="badge rounded-pill ms-auto due-badge d-none" id="dueBadge"></span></a>
-        <a class="side-link" href="#/progress" data-nav="progress"><i class="bi bi-graph-up"></i><span class="label">Progress</span></a>
-        <div class="side-divider"></div>
-        <a class="side-link" href="#/notebook" data-nav="notebook"><i class="bi bi-journal-bookmark"></i><span class="label">Notebook</span></a>
         <a class="side-link" href="#/practice" data-nav="practice"><i class="bi bi-calculator"></i><span class="label">Practice</span></a>
-        <a class="side-link" href="#/search" data-nav="search"><i class="bi bi-search"></i><span class="label">Search</span></a>
-        <a class="side-link" href="#/knowledge" data-nav="knowledge"><i class="bi bi-diagram-3"></i><span class="label">Knowledge</span></a>
+        <div class="side-group label">My stuff</div>
+        <a class="side-link" href="#/library" data-nav="library"><i class="bi bi-journal-medical"></i><span class="label">Library</span></a>
+        <a class="side-link" href="#/notebook" data-nav="notebook"><i class="bi bi-journal-bookmark"></i><span class="label">Notebook</span></a>
         <a class="side-link" href="#/whiteboard" data-nav="whiteboard"><i class="bi bi-easel"></i><span class="label">Whiteboard</span></a>
-        <a class="side-link" href="#/sources" data-nav="sources"><i class="bi bi-bookmark-check"></i><span class="label">Sources</span></a>
+        <div class="side-group label">Insights</div>
+        <a class="side-link" href="#/progress" data-nav="progress"><i class="bi bi-graph-up"></i><span class="label">Progress</span></a>
       </nav>
 
       <div class="recent label">
         <div class="recent-head">
-          <span>Recent</span>
+          <span>Chats</span>
           <button class="btn btn-link btn-sm p-0 text-decoration-none" id="toggleArchived" type="button">Show archived</button>
-        </div>
-        <div class="search-wrap">
-          <i class="bi bi-search"></i>
-          <input type="search" class="form-control form-control-sm" id="chatSearch" placeholder="Search chats" aria-label="Search chats">
         </div>
         <ul class="chat-list list-unstyled" id="chatList"></ul>
       </div>
 
       <div class="sidebar-foot">
+        <div class="model-pill label" id="modelPill" hidden><span class="dot"></span><span id="modelPillText"></span></div>
         <div class="account-pill" id="backupPill" hidden></div>
-        <div class="account-pill" id="accountPill" hidden></div>
-        <a class="side-link support-link" id="supportLink" href="#" target="_blank" rel="noopener noreferrer" hidden title="Support SmartMedicineLM: pay with mobile money or card through Paystack"><i class="bi bi-heart-fill"></i><span class="label">Support SmartMedicineLM</span></a>
-        <a class="side-link" href="#/settings" data-nav="settings"><i class="bi bi-gear"></i><span class="label">Settings</span></a>
-        <div class="model-pill label" id="modelPill" title="Connected model">
-          <span class="dot"></span><span id="modelPillText">Checking model…</span>
+        <div class="dropdown dropup" id="accountMenu">
+          <button class="account-row" type="button" data-bs-toggle="dropdown" aria-expanded="false" id="accountRow" aria-label="Account menu"></button>
+          <ul class="dropdown-menu account-dropdown" id="accountDropdown"></ul>
         </div>
       </div>
     </div>
@@ -95,7 +103,7 @@
   <!-- ============ MAIN ============ -->
   <main class="main" id="main">
     <header class="topbar">
-      <button class="btn btn-icon d-lg-none" type="button" data-bs-toggle="offcanvas" data-bs-target="#sidebar" aria-controls="sidebar" aria-label="Open menu">
+      <button class="btn btn-icon d-lg-none" type="button" data-bs-toggle="offcanvas" data-bs-target="#sidebar" aria-controls="sidebar" aria-label="Open chats and menu">
         <i class="bi bi-list"></i>
       </button>
       <h1 class="topbar-title" id="topbarTitle">New chat</h1>
@@ -345,6 +353,7 @@
     <section class="view view-page" id="view-notebook" aria-label="Notebook" hidden><div class="page" id="notebookPage"></div></section>
     <section class="view view-page" id="view-practice" aria-label="Practice" hidden><div class="page" id="practicePage"></div></section>
     <section class="view view-page" id="view-search" aria-label="Search" hidden><div class="page" id="searchPage"></div></section>
+    <section class="view view-page" id="view-feedback" aria-label="Owner dashboard" hidden><div class="page" id="feedbackPage"></div></section>
     <section class="view view-page" id="view-import" aria-label="Import shared items" hidden><div class="page" id="importPage"></div></section>
 
     <!-- ---------- WHITEBOARD ---------- -->

@@ -7,6 +7,9 @@ import { state } from './state.js';
 import { db } from './store.js';
 import { $, escapeHtml, toast, confirmDialog, promptDialog } from './ui.js';
 import { sync, syncNow, startAutoSync, adoptDevice, forgetDevice } from './sync.js';
+import { accountItems } from './nav-items.js';
+import { renderLanding, setLandingDonate } from './landing.js';
+import { isStandalone } from './install.js';
 
 state.account = { enabled: false, user: null, loginRequired: false, signupCode: false };
 
@@ -30,7 +33,7 @@ const revealApp = () => document.documentElement.classList.remove('auth-pending'
 
 /** Called first thing at start-up: a device that was signed out sees the sign-in screen from the first frame. */
 export function earlyAuthScreen() {
-  if (remembered() === 'out') showAuthScreen('login');
+  if (remembered() === 'out') showAuthScreen('login', '', { open: false });
 }
 
 export async function initAccount() {
@@ -69,10 +72,13 @@ export async function initAccount() {
     startAutoSync();
   } else if (needsLogin) {
     remember('out');
-    const mode = early && !early.hidden ? early.dataset.mode : 'login';
-    // Keep the screen already on display; repaint only if it must show something new.
-    if (!early || early.hidden || state.account.error || (mode === 'signup' && state.account.signupCode))
-      showAuthScreen(mode || 'login', state.account.error ? `${state.account.error} Your work on this device is safe; try again in a moment.` : '');
+    const modalOpen = early && !$('#authModal')?.hidden;
+    const mode = modalOpen ? early.dataset.mode : 'login';
+    // The home page stays on display; the pop-up opens only when there is something to say,
+    // or is repainted if it is open and needs the sign-up code field.
+    if (state.account.error) showAuthScreen(mode || 'login', `${state.account.error} Your work on this device is safe; try again in a moment.`);
+    else if (!early || early.hidden) showAuthScreen('login', '', { open: false });
+    else if (modalOpen && mode === 'signup' && state.account.signupCode) showAuthScreen('signup');
   } else {
     // Accounts off or sign-in optional: open the app. If the check failed (offline), keep what we knew.
     if (state.account.checked) remember('off');
@@ -84,26 +90,40 @@ export async function initAccount() {
 }
 
 /* ------------------------------ sign-in screen ------------------------------ */
-export function showAuthScreen(mode = 'login', notice = '') {
+export function showAuthScreen(mode = 'login', notice = '', { open = true } = {}) {
   let el = $('#authScreen');
   if (!el) {
     el = document.createElement('div');
     el.id = 'authScreen';
     el.className = 'auth-screen';
-    el.setAttribute('role', 'dialog');
-    el.setAttribute('aria-modal', 'true');
-    el.setAttribute('aria-labelledby', 'authTitle');
     document.body.appendChild(el);
   }
-  const signup = mode === 'signup';
   el.hidden = false;
-  el.dataset.mode = signup ? 'signup' : 'login';
   el.classList.remove('closing');
-  // The backdrop and side panel are built once and keep moving while the form switches.
-  if (!el.querySelector('.auth-bg')) {
-    el.innerHTML = `${authBackdrop()}<div class="auth-wrap">${authAside()}<div class="auth-slot"></div></div>`;
-    startFeatureRotation(el);
+  // The public home page sits underneath; the sign-in card opens over it as a pop-up.
+  if (!el.querySelector('.ld')) {
+    renderLanding(el, { onAuth: (m) => showAuthScreen(m), donate: state.modelInfo?.donate });
+    document.addEventListener('models:ready', () => setLandingDonate($('#authScreen'), state.modelInfo?.donate));
+    const modalEl = document.createElement('div');
+    modalEl.className = 'auth-modal';
+    modalEl.id = 'authModal';
+    modalEl.hidden = true;
+    modalEl.setAttribute('role', 'dialog');
+    modalEl.setAttribute('aria-modal', 'true');
+    modalEl.setAttribute('aria-labelledby', 'authTitle');
+    modalEl.innerHTML = '<div class="auth-modal-backdrop" data-close-auth></div><div class="auth-slot"></div>';
+    el.appendChild(modalEl);
+    modalEl.addEventListener('click', (e) => e.target.closest('[data-close-auth]') && closeAuthModal());
+    document.addEventListener('keydown', (e) => e.key === 'Escape' && !$('#authModal')?.hidden && closeAuthModal());
   }
+  if (!open) return;
+  const signup = mode === 'signup';
+  el.dataset.mode = signup ? 'signup' : 'login';
+  const modal = $('#authModal');
+  const wasOpen = !modal.hidden;
+  modal.hidden = false;
+  requestAnimationFrame(() => modal.classList.add('show'));
+  el.classList.add('modal-open');
   const slot = el.querySelector('.auth-slot');
   const old = slot.querySelector('.auth-card');
   const paint = () => {
@@ -111,6 +131,7 @@ export function showAuthScreen(mode = 'login', notice = '') {
     const st = () => `class="st" style="--i:${i++}"`;
     slot.innerHTML = `
     <form class="auth-card" id="authForm" novalidate>
+      <button type="button" class="btn-close auth-close" data-close-auth aria-label="Close"></button>
       <div ${st()}><div class="auth-brand"><span class="brand-mark"><i class="bi bi-heart-pulse"></i></span><span>SmartMedicine<span class="text-eosin">LM</span></span></div></div>
       <h1 class="auth-title st" style="--i:${i++}" id="authTitle">${signup ? 'Create your account' : 'Welcome back'}</h1>
       <p class="auth-sub st" style="--i:${i++}">${signup ? 'Your lessons, questions, flashcards and progress will sync across your phone and computer.' : 'Sign in to continue learning. Your progress syncs across devices.'}</p>
@@ -142,7 +163,7 @@ export function showAuthScreen(mode = 'login', notice = '') {
     $('#authForm').addEventListener('submit', (e) => submitAuth(e, signup));
     setTimeout(() => $('#authEmail')?.focus({ preventScroll: true }), 50);
   };
-  if (old && !reducedMotion()) {
+  if (old && wasOpen && !reducedMotion()) {
     old.classList.add('leaving');
     setTimeout(paint, 200);
   } else paint();
@@ -150,66 +171,12 @@ export function showAuthScreen(mode = 'login', notice = '') {
 
 const reducedMotion = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 
-/** A repeating PQRST complex, drawn twice so the strip can scroll seamlessly. */
-function ecgPath(width = 1200, beats = 4, mid = 70) {
-  const w = width / beats;
-  let d = `M0 ${mid}`;
-  for (let b = 0; b < beats * 2; b++) {
-    const x = b * w;
-    const at = (f) => (x + f * w).toFixed(1);
-    d += ` L${at(0.18)} ${mid} Q${at(0.22)} ${mid - 9} ${at(0.26)} ${mid}` + // P
-      ` L${at(0.33)} ${mid} L${at(0.355)} ${mid + 8} L${at(0.385)} ${mid - 52} L${at(0.415)} ${mid + 16} L${at(0.44)} ${mid}` + // QRS
-      ` L${at(0.54)} ${mid} Q${at(0.62)} ${mid - 16} ${at(0.7)} ${mid} L${at(1)} ${mid}`; // T
-  }
-  return d;
-}
-
-function authBackdrop() {
-  const cells = Array.from({ length: 9 }, (_, k) => {
-    const size = 14 + ((k * 7) % 18);
-    return `<span class="auth-cell" style="left:${(k * 11 + 6) % 96}%;width:${size}px;height:${size}px;animation-duration:${16 + ((k * 5) % 12)}s;animation-delay:-${(k * 3.1).toFixed(1)}s"></span>`;
-  }).join('');
-  const d = ecgPath();
-  return `<div class="auth-bg" aria-hidden="true">
-    <span class="auth-blob b1"></span><span class="auth-blob b2"></span><span class="auth-blob b3"></span>
-    ${cells}
-    <div class="auth-ecg"><svg viewBox="0 0 2400 140" preserveAspectRatio="none"><path class="glow" d="${d}"/><path d="${d}"/></svg></div>
-  </div>`;
-}
-
-const FEATURES = [
-  ['bi-mortarboard', 'Taught like a tutor', 'Step-by-step USMLE explanations at your level'],
-  ['bi-journal-richtext', 'Illustrated notes', 'Sketch-note and Netter-style booklets, ready to print'],
-  ['bi-activity', 'ECG strips on demand', 'Generated rhythms to read and interpret'],
-  ['bi-ui-checks', 'Practice that adapts', 'Vignettes, flashcards and spaced review'],
-  ['bi-globe2', 'Evidence you can check', 'Your library first, reputable sources when it has nothing'],
-];
-
-function authAside() {
-  return `<aside class="auth-aside" aria-hidden="true">
-    <h2>Learn medicine<br>the way it <em>clicks</em>.</h2>
-    <p>Your AI medical educator for USMLE: lessons, illustrated notes, practice and review in one place, synced across your devices.</p>
-    <div class="auth-feature">${FEATURES.map(([icon, t, d], k) => `<div class="${k ? '' : 'on'}"><i class="bi ${icon}"></i><span><b>${t}</b><small>${d}</small></span></div>`).join('')}</div>
-    <div class="auth-dots">${FEATURES.map((_, k) => `<span class="${k ? '' : 'on'}"></span>`).join('')}</div>
-  </aside>`;
-}
-
-function startFeatureRotation(el) {
-  if (reducedMotion()) return;
-  let k = 0;
-  const timer = setInterval(() => {
-    if (!el.isConnected || el.hidden) return clearInterval(timer);
-    const items = el.querySelectorAll('.auth-feature div');
-    const dots = el.querySelectorAll('.auth-dots span');
-    if (!items.length) return clearInterval(timer);
-    items[k].classList.replace('on', 'off');
-    dots[k].classList.remove('on');
-    const prev = items[k];
-    setTimeout(() => prev.classList.remove('off'), 650);
-    k = (k + 1) % items.length;
-    items[k].classList.add('on');
-    dots[k].classList.add('on');
-  }, 3200);
+function closeAuthModal() {
+  const modal = $('#authModal');
+  if (!modal || modal.hidden) return;
+  modal.classList.remove('show');
+  $('#authScreen')?.classList.remove('modal-open');
+  setTimeout(() => (modal.hidden = true), reducedMotion() ? 0 : 240);
 }
 
 /** Password strength for sign-up: length plus variety, shown as a growing coloured bar. */
@@ -312,25 +279,39 @@ async function signedIn(user) {
 }
 
 /* ------------------------------ sidebar pill + settings section ------------------------------ */
+/** The sidebar's single account row and its menu (settings, feedback, support, sign out). */
 export function renderAccountPill() {
-  const pill = $('#accountPill');
-  if (!pill) return;
+  const row = $('#accountRow');
+  const menu = $('#accountDropdown');
+  if (!row || !menu) return;
   const a = state.account;
-  if (!a.enabled) {
-    pill.hidden = true;
-    return;
+  const user = a.enabled ? a.user : null;
+  if (user) {
+    const dot = { syncing: 'syncing', ok: 'ok', error: 'err', offline: 'off', idle: 'ok' }[sync.status] || 'ok';
+    const label = sync.status === 'syncing' ? 'Syncing…' : sync.status === 'error' ? 'Sync problem' : sync.status === 'offline' ? 'Offline: will sync later' : sync.pending ? `${sync.pending} change${sync.pending === 1 ? '' : 's'} to sync` : 'Synced';
+    row.innerHTML = `<span class="avatar">${escapeHtml((user.name || user.email)[0].toUpperCase())}</span>
+      <span class="label min-w-0 text-start"><b class="text-truncate d-block">${escapeHtml(user.name || user.email)}</b><small><i class="sync-dot ${dot}"></i>${label}</small></span>
+      <i class="bi bi-chevron-expand label ms-auto"></i>`;
+    row.title = user.email;
+  } else if (a.enabled) {
+    row.innerHTML = `<span class="avatar ghost"><i class="bi bi-person"></i></span><span class="label text-start"><b>Sign in</b><small>Sync across your devices</small></span><i class="bi bi-chevron-expand label ms-auto"></i>`;
+    row.title = 'Account';
+  } else {
+    row.innerHTML = `<span class="avatar ghost"><i class="bi bi-gear"></i></span><span class="label text-start"><b>Settings</b><small>Stored on this device</small></span><i class="bi bi-chevron-expand label ms-auto"></i>`;
+    row.title = 'Settings';
   }
-  pill.hidden = false;
-  if (!a.user) {
-    pill.innerHTML = `<button class="btn btn-sm btn-outline-primary w-100" type="button" id="pillSignIn"><i class="bi bi-person me-1"></i><span class="label">Sign in</span></button>`;
-    $('#pillSignIn').addEventListener('click', () => showAuthScreen('login'));
-    return;
-  }
-  const dot = { syncing: 'syncing', ok: 'ok', error: 'err', offline: 'off', idle: '' }[sync.status] || '';
-  const label = sync.status === 'syncing' ? 'Syncing…' : sync.status === 'error' ? 'Sync problem' : sync.status === 'offline' ? 'Offline: will sync later' : sync.pending ? `${sync.pending} change${sync.pending === 1 ? '' : 's'} to sync` : 'Synced';
-  pill.innerHTML = `<a class="account-link" href="#/settings" title="${escapeHtml(a.user.email)}">
-    <span class="avatar">${escapeHtml((a.user.name || a.user.email)[0].toUpperCase())}</span>
-    <span class="label min-w-0"><b class="text-truncate d-block">${escapeHtml(a.user.name || a.user.email)}</b><small><i class="sync-dot ${dot}"></i>${label}</small></span></a>`;
+  menu.innerHTML = accountItems({ enabled: a.enabled, user, donate: state.modelInfo?.donate, installable: !isStandalone() })
+    .map((it) =>
+      it.divider
+        ? '<li><hr class="dropdown-divider"></li>'
+        : `<li>${
+            it.href
+              ? `<a class="dropdown-item${it.tone ? ` tone-${it.tone}` : ''}" href="${escapeHtml(it.href)}" data-menu="${it.id}"${it.external ? ' target="_blank" rel="noopener noreferrer"' : ''}><i class="bi ${it.icon} me-2"></i>${escapeHtml(it.label)}</a>`
+              : `<button class="dropdown-item" type="button" data-menu="${it.id}"${it.id === 'install' ? ' data-install' : ''}><i class="bi ${it.icon} me-2"></i>${escapeHtml(it.label)}</button>`
+          }</li>`,
+    )
+    .join('');
+  document.dispatchEvent(new CustomEvent('account:render'));
 }
 
 export function accountSectionHtml() {

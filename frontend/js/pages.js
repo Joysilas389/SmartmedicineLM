@@ -21,6 +21,7 @@ import { imageFromLibrary } from './viewer.js';
 import { scoreText } from './notebook-pure.js';
 import { renderPhysioLab } from './physio.js';
 import { renderEcgPractice } from './ecg.js';
+import { supportCardHtml, wireSupportCard } from './feedback.js';
 import { renderSimulator } from './sim.js';
 
 const DAY = 86400000;
@@ -59,8 +60,10 @@ export async function renderToday() {
       ${weak.length ? task(4, 'bi-mortarboard', 'Re-learn your weakest concepts', weak.map(({ c, r }) => `${c.name} (${Math.round(mastery(r) * 100)}%)`).join(' · '), weak.map(({ c }, i) => `<button class="btn btn-outline-primary btn-sm" data-t="learn" data-i="${i}">${escapeHtml(c.name)}</button>`).join('')) : ''}
       ${task(weak.length ? 5 : 4, 'bi-calculator', `Calculation drill: ${CALCS[calcKey].title}`, 'One worked calculation with fresh numbers. Three minutes.', `<a class="btn btn-outline-primary btn-sm" href="#/practice?calc=${calcKey}">Start</a>`)}
     </div>
-    <p class="small text-body-secondary mt-3">The session adapts every day to what is due, what you missed and where your progress is weakest.</p>`;
+    <p class="small text-body-secondary mt-3">The session adapts every day to what is due, what you missed and where your progress is weakest.</p>
+    ${supportCardHtml({ active: cards.length > 0 || (state.chats?.length || 0) >= 3 })}`;
   const p = $('#todayPage');
+  wireSupportCard();
   $('[data-t="cards"]', p)?.addEventListener('click', () => startReview(null));
   $('[data-t="mistakes"]', p)?.addEventListener('click', () => startBankBlock([...new Set(mistakes.map((m) => m.questionId))].slice(0, 20), 'Mistake re-test'));
   $('[data-t="mixed"]', p)?.addEventListener('click', () => (location.hash = `#/questions?source=${weak.length ? 'weak' : 'topics'}&count=10&mode=tutor`));
@@ -76,7 +79,7 @@ let searchQuery = '';
 
 export async function renderSearch(params = {}) {
   if (params.q !== undefined) searchQuery = params.q;
-  $('#searchPage').innerHTML = `<div class="page-head"><div><h2 class="page-title">Search</h2><p class="page-sub">Across your lessons, flashcards, questions, highlights, bookmarks and library.</p></div></div>
+  $('#searchPage').innerHTML = `<div class="page-head"><div><h2 class="page-title">Search</h2><p class="page-sub">Across your chats, lessons, flashcards, questions, highlights, bookmarks and library.</p></div></div>
     <div class="search-wrap mb-3"><i class="bi bi-search"></i><input type="search" class="form-control" id="globalSearch" placeholder="Search everything" value="${escapeHtml(searchQuery)}" aria-label="Search everything" autofocus></div>
     <div id="searchResults"></div>`;
   const input = $('#globalSearch');
@@ -112,6 +115,7 @@ async function runSearch(q) {
   const chatTitle = new Map(chats.map((c) => [c.id, c.title]));
   const top = (list, text, n = 6) => list.map((x) => ({ x, s: scoreText(text(x), terms) })).filter((r) => r.s > 0).sort((a, b) => b.s - a.s).slice(0, n).map((r) => r.x);
   const sections = [
+    ['Chats', top(chats.filter((c) => !c.deleted), (c) => c.title || '', 8).map((c) => ({ href: `#/chat/${c.id}`, title: c.title || 'Chat', text: c.archived ? 'Archived chat' : `Chat · ${new Date(c.updatedAt || c.createdAt || Date.now()).toLocaleDateString()}` }))],
     ['Lessons & chats', top(messages.filter((m) => m.role === 'assistant' && !m.error), (m) => m.content, 8).map((m) => ({ href: `#/chat/${m.chatId}`, title: chatTitle.get(m.chatId) || 'Chat', text: m.content }))],
     ['Flashcards', top(cards, (c) => `${c.q} ${c.a} ${c.topic || ''}`).map((c) => ({ href: '#/flashcards', title: c.q, text: c.a }))],
     ['Questions', top(questions, (x) => `${x.concept} ${x.stem}`).map((x) => ({ href: '#/questions', title: x.concept, text: x.stem }))],

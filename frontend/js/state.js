@@ -64,7 +64,7 @@ export const state = {
   streaming: null, // AbortController while a response streams
   showArchived: false,
   pendingScope: null, // doc ids chosen before a chat exists
-  modelInfo: null,
+  modelInfo: undefined, // undefined until /api/models answers; null when it could not be reached
 };
 
 export function saveSettings(patch = {}) {

@@ -46,6 +46,14 @@ Built from the *SmartMedicineLM Engineering Specification* (83 sections). This r
 - **Progress dashboard** (§52–53): overall and per-system mastery split into understanding / recall / application, weakness map (strong, moderate, needs review, critical gap), prerequisite bottlenecks with the chain that explains them, error-type breakdown with advice, and a 7-day review forecast.
 - **Study plan** (§54): from exam date, hours per day and an optional first-pass target: phases, need-weighted system rotation, today's tasks with one-tap start, and a weekly plan. It is recomputed from your learner model every time, so it adapts.
 
+### Home page, menu, feedback and install
+- **Public home page** for signed-out visitors: a live patient-monitor animation (drawn at full screen sharpness), a typed teaching demo, why SmartMedicineLM exists, how it works, what's inside, real reviews, and Support. **Sign in** and **Create account** open as a pop-up.
+- **Menu:** grouped sidebar on computers (Study · My stuff · Insights), one *Search everything* button, chats in their own scrolling list, and one account menu. On phones there's a bottom tab bar (Today · Chat · Study · Library · Me). Sources is a tab inside Library; Concept map is a tab inside Progress.
+- **Feedback:** *Send feedback* in the account menu, the Me tab and Settings (stars, kind, message; optionally a public review under first name and exam).
+- **Owner dashboard** (`OWNER_EMAIL` only): total accounts, new and active learners, feedback inbox, and approval of reviews. Reviews appear on the home page only after you approve them, and only when their author allowed it.
+- **Add to Home Screen:** installs like an app on Android (one tap), iPhone/iPad (guided Share → Add to Home Screen) and computers.
+- **Visits:** Vercel Web Analytics (enable it in the project's Analytics tab).
+
 ### Web evidence when your library has nothing
 - Library passages count as sources only when they share the question's distinctive terms (or match it strongly by meaning), so an unrelated note no longer gets forced into an answer.
 - When nothing in your library is relevant, Claude searches reputable, evidence-based medical sites (NIH and StatPearls, CDC, WHO, NICE, USPSTF, Cochrane, major journals and specialty societies) and cites them as numbered **[W1]** links with a **Web sources** list under the answer.
@@ -135,6 +143,7 @@ Everything is **local-first**: chats, documents, flashcards, questions and progr
 | `WEB_SEARCH` | `off` to never search the web (default: on, with Claude) |
 | `WEB_SEARCH_MAX_USES` | Searches allowed per answer, 1–8 (default 4) |
 | `WEB_SEARCH_DOMAINS` | Comma-separated sites to search instead of the built-in reputable list |
+| `OWNER_EMAIL` | Your account email (comma-separate several). Unlocks the **Owner dashboard**: user stats, the feedback inbox and review approval |
 | `PAYSTACK_DONATE_URL` | Optional: your Paystack Payment Page link (`https://paystack.com/pay/...`). Shows a **Support SmartMedicineLM** button in the sidebar and Settings; hidden when unset |
 | `APP_ACCESS_CODE` | Optional password so strangers cannot spend your API credit |
 

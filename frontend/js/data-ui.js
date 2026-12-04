@@ -87,9 +87,8 @@ export function renderBackupPill() {
   const pill = $('#backupPill');
   if (!pill) return;
   if (synced()) {
-    // An account keeps the copy: no backup reminder.
-    pill.hidden = false;
-    pill.innerHTML = `<a class="backup-line" href="#/settings" title="${escapeHtml(syncedStatus().text)}"><i class="sync-dot ok"></i><span class="label">Synced to your account</span></a>`;
+    // An account keeps the copy: no backup reminder (the account row already shows "Synced").
+    pill.hidden = true;
     return;
   }
   const st = backupStatus();
