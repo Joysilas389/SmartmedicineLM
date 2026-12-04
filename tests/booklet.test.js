@@ -74,3 +74,37 @@ test('recall, headings, progress and highlights', () => {
   assert.equal(HIGHLIGHT_RE.exec('==fever== x')[1], undefined);
   assert.equal(HIGHLIGHT_RE.exec('a == b'), null);
 });
+
+import { resolveCollisions, clampShift, fitScale, overlaps } from '../frontend/js/svg-layout.js';
+import { bookletInstructions as bi2, prepareBooklet as pb2 } from '../ai/teacher/booklet.js';
+
+test('label repair: colliding labels are moved apart, fixed ones stay, everything stays on the canvas', () => {
+  const bounds = { x: 0, y: 0, w: 800, h: 560 };
+  const items = [
+    { x: 100, y: 180, w: 200, h: 26, movable: true },
+    { x: 120, y: 190, w: 200, h: 26, movable: true },
+    { x: 130, y: 200, w: 180, h: 26, movable: true },
+    { x: 110, y: 230, w: 120, h: 30, movable: false },
+  ];
+  const shifts = resolveCollisions(items, bounds, 3);
+  const placed = items.map((it, i) => ({ ...it, y: it.y + shifts[i] }));
+  for (let i = 0; i < placed.length; i++) for (let j = i + 1; j < placed.length; j++) assert.equal(overlaps(placed[i], placed[j]), false, `${i} and ${j} overlap`);
+  assert.equal(shifts[3], 0, 'fixed text is not moved');
+  assert.ok(placed.every((p) => p.y >= 0 && p.y + p.h <= 560));
+  // at the bottom edge a label moves up instead of off the canvas
+  const s2 = resolveCollisions([{ x: 0, y: 520, w: 100, h: 30, movable: false }, { x: 10, y: 525, w: 100, h: 30, movable: true }], bounds, 3);
+  assert.ok(s2[1] < 0);
+});
+
+test('label repair: clamping and box fitting', () => {
+  assert.deepEqual(clampShift({ x: 760, y: 10, w: 120, h: 20 }, { x: 0, y: 0, w: 800, h: 560 }), { dx: -84, dy: 0 });
+  assert.equal(fitScale(100, 200), 1);
+  assert.ok(Math.abs(fitScale(200, 180) - 164 / 200) < 1e-9);
+  assert.equal(fitScale(1000, 100), 0.6);
+});
+
+test('drawing rules include the panel layout recipe', () => {
+  const t = bi2(pb2({ total: 1 }));
+  assert.match(t, /PANELS/);
+  assert.match(t, /0\.5 × font-size × number of characters/);
+});

@@ -6,6 +6,7 @@
 import { examShort } from './exams.js';
 import { escapeHtml } from './ui.js';
 import { validateMermaid } from './validators.js';
+import { repairSvgLayout } from './svg-layout.js';
 import { HIGHLIGHT_RE, HIGHLIGHT_COLORS, extractSvg, namespaceSvgIds, SVG_PURIFY, isExternalRef, parseRecall } from './booklet-pure.js';
 
 let mermaidReady = false;
@@ -510,7 +511,33 @@ function buildIllustration(src) {
   host.querySelector('.diagram-body').appendChild(svg);
   host.querySelector('.netter-caption').textContent = caption;
   host._source = raw;
+  scheduleRepair(svg, sketch ? '#fffdf6' : '#fbf6ec');
   return host;
+}
+
+/**
+ * Label repairs need real measurements, so they run the first time the drawing is on screen
+ * (and its fonts have loaded): overlapping labels move apart, overflowing box text shrinks.
+ */
+let repairObserver = null;
+function scheduleRepair(svg, paper) {
+  svg._paper = paper;
+  if (!('IntersectionObserver' in window)) return requestAnimationFrame(() => repairSvgLayout(svg, { paper }));
+  repairObserver ||= new IntersectionObserver((entries) => {
+    for (const e of entries) {
+      if (!e.isIntersecting) continue;
+      repairObserver.unobserve(e.target);
+      const run = () => {
+        try {
+          repairSvgLayout(e.target, { paper: e.target._paper });
+        } catch (err) {
+          console.warn('Illustration layout repair failed', err);
+        }
+      };
+      (document.fonts ? document.fonts.ready : Promise.resolve()).then(() => requestAnimationFrame(run));
+    }
+  });
+  repairObserver.observe(svg);
 }
 
 /** Three mechanism questions with their answers hidden until tapped (shown when printed). */
