@@ -79,7 +79,7 @@ export function renderSettings() {
       ${row('setRotation', 'Current clinical rotation', 'Adds a short "On the ward" note to lessons: bedside checks, what to present, and what the shelf exam asks.',
         select('setRotation', s.rotation || 'none', ROTATIONS))}
       ${row('setMode', 'Response mode', 'Auto adapts to how you ask (short question, from zero, review, test me).',
-        select('setMode', s.mode, [['auto', 'Auto'], ['learn', 'Learn'], ['review', 'Review'], ['recall', 'Active recall'], ['booklet', 'Illustrated notes']]))}
+        select('setMode', s.mode, [['auto', 'Auto'], ['learn', 'Learn'], ['review', 'Review'], ['recall', 'Active recall'], ['booklet', 'Illustrated notes'], ['spoterror', 'Spot the error']]))}
       ${row('setDepth', 'Default depth', 'Used when a full lesson is requested.',
         select('setDepth', s.depth, [['quick', 'Quick'], ['standard', 'Standard'], ['deep', 'Deep'], ['comprehensive', 'Comprehensive']]))}
       ${POLICY_TOGGLES.map((p) => row(`pol_${p.key}`, p.label, p.hint, toggle(`pol_${p.key}`, s.policy[p.key]))).join('')}

@@ -7,6 +7,7 @@
 import { getProvider } from '../ai/providers/index.js';
 import { buildQuestionRequest } from '../ai/tasks/questions.js';
 import { DEMO_QUESTIONS } from '../ai/tasks/demo-questions.js';
+import { TOOL_TASKS } from '../ai/tasks/tools.js';
 import { json, checkAccess } from './_http.js';
 import { requireUser } from './_auth.js';
 
@@ -28,6 +29,7 @@ export default async function handler(req) {
   } catch {
     return json({ error: 'Request body must be valid JSON.' }, 400);
   }
+  if (TOOL_TASKS[body?.task]) return runTool(body);
   if (body?.task !== 'questions') return json({ error: 'Unknown task.' }, 400);
 
   const request = buildQuestionRequest(body);
@@ -51,6 +53,20 @@ export default async function handler(req) {
       temperature: request.temperature,
     });
     return new Response(stream, { headers: { ...headers, 'x-provider': provider.servedBy || provider.id } });
+  } catch (err) {
+    return json({ error: err.message || 'The model request failed.', code: err.code }, err.status || 502);
+  }
+}
+
+/** Look-alike pairs, case simulator turns and tutor dialogues: JSON streamed through as text. */
+async function runTool(body) {
+  const request = TOOL_TASKS[body.task](body);
+  if (request.error) return json({ error: request.error }, 400);
+  const provider = getProvider(process.env, 'questions');
+  if (provider.id === 'demo') return json({ error: 'Connect an AI model to use this (Settings → AI explains how).', code: 'DEMO' }, 503);
+  try {
+    const stream = await provider.stream({ system: request.system, messages: request.messages, maxTokens: request.maxTokens, temperature: request.temperature });
+    return new Response(stream, { headers: { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store', 'x-provider': provider.servedBy || provider.id } });
   } catch (err) {
     return json({ error: err.message || 'The model request failed.', code: err.code }, err.status || 502);
   }

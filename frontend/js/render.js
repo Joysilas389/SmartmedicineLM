@@ -7,6 +7,7 @@ import { examShort } from './exams.js';
 import { escapeHtml } from './ui.js';
 import { validateMermaid } from './validators.js';
 import { repairSvgLayout } from './svg-layout.js';
+import { splitSentences, parseErrors, matchErrors, gradeSpot } from './spot-pure.js';
 import { HIGHLIGHT_RE, HIGHLIGHT_COLORS, extractSvg, namespaceSvgIds, SVG_PURIFY, isExternalRef, parseRecall } from './booklet-pure.js';
 
 let mermaidReady = false;
@@ -85,7 +86,7 @@ const CALLOUTS = {
  * Returns { citedTags } for the citation validator.
  */
 const TRUNC_RE = /\n*(\[\[SM:TRUNCATED\]\]|> \[!NOTE\]\n> This answer reached the length limit\.[^\n]*)\s*$/;
-const SPECIAL_BLOCKS = ['mermaid', 'chain', 'flashcards', 'concepts', 'svg', 'recall'];
+const SPECIAL_BLOCKS = ['mermaid', 'chain', 'flashcards', 'concepts', 'svg', 'recall', 'errors'];
 
 /**
  * Handles answers cut off by the model's output limit: removes the marker, and
@@ -111,7 +112,7 @@ export function prepareText(raw = '') {
   return { text, truncated, cutBlock };
 }
 
-export async function renderMessage(el, raw, { final = false, sources = [], booklet = false } = {}) {
+export async function renderMessage(el, raw, { final = false, sources = [], booklet = false, spot = false } = {}) {
   const { text, truncated, cutBlock } = prepareText(raw);
   const html = window.marked ? window.marked.parse(text || '') : escapeHtml(text).replace(/\n/g, '<br>');
   el.innerHTML = window.DOMPurify ? window.DOMPurify.sanitize(html, { USE_PROFILES: { html: true } }) : html;
@@ -122,6 +123,10 @@ export async function renderMessage(el, raw, { final = false, sources = [], book
     const lang = (code.className.match(/language-([\w-]+)/) || [])[1];
     const pre = code.parentElement;
     if (lang === 'concepts') pre.remove(); // machine-readable knowledge-graph block, not for display
+    else if (lang === 'errors') {
+      el._spotErrors = parseErrors(code.textContent); // the planted answers: never displayed
+      pre.remove();
+    }
     else if (lang === 'chain') pre.replaceWith(buildChain(code.textContent));
     else if (lang === 'flashcards') pre.replaceWith(final ? buildDeck(code.textContent) : pending('Building flashcards…'));
     else if (lang === 'svg') pre.replaceWith(final ? buildIllustration(code.textContent) : pending('Illustrating…'));
@@ -136,6 +141,7 @@ export async function renderMessage(el, raw, { final = false, sources = [], book
     }
   }
   if (booklet) paginate(el);
+  if (spot && final && el._spotErrors?.length) buildSpot(el, el._spotErrors);
   const citedTags = enhanceCitations(el, sources);
   if (final && truncated && cutBlock !== 'concepts') {
     const what = { mermaid: 'a diagram', chain: 'a causal chain', flashcards: 'the flashcards', svg: 'an illustration', recall: 'the recall check' }[cutBlock];
@@ -511,8 +517,80 @@ function buildIllustration(src) {
   host.querySelector('.diagram-body').appendChild(svg);
   host.querySelector('.netter-caption').textContent = caption;
   host._source = raw;
+  addStepControls(host, svg);
   scheduleRepair(svg, sketch ? '#fffdf6' : '#fbf6ec');
   return host;
+}
+
+/**
+ * Step-through: a drawing whose stages are wrapped in <g data-step="n" data-label="…"> can be
+ * revealed one stage at a time ("Step through"), or as a self-test ("Test me": say what happens
+ * next, then tap to check). Steps are hidden with visibility, not removed, so measurements and
+ * printing still see the whole drawing.
+ */
+function addStepControls(host, svg) {
+  const steps = [...svg.querySelectorAll('g[data-step]')]
+    .map((g) => ({ g, n: parseFloat(g.getAttribute('data-step')), label: (g.getAttribute('data-label') || '').trim() }))
+    .filter((x) => Number.isFinite(x.n))
+    .sort((a, b) => a.n - b.n);
+  if (steps.length < 2) return;
+  const bar = document.createElement('div');
+  bar.className = 'step-bar';
+  bar.innerHTML = `<button type="button" class="btn btn-sm btn-outline-primary" data-step-act="walk"><i class="bi bi-play-circle me-1"></i>Step through</button>
+    <button type="button" class="btn btn-sm btn-outline-secondary" data-step-act="test"><i class="bi bi-eye-slash me-1"></i>Test me</button>
+    <span class="step-nav" hidden><button type="button" class="btn-icon" data-step-act="prev" aria-label="Previous step"><i class="bi bi-chevron-left"></i></button>
+      <span class="step-count" aria-live="polite"></span>
+      <button type="button" class="btn-icon" data-step-act="next" aria-label="Next step"><i class="bi bi-chevron-right"></i></button>
+      <button type="button" class="btn btn-sm btn-link" data-step-act="all">Show all</button></span>
+    <div class="step-caption" aria-live="polite" hidden></div>`;
+  host.querySelector('.diagram-body').after(bar);
+  const st = { mode: null, shown: 0, asked: false };
+  const nav = bar.querySelector('.step-nav');
+  const cap = bar.querySelector('.step-caption');
+  const paint = () => {
+    steps.forEach((s, i) => {
+      const on = !st.mode || i < st.shown;
+      s.g.setAttribute('visibility', on ? 'visible' : 'hidden');
+      s.g.classList.toggle('step-new', Boolean(st.mode) && i === st.shown - 1);
+    });
+    nav.hidden = !st.mode;
+    cap.hidden = !st.mode;
+    if (!st.mode) return;
+    bar.querySelector('.step-count').textContent = `Step ${st.shown} of ${steps.length}`;
+    const cur = steps[st.shown - 1];
+    if (st.mode === 'test' && st.asked) cap.innerHTML = `<i class="bi bi-question-circle me-1"></i>What happens next? Say it out loud, then tap <b>›</b> to check.`;
+    else cap.textContent = st.shown ? (cur.label ? `${st.shown}. ${cur.label}` : `Step ${st.shown}`) : '';
+    if (st.shown >= steps.length && !st.asked) cap.insertAdjacentHTML('beforeend', ' <span class="text-success ms-1">· complete</span>');
+  };
+  const start = (mode) => {
+    st.mode = mode;
+    st.shown = 1;
+    st.asked = false; // in Test me, each › first asks what comes next, the next › reveals it
+    paint();
+  };
+  bar.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-step-act]');
+    if (!b) return;
+    const act = b.dataset.stepAct;
+    if (act === 'walk' || act === 'test') start(act);
+    else if (act === 'all') {
+      st.mode = null;
+      paint();
+    } else if (act === 'prev') {
+      st.asked = false;
+      st.shown = Math.max(1, st.shown - 1);
+      paint();
+    } else if (act === 'next') {
+      if (st.mode === 'test' && st.asked) {
+        st.asked = false;
+        st.shown = Math.min(steps.length, st.shown + 1);
+      } else if (st.shown < steps.length) {
+        if (st.mode === 'test') st.asked = true;
+        else st.shown++;
+      }
+      paint();
+    }
+  });
 }
 
 /**
@@ -617,4 +695,97 @@ export function paginate(root) {
     while (prev && prev.tagName !== 'H3' && !prev.classList.contains('page-head')) prev = prev.previousElementSibling;
     if (prev) prev.after(note);
   }
+}
+
+
+/* ---- spot the error ---- */
+/**
+ * Turns the explanation's sentences into tappable flags. "Check" marks the attempt here in the
+ * browser against the planted errors: found, missed (with the correction and why) and false alarms.
+ */
+function buildSpot(root, errors) {
+  const paras = [...root.children].filter((n) => n.tagName === 'P' && !(n.children.length === 1 && n.firstElementChild?.tagName === 'EM' && n.textContent.trim() === n.firstElementChild.textContent.trim()));
+  const sentences = [];
+  for (const p of paras) {
+    const parts = splitSentences(p.textContent);
+    p.innerHTML = '';
+    p.classList.add('spot-para');
+    for (const t of parts) {
+      const b = document.createElement('span');
+      b.className = 'spot-s';
+      b.tabIndex = 0;
+      b.setAttribute('role', 'checkbox');
+      b.setAttribute('aria-checked', 'false');
+      b.dataset.i = String(sentences.length);
+      b.textContent = t;
+      p.append(b, ' ');
+      sentences.push(t);
+    }
+  }
+  const errorAt = matchErrors(sentences, errors);
+  const flags = new Set();
+  const panel = document.createElement('div');
+  panel.className = 'spot-panel';
+  panel.innerHTML = `<span class="spot-count">0 flagged · ${errors.length} hidden</span>
+    <button type="button" class="btn btn-sm btn-primary" data-spot="check"><i class="bi bi-check2-square me-1"></i>Check</button>
+    <button type="button" class="btn btn-sm btn-link" data-spot="reveal">Show the errors</button>
+    <div class="spot-result" hidden></div>`;
+  (paras.at(-1) || root.lastChild)?.after(panel);
+  let marked = false;
+  const toggle = (span) => {
+    if (marked) return;
+    const i = Number(span.dataset.i);
+    if (flags.has(i)) flags.delete(i);
+    else flags.add(i);
+    span.classList.toggle('flagged', flags.has(i));
+    span.setAttribute('aria-checked', String(flags.has(i)));
+    panel.querySelector('.spot-count').textContent = `${flags.size} flagged · ${errors.length} hidden`;
+  };
+  root.addEventListener('click', (e) => {
+    const s = e.target.closest('.spot-s');
+    if (s && root.contains(s)) toggle(s);
+  });
+  root.addEventListener('keydown', (e) => {
+    const s = e.target.closest?.('.spot-s');
+    if (s && (e.key === 'Enter' || e.key === ' ')) {
+      e.preventDefault();
+      toggle(s);
+    }
+  });
+  const mark = (revealOnly) => {
+    marked = true;
+    const g = gradeSpot(revealOnly ? new Set() : flags, errorAt);
+    const spans = root.querySelectorAll('.spot-s');
+    errorAt.forEach((i, k) => {
+      if (i < 0) return;
+      const span = spans[i];
+      span.classList.add(g.found.includes(i) ? 'spot-found' : 'spot-missed');
+      const fix = document.createElement('span');
+      fix.className = 'spot-fix hand';
+      fix.textContent = ` ✎ ${errors[k].correct}`;
+      span.after(fix);
+    });
+    for (const i of g.falseFlags) spans[i].classList.add('spot-false');
+    const unmatched = errors.filter((e, k) => errorAt[k] < 0);
+    const res = panel.querySelector('.spot-result');
+    res.hidden = false;
+    res.innerHTML = `${revealOnly ? '' : `<div class="spot-score"><b>Found ${g.found.length} of ${errors.length}</b>${g.falseFlags.length ? ` · ${g.falseFlags.length} sentence${g.falseFlags.length === 1 ? ' was' : 's were'} actually correct` : ''}</div>`}
+      <ol class="spot-list">${errors.map((e) => `<li><span class="spot-wrong">${escapeHtml(e.wrong)}</span><span class="spot-right"><b>Correct:</b> ${escapeHtml(e.correct)}</span>${e.why ? `<span class="spot-why">${escapeHtml(e.why)}</span>` : ''}</li>`).join('')}</ol>
+      ${unmatched.length ? '<div class="small text-body-secondary">One error could not be pinned to a sentence, so it is listed here only.</div>' : ''}`;
+    const cards = errors.map((e) => ({ q: `True or false, and why: "${e.wrong}"`, a: `False. ${e.correct}${e.why ? ` ${e.why}` : ''}`, type: 'Error spotting' }));
+    const box = document.createElement('div');
+    box.className = 'recall-box spot-cards';
+    box._cards = cards;
+    box.innerHTML = `<div class="recall-head"><span class="small text-body-secondary">Turn the corrections into flashcards so the trap never catches you again.</span>
+      <button class="btn btn-sm btn-outline-primary" data-action="save-cards" type="button"><i class="bi bi-plus-lg me-1"></i>Add ${cards.length} to my deck</button></div>`;
+    res.appendChild(box);
+    panel.querySelectorAll('[data-spot]').forEach((b) => b.remove());
+    panel.querySelector('.spot-count').remove();
+  };
+  panel.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-spot]');
+    if (!b) return;
+    if (b.dataset.spot === 'check' && !flags.size) return panel.querySelector('.spot-count').classList.add('text-danger');
+    mark(b.dataset.spot === 'reveal');
+  });
 }

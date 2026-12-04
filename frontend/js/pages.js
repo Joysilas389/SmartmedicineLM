@@ -18,6 +18,9 @@ import { search as searchLibrary } from './retrieval.js';
 import { examLabel } from './exams.js';
 import { imageFromLibrary } from './viewer.js';
 import { scoreText } from './notebook-pure.js';
+import { renderPhysioLab } from './physio.js';
+import { renderEcgPractice } from './ecg.js';
+import { renderSimulator } from './sim.js';
 
 const DAY = 86400000;
 const calcOfToday = () => Object.keys(CALCS)[Math.floor(Date.now() / DAY) % Object.keys(CALCS).length];
@@ -130,21 +133,33 @@ async function runSearch(q) {
 /* ================================================================== PRACTICE */
 let practice = { tab: 'calc', key: null, problem: null, done: 0, right: 0 };
 
+const PRACTICE_TABS = [
+  ['calc', 'bi-calculator', 'Calculations'],
+  ['physio', 'bi-sliders', 'Physiology lab'],
+  ['ecg', 'bi-activity', 'ECG strips'],
+  ['sim', 'bi-hospital', 'Case simulator'],
+  ['images', 'bi-image', 'Image reading'],
+];
+
 export async function renderPractice(params = {}) {
   if (params.calc && CALCS[params.calc]) {
     practice = { ...practice, tab: 'calc', key: params.calc, problem: null };
   }
+  if (params.tab && PRACTICE_TABS.some(([k]) => k === params.tab)) practice.tab = params.tab;
   const page = $('#practicePage');
-  page.innerHTML = `<div class="page-head"><div><h2 class="page-title">Practice</h2><p class="page-sub">Worked calculations with fresh numbers every time, and reading practice on your own images.</p></div></div>
-    <div class="seg nb-tabs" role="tablist">
-      <button type="button" class="seg-btn ${practice.tab === 'calc' ? 'active' : ''}" data-ptab="calc"><i class="bi bi-calculator"></i><span>Calculations</span></button>
-      <button type="button" class="seg-btn ${practice.tab === 'images' ? 'active' : ''}" data-ptab="images"><i class="bi bi-image"></i><span>Image reading</span></button>
+  page.innerHTML = `<div class="page-head"><div><h2 class="page-title">Practice</h2><p class="page-sub">Calculations, physiology you can move, ECG strips, a patient who changes with your orders, and reading practice on your own images.</p></div></div>
+    <div class="seg nb-tabs practice-tabs" role="tablist">
+      ${PRACTICE_TABS.map(([k, icon, label]) => `<button type="button" class="seg-btn ${practice.tab === k ? 'active' : ''}" data-ptab="${k}"><i class="bi ${icon}"></i><span>${label}</span></button>`).join('')}
     </div><div id="practiceBody"></div>`;
   $$('[data-ptab]', page).forEach((b) => b.addEventListener('click', () => {
     practice.tab = b.dataset.ptab;
     renderPractice();
   }));
+  const body = $('#practiceBody');
   if (practice.tab === 'calc') renderCalc();
+  else if (practice.tab === 'physio') renderPhysioLab(body);
+  else if (practice.tab === 'ecg') renderEcgPractice(body);
+  else if (practice.tab === 'sim') renderSimulator(body);
   else renderImagePractice();
 }
 

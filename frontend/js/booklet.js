@@ -107,7 +107,8 @@ export function bookletBarHtml({ total = 1, done = 0, perBatch = 2, isLast = tru
       ${next && isLast ? `<button class="btn btn-sm btn-primary" data-action="booklet-next" type="button" ${busy ? 'disabled' : ''}><i class="bi bi-arrow-right-circle me-1"></i>Next: question${next.end > next.start ? `s ${next.start}–${next.end}` : ` ${next.start}`}</button>` : ''}
       ${multi && !next ? '<span class="small text-success"><i class="bi bi-check2-circle me-1"></i>Booklet complete</span>' : ''}
       <button class="btn btn-sm btn-outline-secondary" data-action="booklet-print" type="button"><i class="bi bi-printer me-1"></i>${multi ? 'Print / save booklet as PDF' : 'Print / save as PDF'}</button>
-    </div></div>`;
+      ${multi && done > 1 ? '<button class="btn btn-sm btn-outline-secondary" data-action="booklet-map" type="button"><i class="bi bi-signpost-2 me-1"></i>Story map</button>' : ''}
+    </div><div class="story-host"></div></div>`;
 }
 
 /**
@@ -139,6 +140,11 @@ export function printPages(pages, { title = 'SmartMedicineLM notes', subtitle = 
   root.id = 'bookletPrint';
   if (pages.length > 1)
     root.innerHTML = `<div class="print-cover"><h1>${escapeHtml(title)}</h1><div class="hand">${escapeHtml(subtitle)}</div><div class="meta">${pages.length} pages · SmartMedicineLM · ${new Date().toLocaleDateString()}</div></div>`;
+  const map = pages.length > 1 ? buildStoryMap(pages, { interactive: false }) : null;
+  if (map) {
+    map.classList.add('print-map');
+    root.appendChild(map);
+  }
   for (const p of pages) {
     p.querySelectorAll('.diagram.netter svg').forEach((svg) => {
       try {
@@ -148,6 +154,8 @@ export function printPages(pages, { title = 'SmartMedicineLM notes', subtitle = 
     const c = p.cloneNode(true);
     c.querySelectorAll('button, .sec-dial, .chain-tools, .diagram-hint, .diagram-tip').forEach((n) => n.remove());
     c.querySelectorAll('details').forEach((d) => d.setAttribute('open', ''));
+    c.querySelectorAll('g[data-step]').forEach((g) => g.setAttribute('visibility', 'visible'));
+    c.querySelectorAll('.step-bar').forEach((n) => n.remove());
     renameSvgIds(c);
     root.appendChild(c);
   }
@@ -171,4 +179,50 @@ export function printPages(pages, { title = 'SmartMedicineLM notes', subtitle = 
     setTimeout(() => document.body.classList.contains('print-booklet') && !matchMedia('print').matches && done(), 60000);
   };
   (document.fonts ? document.fonts.ready : Promise.resolve()).then(() => setTimeout(go, 150));
+}
+
+
+/**
+ * Story map: the booklet's questions as one connected path. Each stop shows the question's
+ * diagnosis and organism; the bridge sentence that ends each page labels the way to the next.
+ * Built from the rendered pages, so it costs nothing and always matches what was written.
+ */
+export function storyStops(pages) {
+  return pages
+    .map((p) => {
+      const num = p.querySelector('.page-num')?.textContent.trim() || '';
+      const title = p.querySelector('.page-title')?.textContent.trim() || '';
+      const sub = p.querySelector('.page-sub-title')?.textContent.trim() || '';
+      const domain = p.querySelector('.page-head + p > em:only-child')?.textContent.trim() || '';
+      const bridge = p.querySelector('.callout-bridge p, .callout-bridge')?.textContent.replace(/^\s*Bridge to the next question\s*/i, '').trim() || '';
+      return { num, title, sub, domain, bridge, page: p };
+    })
+    .filter((s) => s.num && s.title);
+}
+
+export function buildStoryMap(pages, { interactive = true } = {}) {
+  const stops = storyStops(pages);
+  if (stops.length < 2) return null;
+  const el = document.createElement('div');
+  el.className = 'story-map';
+  el.innerHTML = `<div class="story-head"><i class="bi bi-signpost-2 me-1"></i>Story map <small>${stops.length} questions, one clinical story</small></div>
+    <ol class="story-path">${stops
+      .map(
+        (s, i) => `<li class="story-stop">
+          <${interactive ? 'button type="button"' : 'div'} class="story-node" data-stop="${i}"><span class="page-num">${escapeHtml(s.num)}</span>
+            <span><b>${escapeHtml(s.title)}</b>${s.sub ? `<i>${escapeHtml(s.sub)}</i>` : ''}${s.domain ? `<small>${escapeHtml(s.domain)}</small>` : ''}</span></${interactive ? 'button' : 'div'}>
+          ${i < stops.length - 1 ? `<div class="story-link"><i class="bi bi-arrow-down"></i><span class="hand">${escapeHtml(s.bridge || 'Next question')}</span></div>` : ''}
+        </li>`,
+      )
+      .join('')}</ol>`;
+  if (interactive)
+    el.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-stop]');
+      if (!b) return;
+      const page = stops[Number(b.dataset.stop)]?.page;
+      page?.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' });
+      page?.classList.add('page-flash');
+      setTimeout(() => page?.classList.remove('page-flash'), 1200);
+    });
+  return el;
 }

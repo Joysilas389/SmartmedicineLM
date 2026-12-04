@@ -1,0 +1,129 @@
+/*
+ * Calls the structured generation tasks (/api/generate) and validates their JSON.
+ * Validators are pure and tested in node; generateJson needs a browser.
+ */
+
+/** The first JSON object in a model's reply (tolerates fences and text around it). */
+export function parseJsonObject(raw = '') {
+  const t = String(raw).replace(/\[\[SM:[A-Z]+\]\]/g, '').replace(/```(?:json)?/gi, '');
+  const a = t.indexOf('{');
+  const b = t.lastIndexOf('}');
+  if (a < 0 || b < a) return null;
+  try {
+    return JSON.parse(t.slice(a, b + 1));
+  } catch {
+    return null;
+  }
+}
+
+const str = (v, max = 400) => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim().slice(0, max) : '');
+
+/** Look-alike pairs → validated pairs and the flashcards made from them. */
+export function validatePairs(obj) {
+  const pairs = (Array.isArray(obj?.pairs) ? obj.pairs : [])
+    .map((p) => ({ a: str(p?.a, 80), b: str(p?.b, 80), pivot: str(p?.pivot, 200), aFeature: str(p?.a_feature, 200), bFeature: str(p?.b_feature, 200), mechanism: str(p?.mechanism, 400), also: str(p?.also, 200) }))
+    .filter((p) => p.a && p.b && p.aFeature && p.bFeature && p.a.toLowerCase() !== p.b.toLowerCase());
+  const seen = new Set();
+  return pairs.filter((p) => {
+    const k = [p.a, p.b].map((x) => x.toLowerCase()).sort().join('|');
+    if (seen.has(k)) return false;
+    seen.add(k);
+    return true;
+  });
+}
+
+export const pairKey = (p) => `${p.a} vs ${p.b}`;
+
+export function pairToCard(p) {
+  return {
+    q: `${p.a} or ${p.b}? ${p.pivot ? `Pivot: ${p.pivot}` : 'What single feature tells them apart?'}`,
+    a: `${p.a}: ${p.aFeature} · ${p.b}: ${p.bFeature}.${p.mechanism ? ` Why: ${p.mechanism}` : ''}`,
+    type: 'Look-alike pair',
+  };
+}
+
+const num = (v) => (Number.isFinite(Number(v)) ? Number(v) : null);
+
+/** One case-simulator state (start or act turn). */
+export function validateSimState(obj, turn = 'act') {
+  if (!obj || typeof obj !== 'object') return null;
+  const v = obj.vitals || {};
+  const state = {
+    clock: num(obj.clock) ?? 0,
+    location: str(obj.location, 60),
+    vitals: { hr: num(v.hr), bp: str(String(v.bp ?? ''), 12), rr: num(v.rr), temp: num(v.temp), spo2: num(v.spo2) },
+    status: str(obj.status, 20).toLowerCase(),
+    nurse: str(obj.nurse, 300),
+  };
+  if (turn === 'start') {
+    Object.assign(state, { title: str(obj.title, 120) || 'Clinical case', patient: str(obj.patient, 200), presentation: str(obj.presentation, 900), exam: str(obj.exam, 900) });
+    if (!state.presentation) return null;
+  } else {
+    state.events = str(obj.events, 700);
+    state.results = (Array.isArray(obj.results) ? obj.results : []).map((r) => ({ order: str(r?.order, 120), result: str(r?.result, 600) })).filter((r) => r.order && r.result).slice(0, 20);
+    state.done = obj.done === true;
+  }
+  return state;
+}
+
+export function validateDebrief(obj) {
+  if (!obj?.diagnosis) return null;
+  const list = (x) => (Array.isArray(x) ? x.map((y) => str(y, 300)).filter(Boolean).slice(0, 12) : []);
+  return {
+    diagnosis: str(obj.diagnosis, 160),
+    outcome: str(obj.outcome, 400),
+    score: Math.min(100, Math.max(0, Math.round(num(obj.score) ?? 0))),
+    good: list(obj.good),
+    missed: list(obj.missed),
+    harmful: list(obj.harmful),
+    ideal: list(obj.ideal),
+    teaching: str(obj.teaching, 1200),
+    highYield: str(obj.high_yield, 300),
+  };
+}
+
+/** Is a vital sign outside the usual adult range? (for colouring the monitor; not clinical advice) */
+export function vitalFlag(key, value) {
+  if (value == null || value === '') return '';
+  if (key === 'bp') {
+    const [s] = String(value).split('/').map(Number);
+    if (!Number.isFinite(s)) return '';
+    return s < 90 ? 'low' : s >= 180 ? 'high' : s >= 140 ? 'warn' : '';
+  }
+  const v = Number(value);
+  const ranges = { hr: [50, 100, 40, 130], rr: [12, 20, 8, 30], temp: [36, 38, 35, 39.5], spo2: [94, 101, 88, 101] };
+  const r = ranges[key];
+  if (!r) return '';
+  if (v < r[2] || v > r[3]) return v < r[0] ? 'low' : 'high';
+  if (v < r[0] || v > r[1]) return 'warn';
+  return '';
+}
+
+export function validateDialogue(obj) {
+  const lines = (Array.isArray(obj?.lines) ? obj.lines : [])
+    .map((l) => ({ who: String(l?.who).toLowerCase() === 'student' ? 'student' : 'tutor', text: str(l?.text, 700) }))
+    .filter((l) => l.text);
+  return lines.length >= 4 ? { title: str(obj.title, 120), lines } : null;
+}
+
+/* ------------------------------------------------------------------ browser */
+/** POSTs a task to /api/generate and returns the parsed JSON object (throws with a readable message). */
+export async function generateJson(task, body, { signal, accessCode } = {}) {
+  const res = await fetch('/api/generate', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', ...(accessCode ? { 'x-access-code': accessCode } : {}) },
+    body: JSON.stringify({ task, ...body }),
+    signal,
+  });
+  if (!res.ok) {
+    let msg = `The request failed (${res.status}).`;
+    try {
+      msg = (await res.json()).error || msg;
+    } catch { /* not JSON */ }
+    throw new Error(msg);
+  }
+  const raw = await res.text();
+  const obj = parseJsonObject(raw);
+  if (!obj) throw new Error(/\[\[SM:TRUNCATED\]\]/.test(raw) ? 'The answer was cut off before it finished. Try again.' : 'The model returned something unreadable. Try again.');
+  return obj;
+}

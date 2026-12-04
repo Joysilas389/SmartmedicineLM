@@ -15,9 +15,10 @@ import { search } from './retrieval.js';
 import { imageForModel, classifyFile } from './ingestion.js';
 import { uploadFiles } from './library.js';
 import { addCards } from './flashcards.js';
-import { openBookletSetup, bookletOpening, bookletBarHtml, printPages } from './booklet.js';
+import { openBookletSetup, bookletOpening, bookletBarHtml, printPages, buildStoryMap } from './booklet.js';
 import { questionHeadings, questionsDone, nextRange } from './booklet-pure.js';
 import { continuationBase, stitch } from './continue-text.js';
+import { openDialogue } from './dialogue.js';
 
 const els = {};
 const composer = { images: [], pinned: null, uploads: new Map(), imageKind: 'auto', imageTask: 'explain' };
@@ -35,9 +36,9 @@ const IMAGE_KIND_OPTIONS = [
 let lastRequest = null;
 
 const BRAND_SVG = document.querySelector('.brand-mark')?.innerHTML || '';
-const MODE_LABEL = { auto: 'Auto', learn: 'Learn', review: 'Review', recall: 'Active recall', booklet: 'Illustrated' };
+const MODE_LABEL = { auto: 'Auto', learn: 'Learn', review: 'Review', recall: 'Active recall', booklet: 'Illustrated', spoterror: 'Spot the error' };
 const KNOW_LABEL = { hybrid: 'Hybrid', library: 'My library', general: 'General' };
-const TAG_LABEL = { learn: 'Learn', review: 'Review', recall: 'Active recall', concise: 'Direct answer', standard: 'Explain', image: 'Image', image_quiz: 'Image practice', image_eval: 'Image feedback', continue: 'Continued', offline: 'Offline · your material', booklet: 'Illustrated notes' };
+const TAG_LABEL = { learn: 'Learn', review: 'Review', recall: 'Active recall', concise: 'Direct answer', standard: 'Explain', image: 'Image', image_quiz: 'Image practice', image_eval: 'Image feedback', continue: 'Continued', offline: 'Offline · your material', booklet: 'Illustrated notes', spoterror: 'Spot the error' };
 
 export function currentChat() {
   return state.chats.find((c) => c.id === state.currentChatId) || null;
@@ -473,7 +474,7 @@ async function send() {
     };
     if (composer.newBooklet) {
       const b = composer.newBooklet;
-      chat.booklet = { topic: b.topic.replace(/\s+/g, ' ').slice(0, 200), total: b.total, perBatch: b.perBatch, style: b.style || 'sketch', options: b.options };
+      chat.booklet = { topic: b.topic.replace(/\s+/g, ' ').slice(0, 200), total: b.total, perBatch: b.perBatch, style: b.style || 'sketch', options: b.options, ...(b.repair ? { repair: b.repair } : {}) };
       if (b.total > 1) chat.title = `Booklet · ${chat.booklet.topic.length > 40 ? chat.booklet.topic.slice(0, 38).replace(/\s\S*$/, '') + '…' : chat.booklet.topic}`;
       composer.bookletTurn = b.total > 1 ? nextRange(b.total, 0, b.perBatch) : true;
     }
@@ -630,7 +631,7 @@ async function runAssistant(chat, userMsg, images, pinned) {
   let renderTimer = null;
   const paint = async (final) => {
     const stick = nearBottom();
-    await renderMessage(body, text, { final, sources, booklet: aiMsg.mode === 'booklet' });
+    await renderMessage(body, text, { final, sources, booklet: aiMsg.mode === 'booklet', spot: aiMsg.mode === 'spoterror' });
     if (stick) scrollToBottom();
   };
 
@@ -746,7 +747,7 @@ async function runAssistant(chat, userMsg, images, pinned) {
 /** Everything after the final text is known: render, citations, concepts, cards, cost, save. */
 async function finishAnswer({ chat, node, aiMsg, text, sources, inputChars, outChars = null, addCost = false }) {
   const body = node.querySelector('.prose');
-  const { citedTags } = await renderMessage(body, text, { final: true, sources, booklet: aiMsg.mode === 'booklet' });
+  const { citedTags } = await renderMessage(body, text, { final: true, sources, booklet: aiMsg.mode === 'booklet', spot: aiMsg.mode === 'spoterror' });
   const check = checkCitations(citedTags, sources);
   const used = sources.filter((s2) => check.valid.includes(s2.tag));
   aiMsg.sources = (used.length ? used : sources).map(({ tag, docId, docName, page, section, text: t }) => ({ tag, docId, docName, page, section, snippet: t.slice(0, 280) }));
@@ -842,7 +843,7 @@ async function continueInPlace(node) {
   let timer = null;
   const paint = async (final) => {
     const stick = nearBottom();
-    await renderMessage(body, stitch(base, text), { final, sources, booklet });
+    await renderMessage(body, stitch(base, text), { final, sources, booklet, spot: msg.mode === 'spoterror' });
     if (stick) scrollToBottom();
   };
   await paint(false);
@@ -883,7 +884,7 @@ async function continueInPlace(node) {
   }
   const nothing = !text.replace(/\[\[SM:[A-Z]+\]\]/g, '').trim();
   if (nothing) {
-    await renderMessage(body, msg.content, { final: true, sources, booklet });
+    await renderMessage(body, msg.content, { final: true, sources, booklet, spot: msg.mode === 'spoterror' });
     toast(failed ? `Couldn't continue: ${failed}` : 'The model had nothing more to add. Try Continue again, or ask for the missing part directly.', 'warning', 5000);
     return;
   }
@@ -923,13 +924,14 @@ async function appendMessage(m, { streaming = false } = {}) {
         <button class="msg-act" data-action="reexplain" title="Explain this differently"><i class="bi bi-arrow-repeat"></i><span>Explain differently</span></button>
         <button class="msg-act" data-action="explainback" title="Explain it back in your own words and get graded"><i class="bi bi-chat-square-quote"></i><span>Explain it back</span></button>
         <button class="btn-icon" data-action="listen" type="button" aria-label="Listen" title="Listen"><i class="bi bi-volume-up"></i></button>
+        <button class="btn-icon" data-action="dialogue" type="button" aria-label="Listen as a tutor dialogue" title="Listen as a tutor–student dialogue"><i class="bi bi-headphones"></i></button>
         <button class="btn-icon" data-action="print" type="button" aria-label="Print summary" title="Print a one-page summary"><i class="bi bi-printer"></i></button>
         <button class="btn-icon" data-action="report" type="button" aria-label="Report an error" title="Report an error in this answer"><i class="bi bi-flag"></i></button><button class="btn-icon" data-action="copy" type="button" aria-label="Copy response" title="Copy"><i class="bi bi-copy"></i></button></div>`;
     setModeTag(el, m.mode);
     if (!streaming) {
       const body = el.querySelector('.prose');
       if (m.error && !m.content) body.innerHTML = `<div class="msg-error"><strong>Couldn't get a response.</strong> ${escapeHtml(m.error)}</div>`;
-      else await renderMessage(body, m.content, { final: true, sources: m.sources || [], booklet: m.mode === 'booklet' });
+      else await renderMessage(body, m.content, { final: true, sources: m.sources || [], booklet: m.mode === 'booklet', spot: m.mode === 'spoterror' });
       renderSources(el, m);
       renderPrereq(el, m);
       renderLessonCheck(el, m);
@@ -1078,6 +1080,18 @@ async function onThreadClick(e) {
   } else if (act.dataset.action === 'booklet-next') {
     act.disabled = true;
     bookletNext();
+  } else if (act.dataset.action === 'booklet-map') {
+    const host = act.closest('.booklet-bar')?.querySelector('.story-host');
+    if (!host) return;
+    if (host.firstChild) {
+      host.innerHTML = '';
+      act.classList.remove('active');
+    } else {
+      const map = buildStoryMap([...els.thread.querySelectorAll('.booklet-page')]);
+      if (map) host.appendChild(map);
+      else toast('The story map needs at least two finished questions.', 'info');
+      act.classList.toggle('active', Boolean(map));
+    }
   } else if (act.dataset.action === 'booklet-print') {
     bookletPrint(act.closest('.msg'));
   } else if (act.dataset.action === 'save-cards') {
@@ -1101,6 +1115,9 @@ async function onThreadClick(e) {
     els.input.focus();
     els.input.setSelectionRange(els.input.value.length, els.input.value.length);
     toast('Write your explanation, then send it to be graded.', 'info', 3500);
+  } else if (act.dataset.action === 'dialogue') {
+    if (window.speechSynthesis?.speaking) window.speechSynthesis.cancel();
+    openDialogue(act.closest('.msg').dataset.id, act);
   } else if (act.dataset.action === 'listen') {
     speak(act.closest('.msg').querySelector('.prose'), act);
   } else if (act.dataset.action === 'print') {

@@ -12,7 +12,7 @@ import { ERROR_TYPES } from './learner-model.js';
 import { INKS } from './highlights.js';
 import { addCards } from './flashcards.js';
 import { startBankBlock } from './questions.js';
-import { composeAndSend } from './chat.js';
+import { composeAndSend, startBooklet } from './chat.js';
 import { renderMessage } from './render.js';
 import { buildCloze } from './notebook-pure.js';
 export { buildCloze };
@@ -85,7 +85,8 @@ async function renderMistakes(body) {
   const questions = new Map();
   for (const a of misses) questions.set(a.questionId, await db.get('questions', a.questionId));
   body.innerHTML = `
-    ${misses.length ? `<div class="nb-actions"><button class="btn btn-primary btn-sm" data-retest="all"><i class="bi bi-arrow-repeat me-1"></i>Re-test all ${misses.length}</button></div>` : ''}
+    ${misses.length ? `<div class="nb-actions"><button class="btn btn-primary btn-sm" data-retest="all"><i class="bi bi-arrow-repeat me-1"></i>Re-test all ${misses.length}</button>
+      <button class="btn btn-outline-primary btn-sm" data-repair="1" title="An illustrated page for each missed question, built around the option that caught you"><i class="bi bi-bandaid me-1"></i>Repair booklet (${Math.min(misses.length, REPAIR_MAX)} page${Math.min(misses.length, REPAIR_MAX) === 1 ? '' : 's'})</button></div>` : ''}
     ${[...groups.entries()]
       .map(
         ([k, list]) => `<section class="nb-group"><h3 class="section-title">${escapeHtml(ERROR_TYPES[k]?.label || 'Not yet classified')} <small class="text-body-secondary fw-normal">${list.length}</small>
@@ -111,7 +112,48 @@ async function renderMistakes(body) {
       startBankBlock([...new Set(pickFrom.map((a) => a.questionId))], 'Mistake re-test', 'tutor');
     })
   );
+  $('[data-repair]', body)?.addEventListener('click', () => startRepairBooklet(misses, questions));
   $$('[data-relearn]', body).forEach((b) => b.addEventListener('click', () => composeAndSend(`I didn't understand ${b.dataset.relearn} the first time. Explain it differently, from first principles, one step at a time.`)));
+}
+
+/* ------------------------------------------------------------------ repair booklet */
+const REPAIR_MAX = 10;
+
+/**
+ * An illustrated booklet with one page per open mistake (most recent first, at most 10):
+ * the learner's own stem, the option that caught them and why it was tempting.
+ */
+export function repairItems(misses, questions, max = REPAIR_MAX) {
+  const out = [];
+  for (const a of misses) {
+    const q = questions.get(a.questionId);
+    if (!q?.stem || !q.options?.length) continue;
+    const right = q.options.find((o) => o.correct);
+    const mine = q.options.find((o) => o.id === a.chosen);
+    out.push({
+      concept: q.concept || '',
+      stem: q.stem,
+      chosen: mine?.text || '',
+      chosenWhy: mine?.explanation || '',
+      correct: right?.text || '',
+      error: ERROR_TYPES[a.errorType || a.suggestedError]?.label || '',
+    });
+    if (out.length >= max) break;
+  }
+  return out;
+}
+
+function startRepairBooklet(misses, questions) {
+  const repair = repairItems(misses, questions);
+  if (!repair.length) return toast('These mistakes have no saved question text to build pages from.', 'warning');
+  startBooklet({
+    topic: `Repair booklet: ${repair.length} missed question${repair.length === 1 ? '' : 's'}`,
+    total: repair.length,
+    perBatch: 2,
+    style: 'sketch',
+    options: { illustrate: true, handwritten: true, spellOut: true, noTables: true, audit: true },
+    repair,
+  });
 }
 
 /* ------------------------------------------------------------------ highlights + cloze */

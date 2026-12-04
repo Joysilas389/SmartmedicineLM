@@ -1,6 +1,7 @@
 import * as M from './modules.js';
 import * as P from './pedagogy.js';
 import { prepareBooklet, bookletInstructions, questionsThisTurn } from './booklet.js';
+import { SPOT_INSTRUCTIONS } from './spot.js';
 
 /** Default structured teaching policy (spec §79). The learner's toggles override it. */
 export const DEFAULT_POLICY = Object.freeze({
@@ -22,7 +23,7 @@ export const DEFAULT_POLICY = Object.freeze({
   ghana_context: false,
 });
 
-export const MODES = ['learn', 'review', 'recall', 'concise', 'standard', 'compare', 'case', 'reexplain', 'explainback', 'image', 'image_quiz', 'image_eval', 'continue', 'booklet'];
+export const MODES = ['learn', 'review', 'recall', 'concise', 'standard', 'compare', 'case', 'reexplain', 'explainback', 'image', 'image_quiz', 'image_eval', 'continue', 'booklet', 'spoterror'];
 export const DEPTHS = ['quick', 'standard', 'deep', 'comprehensive'];
 export const KNOWLEDGE_MODES = ['hybrid', 'library', 'general'];
 
@@ -60,7 +61,7 @@ export function resolveMode(controls = {}, text = '', hasImages = false) {
   if (!hasImages && controls.imageEval === true && !/^(please )?(continue|carry on)\b/i.test(text.trim())) return 'image_eval';
   const chosen = String(controls.mode || 'auto').toLowerCase();
   // Illustrated notes cannot annotate an attached image; the image teacher takes it.
-  if (chosen !== 'auto' && chosen !== 'booklet' && MODES.includes(chosen)) return chosen;
+  if (chosen !== 'auto' && chosen !== 'booklet' && chosen !== 'spoterror' && MODES.includes(chosen)) return chosen;
   return detectIntent(text, hasImages);
 }
 
@@ -221,6 +222,8 @@ export function buildTeachingRequest(body = {}) {
   const last = messages[messages.length - 1] || { content: '' };
   const hasImages = Boolean(last.images?.length);
   if (String(controls.mode).toLowerCase() === 'booklet' && !hasImages) return buildBookletRequest(body, controls, messages, last);
+  if (String(controls.mode).toLowerCase() === 'spoterror' && !hasImages && !/^(please )?(continue|carry on)\b/i.test(String(last.content).trim()))
+    return buildSpotRequest(body, controls, messages);
 
   const depth = depthFromText(last?.content || '', DEPTHS.includes(controls.depth) ? controls.depth : 'standard');
   const knowledgeMode = KNOWLEDGE_MODES.includes(controls.knowledgeMode) ? controls.knowledgeMode : 'hybrid';
@@ -338,6 +341,19 @@ function buildBookletRequest(body, controls, messages, last) {
     booklet,
     subjects: [],
   };
+}
+
+/** Spot the error: a short planted-error explanation; the browser marks the attempt. */
+function buildSpotRequest(body, controls, messages) {
+  const knowledgeMode = KNOWLEDGE_MODES.includes(controls.knowledgeMode) ? controls.knowledgeMode : 'hybrid';
+  const exam = M.examOf(controls.exam);
+  const policy = resolvePolicy({ ...controls.policy, source_citation: false });
+  const sources = knowledgeMode === 'general' ? [] : prepareSources(body.sources);
+  const depth = DEPTHS.includes(controls.depth) ? controls.depth : 'standard';
+  if (knowledgeMode === 'library' && !sources.length) return { refusal: SOURCE_LOCKED_MESSAGE, mode: 'spoterror', depth };
+  const level = P.levelOf(controls.level);
+  const parts = [M.IDENTITY, P.levelInstructions(level), M.examFocus(exam), P.EVIDENCE, M.SAFETY, SPOT_INSTRUCTIONS(), sourceInstructions(knowledgeMode, sources, policy)];
+  return { system: parts.join('\n\n'), messages, maxTokens: 3500, temperature: 0.6, mode: 'spoterror', depth, policy, sources, exam, level, subjects: [] };
 }
 
 function clamp(n, lo, hi) {
