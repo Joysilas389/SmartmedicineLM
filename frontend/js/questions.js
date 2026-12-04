@@ -243,7 +243,7 @@ async function libraryPassages(docId, focus) {
   const doc = state.documents.find((d) => d.id === docId);
   if (!doc) return [];
   let chunks;
-  if (focus) chunks = (await search(focus, { docIds: [docId], k: 8 })).map((h) => h.chunk);
+  if (focus) chunks = (await search(focus, { docIds: [docId], k: 8, strict: false })).map((h) => h.chunk);
   else {
     const all = (await db.byIndex('chunks', 'docId', docId)).filter((c) => c.text.length > 250).sort((a, b) => a.page - b.page || a.order - b.order);
     const step = Math.max(1, Math.floor(all.length / 8));

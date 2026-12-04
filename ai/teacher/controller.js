@@ -2,6 +2,7 @@ import * as M from './modules.js';
 import * as P from './pedagogy.js';
 import { prepareBooklet, bookletInstructions, questionsThisTurn } from './booklet.js';
 import { SPOT_INSTRUCTIONS } from './spot.js';
+import { wantsWeb, webInstructions } from './web.js';
 
 /** Default structured teaching policy (spec §79). The learner's toggles override it. */
 export const DEFAULT_POLICY = Object.freeze({
@@ -154,7 +155,8 @@ Answer the question mechanistically. Use headings only if the answer is long. In
   }
 }
 
-function sourceInstructions(knowledgeMode, sources, policy) {
+function sourceInstructions(knowledgeMode, sources, policy, web = false) {
+  if (!sources.length && web) return 'KNOWLEDGE: No passages from the learner\'s library matched this question; follow the WEB EVIDENCE instructions. Never invent citations or page numbers.';
   if (!sources.length) {
     if (knowledgeMode === 'general')
       return 'KNOWLEDGE: General medical knowledge (the learner turned library retrieval off). Do not invent citations or page numbers.';
@@ -285,7 +287,8 @@ export function buildTeachingRequest(body = {}) {
   const prereq = M.prerequisiteInstructions(preparePrerequisites(body.prerequisites), mode);
   if (prereq && !['continue', 'recall', 'image_quiz', 'image_eval'].includes(mode)) parts.push(prereq);
   if (mode === 'learn' || (mode === 'standard' && (depth === 'deep' || depth === 'comprehensive'))) parts.push(M.CONCEPTS);
-  parts.push(sourceInstructions(knowledgeMode, sources, policy));
+  const web = wantsWeb(controls, knowledgeMode, sources, mode);
+  parts.push(sourceInstructions(knowledgeMode, sources, policy, web));
 
   const temperature = clamp(Number(controls.temperature ?? 0.4), 0, 1);
 
@@ -301,6 +304,8 @@ export function buildTeachingRequest(body = {}) {
     exam,
     level,
     subjects: teaching ? P.subjectKeys(last.content) : [],
+    web,
+    webInstructions: web ? webInstructions(sources.length > 0) : '',
   };
 }
 
@@ -321,7 +326,8 @@ function buildBookletRequest(body, controls, messages, last) {
   const parts = [M.IDENTITY, P.PHILOSOPHY, M.FORMAT, P.levelInstructions(level), M.PLAIN_LANGUAGE, M.MECHANISM, P.FIRST_PRINCIPLES, P.WHY_NOT, P.UNCERTAINTY, M.examFocus(exam)];
   const corrections = P.correctionsInstructions(body.corrections);
   if (corrections) parts.push(corrections);
-  parts.push(P.EVIDENCE, M.SAFETY, bookletInstructions(booklet, { continuing }), sourceInstructions(knowledgeMode, sources, policy));
+  const web = !continuing && wantsWeb(controls, knowledgeMode, sources);
+  parts.push(P.EVIDENCE, M.SAFETY, bookletInstructions(booklet, { continuing }), sourceInstructions(knowledgeMode, sources, policy, web));
   // About 6,500 output tokens per illustrated page; capped so one batch streams well within the
   // serverless time limit (the Continue button picks up anything cut off).
   const perPage = { quick: 5000, standard: 6500, deep: 7500, comprehensive: 8500 }[depth];
@@ -340,6 +346,8 @@ function buildBookletRequest(body, controls, messages, last) {
     level,
     booklet,
     subjects: [],
+    web,
+    webInstructions: web ? webInstructions(sources.length > 0) : '',
   };
 }
 
@@ -352,8 +360,9 @@ function buildSpotRequest(body, controls, messages) {
   const depth = DEPTHS.includes(controls.depth) ? controls.depth : 'standard';
   if (knowledgeMode === 'library' && !sources.length) return { refusal: SOURCE_LOCKED_MESSAGE, mode: 'spoterror', depth };
   const level = P.levelOf(controls.level);
-  const parts = [M.IDENTITY, P.levelInstructions(level), M.examFocus(exam), P.EVIDENCE, M.SAFETY, SPOT_INSTRUCTIONS(), sourceInstructions(knowledgeMode, sources, policy)];
-  return { system: parts.join('\n\n'), messages, maxTokens: 3500, temperature: 0.6, mode: 'spoterror', depth, policy, sources, exam, level, subjects: [] };
+  const web = wantsWeb(controls, knowledgeMode, sources);
+  const parts = [M.IDENTITY, P.levelInstructions(level), M.examFocus(exam), P.EVIDENCE, M.SAFETY, SPOT_INSTRUCTIONS(), sourceInstructions(knowledgeMode, sources, policy, web)];
+  return { system: parts.join('\n\n'), messages, maxTokens: 3500, temperature: 0.6, mode: 'spoterror', depth, policy, sources, exam, level, subjects: [], web, webInstructions: web ? webInstructions(sources.length > 0) : '' };
 }
 
 function clamp(n, lo, hi) {

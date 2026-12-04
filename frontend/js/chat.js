@@ -115,6 +115,7 @@ export function initChat() {
   });
   $$('input[name="depth"]').forEach((r) => r.addEventListener('change', () => saveSettings({ depth: r.value })));
   $$('input[name="knowledge"]').forEach((r) => r.addEventListener('change', () => saveSettings({ knowledgeMode: r.value })));
+  $$('input[name="webmode"]').forEach((r) => r.addEventListener('change', () => saveSettings({ webMode: r.value })));
   buildPolicyMenu();
   syncControls();
   document.addEventListener('settings:changed', syncControls);
@@ -611,6 +612,7 @@ async function runAssistant(chat, userMsg, images, pinned) {
       booklet: bookletControls || undefined,
       depth: s.depth,
       knowledgeMode: s.knowledgeMode,
+      webMode: s.webMode || 'fallback',
       exam: s.exam || 'step1',
       level: s.level || 'auto',
       temperature: s.temperature,
@@ -658,6 +660,8 @@ async function runAssistant(chat, userMsg, images, pinned) {
         throw new Error(msg);
       }
       aiMsg.mode = res.headers.get('x-teaching-mode') || '';
+      aiMsg.web = res.headers.get('x-web-search') === '1' || undefined;
+      if (aiMsg.web) body.innerHTML = '<p class="text-body-secondary small"><span class="spinner-border spinner-border-sm me-2"></span>Checking reputable medical sources…</p>';
       aiMsg.depth = res.headers.get('x-teaching-depth') || '';
       if (res.headers.get('x-source-locked')) sources = [];
       setModeTag(node, aiMsg.mode);
@@ -826,6 +830,7 @@ async function continueInPlace(node) {
       booklet: booklet && chat.booklet ? { ...chat.booklet, ...(turn || { total: 1, start: 1, end: 1 }), covered: [] } : undefined,
       depth: msg.depth || s.depth,
       knowledgeMode: sources.length ? s.knowledgeMode : s.knowledgeMode === 'library' ? 'general' : s.knowledgeMode,
+      webMode: 'off', // a continuation carries on from the text; it does not search again
       exam: s.exam || 'step1',
       level: s.level || 'auto',
       temperature: s.temperature,
@@ -1179,6 +1184,7 @@ function syncControls() {
   $$('input[name="mode"]').forEach((r) => (r.checked = r.value === s.mode));
   $$('input[name="depth"]').forEach((r) => (r.checked = r.value === s.depth));
   $$('input[name="knowledge"]').forEach((r) => (r.checked = r.value === s.knowledgeMode));
+  $$('input[name="webmode"]').forEach((r) => (r.checked = r.value === (s.webMode || 'fallback')));
   $('#modeLabel').textContent = MODE_LABEL[s.mode] || 'Auto';
   $('#knowledgeLabel').textContent = KNOW_LABEL[s.knowledgeMode] || 'Hybrid';
   $$('#policyMenu input[data-policy]').forEach((i) => (i.checked = Boolean(s.policy[i.dataset.policy])));

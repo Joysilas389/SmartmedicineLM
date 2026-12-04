@@ -7,6 +7,7 @@
  */
 import { db } from './store.js';
 import { vectorSearch } from './embeddings.js';
+import { distinctiveCoverage, isRelevant } from './retrieval-pure.js';
 
 /** Reciprocal Rank Fusion: merges ranked id lists; items high in several lists win. */
 export function rrf(lists, k = 60) {
@@ -103,10 +104,19 @@ async function buildIndex() {
  * search(query, { docIds, k, pinned: {docId, page} }) → [{ chunk, score }]
  * `docIds` null/undefined = whole library.
  */
-export async function search(query, { docIds = null, k = 6, pinned = null, minScore = 1.2 } = {}) {
+/**
+ * Library search. With strict (the default for answering questions), a passage is kept only if
+ * it contains enough of the question's distinctive terms or is a strong semantic match, so a
+ * question the library does not cover returns nothing (and the answer can use the web instead)
+ * rather than the least-bad passages.
+ */
+export async function search(query, { docIds = null, k = 6, pinned = null, minScore = 1.2, strict = true, minCoverage = 0.3 } = {}) {
   const idx = index || (await buildIndex());
   const allowed = docIds && docIds.length ? new Set(docIds) : null;
-  const qTokens = expand(tokenize(query));
+  const base = [...new Set(tokenize(query))];
+  const qTokens = expand(base);
+  // synonyms count as the term they expand (a passage saying "renal" covers "kidney")
+  const synonymsOf = new Map(base.map((t) => [t, new Set(expand([t]))]));
   const k1 = 1.4;
   const b = 0.72;
   const scored = [];
@@ -128,7 +138,10 @@ export async function search(query, { docIds = null, k = 6, pinned = null, minSc
       const sec = new Set(tokenize(chunk.section));
       if (qTokens.some((q) => sec.has(q))) score *= 1.25;
     }
-    if (score >= minScore) scored.push({ chunk, score });
+    if (score < minScore) continue;
+    const coverage = distinctiveCoverage(base, (t) => [...synonymsOf.get(t)].some((x) => tf.has(x)), (t) => idx.df.get(t) || 0, idx.n);
+    if (strict && !isRelevant({ coverage }, { minCoverage })) continue;
+    scored.push({ chunk, score, coverage });
   }
 
   scored.sort((a, b2) => b2.score - a.score);
@@ -138,7 +151,9 @@ export async function search(query, { docIds = null, k = 6, pinned = null, minSc
   const semantic = await vectorSearch(query, { docIds, k: 40 }).catch(() => null);
   if (semantic?.length) {
     const byId = new Map(scored.map((r) => [r.chunk.id, r]));
-    const fused = rrf([scored.slice(0, 40).map((r) => r.chunk.id), semantic.map((r) => r.id)]);
+    // in strict mode only strong semantic matches may add passages the keyword gate rejected
+    const sem = strict ? semantic.filter((r) => byId.has(r.id) || isRelevant({ semantic: r.score }, { minCoverage })) : semantic;
+    const fused = rrf([scored.slice(0, 40).map((r) => r.chunk.id), sem.map((r) => r.id)]);
     ranked = fused
       .map(({ id, score }) => (byId.get(id) ? { ...byId.get(id), score } : idx.docs.get(id) ? { chunk: idx.docs.get(id).chunk, score } : null))
       .filter((r) => r && (!allowed || allowed.has(r.chunk.docId)));

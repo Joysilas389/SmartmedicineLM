@@ -18,6 +18,7 @@ const DEFAULTS = {
   mode: 'auto',
   depth: 'deep',
   knowledgeMode: 'hybrid',
+  webMode: 'fallback', // web evidence: off | fallback (only when the library has nothing) | always
   theme: 'auto',
   ghanaContext: false,
   exam: 'step1',

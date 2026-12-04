@@ -86,7 +86,7 @@ const CALLOUTS = {
  * Returns { citedTags } for the citation validator.
  */
 const TRUNC_RE = /\n*(\[\[SM:TRUNCATED\]\]|> \[!NOTE\]\n> This answer reached the length limit\.[^\n]*)\s*$/;
-const SPECIAL_BLOCKS = ['mermaid', 'chain', 'flashcards', 'concepts', 'svg', 'recall', 'errors'];
+const SPECIAL_BLOCKS = ['mermaid', 'chain', 'flashcards', 'concepts', 'svg', 'recall', 'errors', 'websources'];
 
 /**
  * Handles answers cut off by the model's output limit: removes the marker, and
@@ -123,7 +123,10 @@ export async function renderMessage(el, raw, { final = false, sources = [], book
     const lang = (code.className.match(/language-([\w-]+)/) || [])[1];
     const pre = code.parentElement;
     if (lang === 'concepts') pre.remove(); // machine-readable knowledge-graph block, not for display
-    else if (lang === 'errors') {
+    else if (lang === 'websources') {
+      el._web = parseWebSources(code.textContent); // the numbered web references for [W#] markers
+      pre.remove();
+    } else if (lang === 'errors') {
       el._spotErrors = parseErrors(code.textContent); // the planted answers: never displayed
       pre.remove();
     }
@@ -143,6 +146,7 @@ export async function renderMessage(el, raw, { final = false, sources = [], book
   if (booklet) paginate(el);
   if (spot && final && el._spotErrors?.length) buildSpot(el, el._spotErrors);
   const citedTags = enhanceCitations(el, sources);
+  if (el._web?.length) enhanceWebCitations(el, el._web);
   if (final && truncated && cutBlock !== 'concepts') {
     const what = { mermaid: 'a diagram', chain: 'a causal chain', flashcards: 'the flashcards', svg: 'an illustration', recall: 'the recall check' }[cutBlock];
     const box = document.createElement('div');
@@ -788,4 +792,81 @@ function buildSpot(root, errors) {
     if (b.dataset.spot === 'check' && !flags.size) return panel.querySelector('.spot-count').classList.add('text-danger');
     mark(b.dataset.spot === 'reveal');
   });
+}
+
+
+/* ---- web evidence ---- */
+/** The provider's numbered web references: [{ n, url, title }], http(s) only. */
+export function parseWebSources(src = '') {
+  try {
+    const list = JSON.parse(String(src).trim());
+    return (Array.isArray(list) ? list : [])
+      .filter((x) => x && Number.isFinite(Number(x.n)) && /^https?:\/\//i.test(String(x.url || '')))
+      .map((x) => ({ n: Number(x.n), url: String(x.url), title: String(x.title || x.url).slice(0, 200) }))
+      .slice(0, 40);
+  } catch {
+    return [];
+  }
+}
+
+const WEB_RE = /\[(W\d{1,2}(?:\s*,\s*W\d{1,2})*)\]/g;
+
+/** Turns [W#] markers into links and appends the list of web sources. */
+function enhanceWebCitations(root, list) {
+  const byN = new Map(list.map((x) => [x.n, x]));
+  const host = (u) => {
+    try {
+      return new URL(u).hostname.replace(/^www\./, '');
+    } catch {
+      return '';
+    }
+  };
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
+    acceptNode: (n) => (n.parentElement.closest('pre, code, a') ? NodeFilter.FILTER_REJECT : /\[W\d/.test(n.nodeValue) ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP),
+  });
+  const nodes = [];
+  while (walker.nextNode()) nodes.push(walker.currentNode);
+  for (const node of nodes) {
+    const frag = document.createDocumentFragment();
+    let last = 0;
+    const text = node.nodeValue;
+    WEB_RE.lastIndex = 0;
+    let m;
+    while ((m = WEB_RE.exec(text))) {
+      frag.appendChild(document.createTextNode(text.slice(last, m.index)));
+      for (const tag of m[1].split(/\s*,\s*/)) {
+        const src = byN.get(Number(tag.slice(1)));
+        if (!src) continue;
+        const a = document.createElement('a');
+        a.className = 'cite cite-web';
+        a.href = src.url;
+        a.target = '_blank';
+        a.rel = 'noopener noreferrer';
+        a.textContent = tag;
+        a.title = `${src.title} (${host(src.url)})`;
+        frag.appendChild(a);
+      }
+      last = m.index + m[0].length;
+    }
+    frag.appendChild(document.createTextNode(text.slice(last)));
+    node.replaceWith(frag);
+  }
+  const box = document.createElement('div');
+  box.className = 'web-sources';
+  box.innerHTML = `<div class="ws-title"><i class="bi bi-globe2 me-1"></i>Web sources <small>reputable medical sites searched for this answer</small></div><ol></ol>`;
+  const ol = box.querySelector('ol');
+  for (const x of list) {
+    const li = document.createElement('li');
+    li.value = x.n;
+    const a = document.createElement('a');
+    a.href = x.url;
+    a.target = '_blank';
+    a.rel = 'noopener noreferrer';
+    a.textContent = x.title;
+    const small = document.createElement('small');
+    small.textContent = ` · ${host(x.url)}`;
+    li.append(a, small);
+    ol.appendChild(li);
+  }
+  root.appendChild(box);
 }

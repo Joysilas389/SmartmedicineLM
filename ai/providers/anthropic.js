@@ -1,4 +1,9 @@
 import { ProviderError, sseToText, streamToString, postWithFallback, TRUNCATION_MARK, EMPTY_MARK, REFUSAL_MARK } from './base.js';
+import { domainsFrom } from '../teacher/web.js';
+
+/** Organisations where web search is switched off answer 400; remember and stop asking. */
+let webUnavailable = false;
+export const _resetWeb = () => (webUnavailable = false);
 
 export function createAnthropicProvider(env) {
   const apiKey = env.ANTHROPIC_API_KEY;
@@ -20,26 +25,70 @@ export function createAnthropicProvider(env) {
       };
     });
 
-  async function stream({ system, messages, maxTokens = 4000, temperature = 0.4 }) {
+  const webTool = () => ({ type: 'web_search_20250305', name: 'web_search', max_uses: Math.min(8, Math.max(1, Number(env.WEB_SEARCH_MAX_USES) || 4)), allowed_domains: domainsFrom(env) });
+
+  async function stream({ system, messages, maxTokens = 4000, temperature = 0.4, web = false }) {
     if (!apiKey) throw new ProviderError('ANTHROPIC_API_KEY is not set.', 500);
-    const res = await postWithFallback(
-      `${baseUrl}/v1/messages`,
-      { 'content-type': 'application/json', 'x-api-key': apiKey, 'anthropic-version': '2023-06-01' },
-      { model, system, max_tokens: maxTokens, temperature, stream: true, messages: toAnthropic(messages) },
-      'Anthropic',
-    );
+    const headers = { 'content-type': 'application/json', 'x-api-key': apiKey, 'anthropic-version': '2023-06-01' };
+    const body = { model, system, max_tokens: maxTokens, temperature, stream: true, messages: toAnthropic(messages) };
+    let res;
+    if (web && !webUnavailable) {
+      try {
+        res = await postWithFallback(`${baseUrl}/v1/messages`, headers, { ...body, tools: [webTool()] }, 'Anthropic');
+      } catch (err) {
+        // Web search disabled for the organisation (or the model): answer without it.
+        if (err.status !== 402 && /web.?search|server.?tool|\btools?\b/i.test(err.message)) webUnavailable = true;
+        else throw err;
+      }
+    }
+    if (!res) res = await postWithFallback(`${baseUrl}/v1/messages`, headers, body, 'Anthropic');
+
     let wroteText = false;
+    // Web citations arrive attached to text blocks; each cited block ends with [W#] markers and the
+    // numbered list goes out once, as a ```websources block, before any end-of-answer marker.
+    const webList = [];
+    const webIndex = new Map();
+    const blockCites = new Map();
+    let listSent = false;
+    const numberFor = (c) => {
+      const url = String(c?.url || '');
+      if (!/^https?:\/\//i.test(url)) return null;
+      if (!webIndex.has(url)) {
+        webList.push({ n: webList.length + 1, url, title: String(c.title || url).slice(0, 200) });
+        webIndex.set(url, webList.length);
+      }
+      return webIndex.get(url);
+    };
+    const listBlock = () => {
+      if (listSent || !webList.length) return '';
+      listSent = true;
+      return `\n\n\`\`\`websources\n${JSON.stringify(webList)}\n\`\`\``;
+    };
     return sseToText(res.body, (evt) => {
+      if (evt.type === 'content_block_start' && evt.content_block?.type === 'text' && Array.isArray(evt.content_block.citations)) {
+        for (const c of evt.content_block.citations) if (c?.type === 'web_search_result_location') blockCites.set(evt.index, [...(blockCites.get(evt.index) || []), c]);
+      }
       if (evt.type === 'content_block_delta' && evt.delta?.type === 'text_delta') {
         if (evt.delta.text) wroteText = true;
         return evt.delta.text;
       }
+      if (evt.type === 'content_block_delta' && evt.delta?.type === 'citations_delta' && evt.delta.citation?.type === 'web_search_result_location') {
+        blockCites.set(evt.index, [...(blockCites.get(evt.index) || []), evt.delta.citation]);
+        return '';
+      }
+      if (evt.type === 'content_block_stop' && blockCites.has(evt.index)) {
+        const nums = [...new Set(blockCites.get(evt.index).map(numberFor).filter(Boolean))];
+        blockCites.delete(evt.index);
+        return nums.length ? ` [${nums.map((n) => `W${n}`).join(', ')}]` : '';
+      }
       if (evt.type === 'message_delta') {
         const reason = evt.delta?.stop_reason;
         // Out of room: partway through (Continue makes sense) or before writing anything (retry with more room).
-        if (reason === 'max_tokens' || reason === 'model_context_window_exceeded') return wroteText ? TRUNCATION_MARK : EMPTY_MARK;
-        if (reason === 'refusal') return wroteText ? `\n\n${REFUSAL_MARK}` : REFUSAL_MARK;
+        if (reason === 'max_tokens' || reason === 'model_context_window_exceeded' || reason === 'pause_turn') return listBlock() + (wroteText ? TRUNCATION_MARK : EMPTY_MARK);
+        if (reason === 'refusal') return listBlock() + (wroteText ? `\n\n${REFUSAL_MARK}` : REFUSAL_MARK);
+        return listBlock();
       }
+      if (evt.type === 'message_stop') return listBlock();
       if (evt.type === 'error') return `\n\n⚠️ Model error: ${evt.error?.message || 'unknown error'}`;
       return '';
     });
@@ -50,6 +99,8 @@ export function createAnthropicProvider(env) {
     name: 'Anthropic',
     model,
     supportsVision: true,
+    // Claude's server-side web search (switch off with WEB_SEARCH=off)
+    supportsWeb: String(env.WEB_SEARCH || '').toLowerCase() !== 'off',
     configured: Boolean(apiKey),
     stream,
     vision: (args) => stream(args),

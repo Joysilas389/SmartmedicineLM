@@ -46,6 +46,12 @@ Built from the *SmartMedicineLM Engineering Specification* (83 sections). This r
 - **Progress dashboard** (§52–53): overall and per-system mastery split into understanding / recall / application, weakness map (strong, moderate, needs review, critical gap), prerequisite bottlenecks with the chain that explains them, error-type breakdown with advice, and a 7-day review forecast.
 - **Study plan** (§54): from exam date, hours per day and an optional first-pass target: phases, need-weighted system rotation, today's tasks with one-tap start, and a weekly plan. It is recomputed from your learner model every time, so it adapts.
 
+### Web evidence when your library has nothing
+- Library passages count as sources only when they share the question's distinctive terms (or match it strongly by meaning), so an unrelated note no longer gets forced into an answer.
+- When nothing in your library is relevant, Claude searches reputable, evidence-based medical sites (NIH and StatPearls, CDC, WHO, NICE, USPSTF, Cochrane, major journals and specialty societies) and cites them as numbered **[W1]** links with a **Web sources** list under the answer.
+- Composer **Knowledge** menu or Settings → **Web evidence**: *When my library has nothing* (default), *Always add web references* (merges web evidence with your [S#] library sources and flags conflicts), or *Off*. **Source-locked** mode never searches.
+- Needs Claude with web search allowed for your API organisation (Anthropic charges about $10 per 1,000 searches plus tokens). If it is not allowed, answers carry on from general knowledge.
+
 ### Accounts, sync and semantic search
 
 - **Accounts (optional)**: connect Vercel's Postgres and learners sign in (PBKDF2-hashed passwords, signed HttpOnly session cookies, lock-out after repeated failures, sign out everywhere, account deletion, optional sign-up code). Without a database the app stays single-user.
@@ -126,6 +132,9 @@ Everything is **local-first**: chats, documents, flashcards, questions and progr
 | `MODEL_PROVIDER` | Force `anthropic`, `openai`, `medgemma` or `demo` |
 | `CHAT_PROVIDER`, `QUESTIONS_PROVIDER` | Optional: a different provider for lessons/chat or for question writing |
 | `MODEL_FALLBACK` | `auto` (default): another configured provider answers if the chosen one fails; `none` to turn off |
+| `WEB_SEARCH` | `off` to never search the web (default: on, with Claude) |
+| `WEB_SEARCH_MAX_USES` | Searches allowed per answer, 1–8 (default 4) |
+| `WEB_SEARCH_DOMAINS` | Comma-separated sites to search instead of the built-in reputable list |
 | `APP_ACCESS_CODE` | Optional password so strangers cannot spend your API credit |
 
 Without a key the app runs in demo mode and explains how to connect a model.
