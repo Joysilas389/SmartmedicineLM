@@ -8,7 +8,7 @@ import { escapeHtml } from './ui.js';
 import { validateMermaid } from './validators.js';
 import { repairSvgLayout } from './svg-layout.js';
 import { splitSentences, parseErrors, matchErrors, gradeSpot } from './spot-pure.js';
-import { HIGHLIGHT_RE, HIGHLIGHT_COLORS, extractSvg, namespaceSvgIds, SVG_PURIFY, isExternalRef, parseRecall } from './booklet-pure.js';
+import { HIGHLIGHT_RE, HIGHLIGHT_COLORS, extractSvg, namespaceSvgIds, SVG_PURIFY, isExternalRef, parseRecall, isReferenceText, stripCitationMarks } from './booklet-pure.js';
 
 let mermaidReady = false;
 let diagramSeq = 0;
@@ -422,7 +422,7 @@ function enhanceCitations(root, sources) {
   const cited = [];
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
     acceptNode: (n) =>
-      n.parentElement.closest('pre, code')
+      n.parentElement.closest('pre, code, svg')
         ? NodeFilter.FILTER_REJECT
         : CITE_TEST.test(n.nodeValue)
         ? NodeFilter.FILTER_ACCEPT
@@ -483,7 +483,8 @@ function buildIllustration(src) {
     host.innerHTML = `<div class="diagram-pending">${why}</div>`;
     return host;
   };
-  const raw = extractSvg(src);
+  // References belong in the text, never across a drawing: drop [W#]/[S#] markers here.
+  const raw = stripCitationMarks(extractSvg(src) || '');
   if (!raw) return fail('This illustration could not be drawn.');
   const prefix = `il${Date.now().toString(36)}${svgSeq++}`;
   const clean = window.DOMPurify ? window.DOMPurify.sanitize(namespaceSvgIds(raw, prefix), SVG_PURIFY) : '';
@@ -492,6 +493,8 @@ function buildIllustration(src) {
   const svg = tmp.querySelector('svg');
   if (!svg) return fail('This illustration could not be drawn.');
   for (const n of svg.querySelectorAll('*')) for (const a of [...n.attributes]) if (isExternalRef(a.value)) n.removeAttribute(a.name);
+  // …and a label that is really a source (a URL, an article title with PMC or DOI) is removed.
+  for (const t of svg.querySelectorAll('text')) if (isReferenceText(t.textContent)) t.remove();
   if (!svg.getAttribute('viewBox')) {
     const w = parseFloat(svg.getAttribute('width')) || 800;
     const h = parseFloat(svg.getAttribute('height')) || 520;
@@ -822,7 +825,7 @@ function enhanceWebCitations(root, list) {
     }
   };
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
-    acceptNode: (n) => (n.parentElement.closest('pre, code, a') ? NodeFilter.FILTER_REJECT : /\[W\d/.test(n.nodeValue) ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP),
+    acceptNode: (n) => (n.parentElement.closest('pre, code, a, svg') ? NodeFilter.FILTER_REJECT : /\[W\d/.test(n.nodeValue) ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP),
   });
   const nodes = [];
   while (walker.nextNode()) nodes.push(walker.currentNode);
