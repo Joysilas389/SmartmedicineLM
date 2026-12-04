@@ -184,6 +184,7 @@
 .ld-final h2 { margin: 0 auto 22px; }
 
 .ld-foot { max-width: var(--ld-max); margin: 0 auto; padding: 28px 18px calc(32px + env(safe-area-inset-bottom, 0px)); border-top: 1px solid var(--sm-rule); display: flex; flex-wrap: wrap; gap: 10px 24px; align-items: center; font-size: .88rem; color: var(--sm-muted); }
+.ld-copy { width: 100%; margin: 0; font-size: .8rem; }
 .ld-foot b { color: var(--ld-ink); }
 .ld-foot-links { display: flex; gap: 16px; margin-left: auto; }
 .ld-foot-links a, .ld-foot-links button { color: var(--sm-muted); text-decoration: none; background: none; border: 0; padding: 0; font: inherit; }

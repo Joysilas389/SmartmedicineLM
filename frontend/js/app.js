@@ -357,3 +357,6 @@ boot().catch((err) => {
   console.error(err);
   toast(`Startup error: ${err.message}`, 'danger', 10000);
 });
+
+// Copyright year follows the clock, so it rolls over on 1 January by itself.
+document.querySelectorAll('[data-year]').forEach((el) => { el.textContent = String(new Date().getFullYear()); });

@@ -153,6 +153,7 @@ export function renderLanding(el, { onAuth, donate = null } = {}) {
     <div><b>SmartMedicine<span class="lm">LM</span></b> · learn medicine from first principles</div>
     <div class="ld-foot-links"><a href="#why">Why</a><a href="#how">How it works</a><a data-donate class="${donate ? '' : 'd-none'}" href="${donate || '#'}" target="_blank" rel="noopener noreferrer">Support</a><button type="button" data-auth="login">Sign in</button></div>
     <p class="ld-disclaimer">An educational tool, not medical advice. AI answers can be wrong; verify with trusted sources. Not affiliated with the USMLE program, NBME, FSMB or UWorld. <a href="#disclaimer">Full disclaimer</a></p>
+    <p class="ld-copy">© <span data-year>${new Date().getFullYear()}</span> SmartMedicineLM. All rights reserved.</p>
   </footer>`;
 
   // actions
