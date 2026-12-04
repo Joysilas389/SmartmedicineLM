@@ -368,3 +368,8 @@ button.story-node:hover, button.story-node:focus-visible { border-color: var(--s
   .sim-quick { flex-wrap: nowrap; overflow-x: auto; padding-bottom: 4px; scrollbar-width: thin; }
   .sim-quick .btn { white-space: nowrap; }
 }
+.ecg-topics { display: flex; flex-wrap: wrap; gap: 6px; }
+.lab-scenario { border: 1px solid var(--sm-rule, #e4e2ee); border-radius: 12px; padding: 12px 14px; margin-bottom: 14px; background: var(--bs-body-bg, #fff); }
+.lab-scenario .q-stem { margin-bottom: .6em; }
+.calc-vignette { margin-bottom: .5em; }
+.calc-values { font-size: .9rem; color: var(--sm-muted, #676379); }

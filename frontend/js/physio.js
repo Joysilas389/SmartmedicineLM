@@ -1,12 +1,17 @@
 /*
- * Practice → Physiology lab: move a variable and watch the curve and the numbers respond.
- * No AI and no network: the models live in physio-models.js.
+ * Practice → Physiology lab. SmartMedicineLM writes a clinical scenario and sets the model's
+ * parameters before and after the change; you predict what happens, then the app animates
+ * the change on the model (physio-models.js) and the explanation follows. The sliders stay
+ * for exploring afterwards.
  */
-import { escapeHtml } from './ui.js';
+import { escapeHtml, toast } from './ui.js';
+import { state } from './state.js';
+import { recordEvidence } from './knowledge-store.js';
+import { generateJson, validatePhysioScenario } from './ai-tasks.js';
 import { O2_DEFAULTS, p50, saturation, o2Content, PV_DEFAULTS, pvState, pvLoop, edpvr, DISORDERS, bloodGas, readGas } from './physio-models.js';
 
 const NS = 'http://www.w3.org/2000/svg';
-let lab = { tab: 'o2', o2: { ...O2_DEFAULTS }, pv: { ...PV_DEFAULTS }, ab: { disorder: 'hagma', severity: 0.5, extraCO2: 0, extraHCO3: 0, hide: false } };
+let lab = { tab: 'o2', o2: { ...O2_DEFAULTS }, pv: { ...PV_DEFAULTS }, ab: { disorder: 'normal', severity: 0, extraCO2: 0, extraHCO3: 0, hide: false }, sc: { model: 'any', topic: '', item: null, answered: null, busy: false, recent: [] } };
 
 /* ---------- small chart helper ---------- */
 function chart(svg, { x: [x0, x1], y: [y0, y1], xLabel, yLabel, xTicks, yTicks }) {
@@ -43,25 +48,14 @@ function chart(svg, { x: [x0, x1], y: [y0, y1], xLabel, yLabel, xTicks, yTicks }
 const slider = (key, label, min, max, step, value, fmt) =>
   `<label class="lab-slider"><span>${label} <b data-out="${key}">${fmt(value)}</b></span>
     <input type="range" class="form-range" data-k="${key}" min="${min}" max="${max}" step="${step}" value="${value}"></label>`;
-const presetRow = (list) => `<div class="lab-presets">${list.map(([id, label]) => `<button type="button" class="btn btn-sm btn-outline-secondary" data-preset="${id}">${label}</button>`).join('')}</div>`;
 const stat = (label, value, hint = '') => `<div class="lab-stat"><span>${label}</span><b>${value}</b>${hint ? `<small>${hint}</small>` : ''}</div>`;
 
 /* ---------- oxygen–haemoglobin dissociation curve ---------- */
-const O2_PRESETS = {
-  normal: ['Normal', { ...O2_DEFAULTS }],
-  muscle: ['Exercising muscle', { ...O2_DEFAULTS, pH: 7.2, temp: 39.5 }],
-  altitude: ['High altitude (weeks)', { ...O2_DEFAULTS, bpg: 1.6, pH: 7.44 }],
-  co: ['Carbon monoxide', { ...O2_DEFAULTS, coHb: 0.3 }],
-  anaemia: ['Anaemia', { ...O2_DEFAULTS, hb: 7 }],
-  fetal: ['Fetal haemoglobin', { ...O2_DEFAULTS, fetal: true }],
-  stored: ['Stored blood (low 2,3-BPG)', { ...O2_DEFAULTS, bpg: 0.4 }],
-};
 const o2Fmt = { pH: (v) => Number(v).toFixed(2), temp: (v) => `${Number(v).toFixed(1)} °C`, bpg: (v) => `${Number(v).toFixed(1)}×`, coHb: (v) => `${Math.round(v * 100)}%`, hb: (v) => `${Number(v).toFixed(1)} g/dL` };
 
 function renderO2(body) {
   const o = lab.o2;
-  body.innerHTML = `${presetRow(Object.entries(O2_PRESETS).map(([k, [l]]) => [k, l]))}
-    <div class="lab-grid"><div class="lab-chart"><svg id="o2Chart" role="img" aria-label="Oxygen–haemoglobin dissociation curve"></svg></div>
+  body.innerHTML = `<div class="lab-grid"><div class="lab-chart"><svg id="o2Chart" role="img" aria-label="Oxygen–haemoglobin dissociation curve"></svg></div>
     <div class="lab-controls">
       ${slider('pH', 'Blood pH', 6.9, 7.7, 0.01, o.pH, o2Fmt.pH)}
       ${slider('temp', 'Temperature', 34, 42, 0.1, o.temp, o2Fmt.temp)}
@@ -107,27 +101,16 @@ function renderO2(body) {
     if (o.hb < 12) notes.push('Anaemia lowers oxygen content although saturation and PO2 are normal: the curve shape is unchanged, the amount carried is not.');
     body.querySelector('#o2Explain').innerHTML = notes.length ? notes.map((n) => `<p>${n}</p>`).join('') : '<p>Normal adult haemoglobin: about 97% saturated in the lungs and about 75% in mixed venous blood; the steep middle part of the curve lets tissues take a lot of oxygen for a small fall in PO2.</p>';
   };
-  wire(body, o, o2Fmt, draw, O2_PRESETS, (v) => (lab.o2 = v));
+  wire(body, o, o2Fmt, draw);
   draw();
 }
 
 /* ---------- pressure–volume loop ---------- */
-const PV_PRESETS = {
-  normal: ['Normal', { ...PV_DEFAULTS }],
-  bleed: ['Haemorrhage (low preload)', { ...PV_DEFAULTS, edv: 80, hr: 110 }],
-  fluid: ['Fluid bolus', { ...PV_DEFAULTS, edv: 150 }],
-  afterload: ['High afterload (hypertension, aortic stenosis)', { ...PV_DEFAULTS, ea: 3.2 }],
-  dilator: ['Arterial vasodilator', { ...PV_DEFAULTS, ea: 1.0 }],
-  hfref: ['Systolic heart failure', { ...PV_DEFAULTS, ees: 0.9, edv: 190, ea: 2.0, stiffness: 0.021 }], // dilated, remodelled: compliant at large volumes
-  inotrope: ['Positive inotrope', { ...PV_DEFAULTS, ees: 3.8 }],
-  hfpef: ['Diastolic dysfunction (stiff ventricle)', { ...PV_DEFAULTS, stiffness: 0.038, edv: 110 }],
-};
 const pvFmt = { edv: (v) => `${Math.round(v)} mL`, ea: (v) => Number(v).toFixed(1), ees: (v) => Number(v).toFixed(1), stiffness: (v) => (v <= 0.022 ? 'compliant (dilated)' : v <= 0.025 ? 'compliant' : v <= 0.031 ? 'normal' : v <= 0.035 ? 'stiff' : 'very stiff'), hr: (v) => `${Math.round(v)}/min` };
 
 function renderPV(body) {
   const o = lab.pv;
-  body.innerHTML = `${presetRow(Object.entries(PV_PRESETS).map(([k, [l]]) => [k, l]))}
-    <div class="lab-grid"><div class="lab-chart"><svg id="pvChart" role="img" aria-label="Left ventricular pressure–volume loop"></svg></div>
+  body.innerHTML = `<div class="lab-grid"><div class="lab-chart"><svg id="pvChart" role="img" aria-label="Left ventricular pressure–volume loop"></svg></div>
     <div class="lab-controls">
       ${slider('edv', 'Preload: end-diastolic volume', 60, 220, 1, o.edv, pvFmt.edv)}
       ${slider('ea', 'Afterload: arterial elastance', 0.8, 4, 0.1, o.ea, pvFmt.ea)}
@@ -168,14 +151,16 @@ function renderPV(body) {
     if (o.stiffness > 0.032) d.push('<b>A stiff ventricle</b> steepens the diastolic curve: the same filling volume needs a much higher pressure, which backs up into the lungs although the ejection fraction is preserved.');
     body.querySelector('#pvExplain').innerHTML = d.length ? d.map((x) => `<p>${x}</p>`).join('') : '<p>Read the loop counter-clockwise from the bottom right: filling ends (end-diastole) → isovolumic contraction (straight up) → ejection (across the top, leftwards) → isovolumic relaxation (straight down) → filling (along the bottom). Width is stroke volume; the grey loop is normal.</p>';
   };
-  wire(body, o, pvFmt, draw, PV_PRESETS, (v) => (lab.pv = v));
+  wire(body, o, pvFmt, draw);
   draw();
 }
 
 /* ---------- acid–base ---------- */
 function renderAB(body) {
   const a = lab.ab;
-  body.innerHTML = `<div class="lab-grid"><div>
+  // while a scenario question is open, the controls (which name the disorder) stay hidden
+  const locked = lab.sc.item?.model === 'ab' && lab.sc.answered == null;
+  body.innerHTML = `<div class="lab-grid"><div ${locked ? 'hidden' : ''}>
       <label class="form-label small" for="abDisorder">Primary disorder</label>
       <select class="form-select form-select-sm mb-2" id="abDisorder">${Object.entries(DISORDERS).map(([k, l]) => `<option value="${k}" ${a.disorder === k ? 'selected' : ''}>${l}</option>`).join('')}</select>
       ${slider('severity', 'Severity', 0, 1, 0.05, a.severity, (v) => `${Math.round(v * 100)}%`)}
@@ -200,7 +185,9 @@ function renderAB(body) {
     const pct = Math.min(100, Math.max(0, ((g.ph - 6.9) / 0.9) * 100));
     body.querySelector('#abScale').innerHTML = `<div class="ab-bar"><span class="ab-normal"></span><i style="left:${pct}%"></i></div><div class="ab-ticks"><span>6.9</span><span>7.35</span><span>7.45</span><span>7.8</span></div>`;
     const steps = readGas(g);
-    body.querySelector('#abRead').innerHTML = a.hide
+    body.querySelector('#abRead').innerHTML = locked
+      ? ''
+      : a.hide
       ? `<button type="button" class="btn btn-sm btn-primary" id="abReveal">Show the systematic reading</button>`
       : `<ol class="ab-steps">${steps.map((s) => `<li>${escapeHtml(s)}</li>`).join('')}</ol><p class="small text-body-secondary mb-0">Set: ${escapeHtml(DISORDERS[a.disorder])}${a.extraCO2 ? `, with breathing ${a.extraCO2 > 0 ? 'too little (extra respiratory acidosis)' : 'too much (extra respiratory alkalosis)'}` : ''}${a.extraHCO3 ? ', plus a hidden metabolic alkalosis' : ''}.</p>`;
     body.querySelector('#abReveal')?.addEventListener('click', () => {
@@ -214,27 +201,18 @@ function renderAB(body) {
     if (a.disorder !== 'hagma') a.extraHCO3 = 0;
     renderAB(body);
   });
-  wire(body, a, { severity: (v) => `${Math.round(v * 100)}%`, extraCO2: (v) => `${v > 0 ? '+' : ''}${v} mmHg`, extraHCO3: (v) => `+${v} mEq/L` }, draw, {}, () => {});
+  wire(body, a, { severity: (v) => `${Math.round(v * 100)}%`, extraCO2: (v) => `${v > 0 ? '+' : ''}${v} mmHg`, extraHCO3: (v) => `+${v} mEq/L` }, draw);
   draw();
 }
 
 /* ---------- shared wiring ---------- */
-function wire(body, o, fmt, draw, presets, set) {
+function wire(body, o, fmt, draw) {
   body.querySelectorAll('[data-k]').forEach((inp) =>
     inp.addEventListener(inp.type === 'checkbox' ? 'change' : 'input', () => {
       o[inp.dataset.k] = inp.type === 'checkbox' ? inp.checked : Number(inp.value);
       const out = body.querySelector(`[data-out="${inp.dataset.k}"]`);
       if (out && fmt[inp.dataset.k]) out.textContent = fmt[inp.dataset.k](o[inp.dataset.k]);
       draw();
-    }),
-  );
-  body.querySelectorAll('[data-preset]').forEach((b) =>
-    b.addEventListener('click', () => {
-      const v = presets[b.dataset.preset]?.[1];
-      if (!v) return;
-      Object.assign(o, structuredClone(v));
-      set(o);
-      renderLabTab(body);
     }),
   );
 }
@@ -245,17 +223,109 @@ function renderLabTab(body) {
   else renderAB(body);
 }
 
+/* ---------- SmartMedicineLM scenarios ---------- */
+const MODEL_LABEL = { any: 'Any model', o2: 'Oxygen curve', pv: 'Pressure–volume loop', ab: 'Acid–base' };
+const DEFAULTS = { o2: O2_DEFAULTS, pv: PV_DEFAULTS, ab: { disorder: 'normal', severity: 0, extraCO2: 0, extraHCO3: 0 } };
+
+async function fetchScenario(host) {
+  const sc = lab.sc;
+  sc.busy = true;
+  sc.item = null;
+  sc.answered = null;
+  renderPhysioLab(host);
+  try {
+    const obj = await generateJson('physio', { model: sc.model === 'any' ? '' : sc.model, topic: sc.topic, exam: state.settings.exam || 'step1', avoid: sc.recent }, { accessCode: state.settings.accessCode });
+    const item = validatePhysioScenario(obj);
+    if (!item) throw new Error('The scenario came back incomplete. Try again.');
+    sc.item = item;
+    lab.tab = item.model;
+    // before answering: the model shows the starting state (acid–base shows the gas to interpret, reading hidden)
+    lab[item.model] = item.model === 'ab' ? { ...DEFAULTS.ab, ...item.scenario, hide: true } : { ...DEFAULTS[item.model], ...item.baseline };
+  } catch (err) {
+    toast(err.message, 'warning', 5000);
+  }
+  sc.busy = false;
+  renderPhysioLab(host);
+}
+
+/** Moves the model from baseline to the scenario over about a second, so the change is visible. */
+function animateTo(host, model, target) {
+  const from = { ...lab[model] };
+  const to = { ...from, ...target };
+  const keys = Object.keys(to).filter((k) => typeof to[k] === 'number' && typeof from[k] === 'number' && from[k] !== to[k]);
+  const steps = matchMedia('(prefers-reduced-motion: reduce)').matches ? 1 : 16;
+  let i = 0;
+  const tick = () => {
+    i++;
+    const f = i / steps;
+    const e = f < 0.5 ? 2 * f * f : 1 - (-2 * f + 2) ** 2 / 2; // ease in-out
+    const now = { ...from };
+    for (const k of keys) now[k] = from[k] + (to[k] - from[k]) * e;
+    if (i >= steps) Object.assign(now, to);
+    lab[model] = now;
+    renderLabTab(host.querySelector('#labBody'));
+    if (i < steps) setTimeout(tick, 70);
+  };
+  tick();
+}
+
+function scenarioHtml() {
+  const sc = lab.sc;
+  const it = sc.item;
+  const controls = `<div class="d-flex flex-wrap gap-2 align-items-end">
+      <div><label class="form-label small" for="scModel">Model</label><select class="form-select form-select-sm" id="scModel">${Object.entries(MODEL_LABEL).map(([k, l]) => `<option value="${k}" ${sc.model === k ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
+      <div class="flex-grow-1"><label class="form-label small" for="scTopic">Topic (optional)</label><input class="form-control form-control-sm" id="scTopic" placeholder="e.g. haemorrhage, aortic stenosis, diabetic ketoacidosis" value="${escapeHtml(sc.topic)}"></div>
+      <button class="btn btn-primary btn-sm" id="scGo" ${sc.busy ? 'disabled' : ''}>${sc.busy ? '<span class="spinner-border spinner-border-sm me-1"></span>Writing…' : '<i class="bi bi-stars me-1"></i>New scenario'}</button></div>`;
+  if (!it) return `<div class="lab-scenario">${controls}<p class="small text-body-secondary mt-2 mb-0">${sc.busy ? 'Writing a patient scenario and setting the model…' : 'SmartMedicineLM writes a patient scenario and sets the model; you predict the change, then watch it happen.'}</p></div>`;
+  const a = sc.answered;
+  return `<div class="lab-scenario">${controls}
+    <h3 class="section-title mt-3 mb-1">${escapeHtml(it.title || 'Scenario')}</h3>
+    <p class="q-stem">${escapeHtml(it.vignette)}</p>
+    <p class="fw-semibold mb-2">${escapeHtml(it.question)}</p>
+    <div class="ecg-choices">${it.choices
+      .map((c, i) => `<button type="button" class="ecg-choice ${a == null ? '' : i === it.correct ? 'correct' : i === a ? 'wrong' : 'dim'}" data-sc="${i}" ${a != null ? 'disabled' : ''}>${escapeHtml(c)}</button>`)
+      .join('')}</div>
+    ${
+      a != null
+        ? `<div class="verdict ${a === it.correct ? 'ok' : 'bad'} mt-3"><i class="bi ${a === it.correct ? 'bi-check-circle-fill' : 'bi-x-circle-fill'}"></i><div><b>${a === it.correct ? 'Correct' : 'Not quite'}</b>: ${escapeHtml(it.choices[it.correct])}</div></div>
+          <div class="callout callout-concept"><div class="callout-title"><i class="bi bi-lightbulb"></i>Why</div><p>${escapeHtml(it.explanation)}</p></div>
+          ${it.highYield ? `<div class="callout callout-highyield"><div class="callout-title"><i class="bi bi-lightning-charge"></i>High yield</div><p>${escapeHtml(it.highYield)}</p></div>` : ''}
+          <p class="small text-body-secondary mb-0">${it.model === 'ab' ? 'The gas below is the one computed for this scenario, with its systematic reading.' : 'The model below has moved to the scenario (the grey trace is normal). Move the sliders to explore further.'}</p>`
+        : `<p class="small text-body-secondary mt-2 mb-0">${it.model === 'ab' ? 'Interpret the gas below, then choose.' : 'The model below shows the starting state. Predict, then watch it change.'}</p>`
+    }</div>`;
+}
+
 export function renderPhysioLab(host) {
-  host.innerHTML = `<p class="small text-body-secondary">Move a variable and watch the physiology respond. Teaching models: faithful in direction, approximate in size.</p>
+  host.innerHTML = `${scenarioHtml()}
     <div class="seg mb-3" role="tablist">
       <button type="button" class="seg-btn ${lab.tab === 'o2' ? 'active' : ''}" data-lab="o2">Oxygen curve</button>
       <button type="button" class="seg-btn ${lab.tab === 'pv' ? 'active' : ''}" data-lab="pv">Pressure–volume loop</button>
       <button type="button" class="seg-btn ${lab.tab === 'ab' ? 'active' : ''}" data-lab="ab">Acid–base</button>
-    </div><div id="labBody"></div>`;
+    </div><div id="labBody"></div>
+    <p class="small text-body-secondary mt-2">Teaching models: faithful in direction, approximate in size.</p>`;
   host.querySelectorAll('[data-lab]').forEach((b) =>
     b.addEventListener('click', () => {
       lab.tab = b.dataset.lab;
       renderPhysioLab(host);
+    }),
+  );
+  host.querySelector('#scModel').addEventListener('change', (e) => (lab.sc.model = e.target.value));
+  host.querySelector('#scTopic').addEventListener('input', (e) => (lab.sc.topic = e.target.value));
+  host.querySelector('#scGo').addEventListener('click', () => fetchScenario(host));
+  host.querySelectorAll('[data-sc]').forEach((b) =>
+    b.addEventListener('click', () => {
+      const it = lab.sc.item;
+      lab.sc.answered = Number(b.dataset.sc);
+      lab.sc.recent = [...lab.sc.recent, it.title].slice(-15);
+      recordEvidence(it.title || 'Physiology', { kind: 'question', correct: lab.sc.answered === it.correct, confidence: 'unsure' }).catch(() => {});
+      lab.tab = it.model;
+      if (it.model === 'ab') {
+        lab.ab.hide = false;
+        renderPhysioLab(host);
+      } else {
+        renderPhysioLab(host);
+        animateTo(host, it.model, it.scenario);
+      }
     }),
   );
   renderLabTab(host.querySelector('#labBody'));

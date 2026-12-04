@@ -12,7 +12,8 @@ import { startReview, addCards } from './flashcards.js';
 import { startBankBlock } from './questions.js';
 import { composeAndSend } from './chat.js';
 import { openMistakes } from './notebook.js';
-import { CALCS, makeProblem, checkAnswer } from './calc.js';
+import { CALCS, makeProblem, checkAnswer, cleanValues, problemFrom } from './calc.js';
+import { generateJson } from './ai-tasks.js';
 import { decodeShare } from './share.js';
 import { search as searchLibrary } from './retrieval.js';
 import { examLabel } from './exams.js';
@@ -142,12 +143,12 @@ const PRACTICE_TABS = [
 ];
 
 export async function renderPractice(params = {}) {
-  if (params.calc && CALCS[params.calc]) {
+  if (params.calc && CALCS[params.calc] && params.calc !== practice.key) {
     practice = { ...practice, tab: 'calc', key: params.calc, problem: null };
   }
   if (params.tab && PRACTICE_TABS.some(([k]) => k === params.tab)) practice.tab = params.tab;
   const page = $('#practicePage');
-  page.innerHTML = `<div class="page-head"><div><h2 class="page-title">Practice</h2><p class="page-sub">Calculations, physiology you can move, ECG strips, a patient who changes with your orders, and reading practice on your own images.</p></div></div>
+  page.innerHTML = `<div class="page-head"><div><h2 class="page-title">Practice</h2><p class="page-sub">Cases written fresh by SmartMedicineLM: calculations, physiology you can move, ECG strips and a patient who changes with your orders, plus reading practice on your own images.</p></div></div>
     <div class="seg nb-tabs practice-tabs" role="tablist">
       ${PRACTICE_TABS.map(([k, icon, label]) => `<button type="button" class="seg-btn ${practice.tab === k ? 'active' : ''}" data-ptab="${k}"><i class="bi ${icon}"></i><span>${label}</span></button>`).join('')}
     </div><div id="practiceBody"></div>`;
@@ -163,21 +164,48 @@ export async function renderPractice(params = {}) {
   else renderImagePractice();
 }
 
+/**
+ * A calculation case: SmartMedicineLM writes the vignette and chooses coherent values; the
+ * formula computes the answer and worked steps. With no AI available, random values are used.
+ */
+async function newCalcCase() {
+  const key = practice.key || Object.keys(CALCS)[Math.floor(Math.random() * Object.keys(CALCS).length)];
+  const c = CALCS[key];
+  practice.loading = true;
+  practice.problem = null;
+  renderCalc();
+  try {
+    const obj = await generateJson('calc', { title: c.title, inputs: c.inputs, note: c.note || '', exam: state.settings.exam || 'step1' }, { accessCode: state.settings.accessCode });
+    const values = cleanValues(key, { ...(obj.values || {}), ...(obj.which ? { which: obj.which } : {}) });
+    if (!values || !obj.vignette) throw new Error('incomplete');
+    practice.problem = problemFrom(key, values, String(obj.vignette).slice(0, 1200));
+  } catch (err) {
+    practice.problem = { ...makeProblem(key), offline: true };
+    if (!/incomplete/.test(err.message)) toast('AI not reachable: practising with random numbers instead.', 'info', 3500);
+  }
+  practice.loading = false;
+  renderCalc();
+}
+
 function renderCalc() {
   const body = $('#practiceBody');
-  if (!practice.problem) practice.problem = makeProblem(practice.key || Object.keys(CALCS)[Math.floor(Math.random() * Object.keys(CALCS).length)]);
+  if (!practice.problem && !practice.loading) return newCalcCase();
+  if (practice.loading) {
+    body.innerHTML = '<p class="small text-body-secondary"><span class="spinner-border spinner-border-sm me-2"></span>Writing a clinical case…</p>';
+    return;
+  }
   const p = practice.problem;
   body.innerHTML = `<div class="builder-grid mb-3"><div class="span-2"><label class="form-label small" for="calcType">Calculation</label>
       <select class="form-select form-select-sm" id="calcType"><option value="">Mixed (random)</option>${Object.entries(CALCS).map(([k, c]) => `<option value="${k}" ${practice.key === k ? 'selected' : ''}>${c.title}</option>`).join('')}</select></div>
       <div class="small text-body-secondary align-self-end">${practice.done ? `${practice.right}/${practice.done} right this session` : ''}</div></div>
-    <article class="q-card"><div class="q-meta">${escapeHtml(p.title)}</div><p class="q-stem">${escapeHtml(p.prompt)}</p>
+    <article class="q-card"><div class="q-meta">${escapeHtml(p.title)}${p.offline ? ' · random numbers (AI unavailable)' : ''}</div>
+      ${p.vignette ? `<p class="q-stem calc-vignette">${escapeHtml(p.vignette)}</p><p class="calc-values"><b>Values:</b> ${escapeHtml(p.data)}</p><p class="fw-semibold">${escapeHtml(p.question)}</p>` : `<p class="q-stem">${escapeHtml(p.prompt)}</p>`}
       <div class="calc-answer"><input class="form-control" id="calcInput" inputmode="decimal" placeholder="Your answer" aria-label="Your answer"><span class="calc-unit">${escapeHtml(p.unit)}</span>
       <button class="btn btn-primary" id="calcCheck">Check</button></div>
       <div id="calcResult"></div></article>`;
   $('#calcType').addEventListener('change', (e) => {
     practice.key = e.target.value || null;
-    practice.problem = null;
-    renderCalc();
+    newCalcCase();
   });
   const check = async () => {
     const r = checkAnswer(p, $('#calcInput').value);
@@ -189,10 +217,7 @@ function renderCalc() {
       <div class="d-flex gap-2 flex-wrap"><button class="btn btn-primary btn-sm" id="calcNext">Next problem</button><button class="btn btn-outline-primary btn-sm" id="calcWhy">Explain the concept behind it</button></div>`;
     $('#calcCheck').disabled = true;
     recordEvidence(p.topic, { kind: 'question', correct: r.correct, confidence: 'unsure' }).catch(() => {});
-    $('#calcNext').addEventListener('click', () => {
-      practice.problem = null;
-      renderCalc();
-    });
+    $('#calcNext').addEventListener('click', () => newCalcCase());
     $('#calcWhy').addEventListener('click', () => composeAndSend(`Explain the concept behind the ${p.title} calculation from first principles: why each term is in the formula and what the result means clinically.`));
   };
   $('#calcCheck').addEventListener('click', check);

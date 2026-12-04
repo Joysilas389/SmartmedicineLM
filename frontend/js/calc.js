@@ -1,7 +1,9 @@
 /*
- * Worked calculations with fresh numbers every time: the arithmetic the exams expect you to
- * do by hand. Each generator returns a problem, the correct answer, an acceptable tolerance
- * and a step-by-step worked solution. Pure functions (pass a random source for tests).
+ * Worked calculations. SmartMedicineLM writes the clinical case and chooses the values; the
+ * formula here computes the answer and the worked solution, so the arithmetic is never the
+ * model's. Each calculation declares its inputs (with allowed ranges), and solve(values)
+ * returns the question, answer, tolerance and steps. make(rand) draws random values instead:
+ * used only when no AI model can be reached. Pure functions (tested in node).
  */
 
 const round = (x, d = 0) => Math.round(x * 10 ** d) / 10 ** d;
@@ -11,13 +13,16 @@ export const CALCS = {
   aniongap: {
     title: 'Anion gap',
     topic: 'Anion gap',
-    make(rand) {
-      const na = pick(rand, 128, 146);
-      const cl = pick(rand, 92, 110);
-      const hco3 = pick(rand, 8, 28);
+    inputs: [
+      { key: 'na', label: 'Serum sodium', unit: 'mEq/L', min: 128, max: 146 },
+      { key: 'cl', label: 'Serum chloride', unit: 'mEq/L', min: 92, max: 110 },
+      { key: 'hco3', label: 'Serum bicarbonate', unit: 'mEq/L', min: 8, max: 28 },
+    ],
+    solve({ na, cl, hco3 }) {
       const ag = na - (cl + hco3);
       return {
-        prompt: `Na⁺ ${na} mEq/L, Cl⁻ ${cl} mEq/L, HCO₃⁻ ${hco3} mEq/L. What is the anion gap (mEq/L)?`,
+        data: `Na⁺ ${na} mEq/L, Cl⁻ ${cl} mEq/L, HCO₃⁻ ${hco3} mEq/L.`,
+        question: 'What is the anion gap (mEq/L)?',
         answer: ag,
         tolerance: 0.5,
         unit: 'mEq/L',
@@ -32,13 +37,21 @@ export const CALCS = {
   winters: {
     title: "Winter's formula (expected PaCO₂)",
     topic: 'Acid-base disorders',
-    make(rand) {
+    inputs: [
+      { key: 'hco3', label: 'Serum bicarbonate (metabolic acidosis)', unit: 'mEq/L', min: 8, max: 20 },
+      { key: 'paco2', label: 'Measured arterial PaCO2', unit: 'mm Hg', min: 16, max: 46 },
+    ],
+    random(rand) {
       const hco3 = pick(rand, 8, 20);
       const expected = 1.5 * hco3 + 8;
-      const paco2 = pick(rand, expected - 8, expected + 8);
+      return { hco3, paco2: pick(rand, expected - 8, expected + 8) };
+    },
+    solve({ hco3, paco2 }) {
+      const expected = 1.5 * hco3 + 8;
       const verdict = paco2 > expected + 2 ? 'higher than expected: a coexisting respiratory acidosis' : paco2 < expected - 2 ? 'lower than expected: a coexisting respiratory alkalosis' : 'within the expected range: appropriate respiratory compensation';
       return {
-        prompt: `Metabolic acidosis with HCO₃⁻ ${hco3} mEq/L. What PaCO₂ (mm Hg) do you expect with full respiratory compensation? (Measured PaCO₂ is ${paco2}.)`,
+        data: `Metabolic acidosis with HCO₃⁻ ${hco3} mEq/L (measured PaCO₂ ${paco2} mm Hg).`,
+        question: 'What PaCO₂ (mm Hg) do you expect with full respiratory compensation?',
         answer: round(expected, 1),
         tolerance: 2,
         unit: 'mm Hg',
@@ -53,15 +66,18 @@ export const CALCS = {
   aagradient: {
     title: 'A–a gradient',
     topic: 'Gas exchange',
-    make(rand) {
-      const age = pick(rand, 20, 80);
-      const paco2 = pick(rand, 30, 55);
-      const pao2 = pick(rand, 55, 95);
+    inputs: [
+      { key: 'age', label: 'Age', unit: 'years', min: 20, max: 80 },
+      { key: 'paco2', label: 'Arterial PaCO2 on room air at sea level', unit: 'mm Hg', min: 30, max: 55 },
+      { key: 'pao2', label: 'Arterial PaO2 on room air at sea level', unit: 'mm Hg', min: 55, max: 95 },
+    ],
+    solve({ age, paco2, pao2 }) {
       const PAO2 = 0.21 * (760 - 47) - paco2 / 0.8;
       const grad = PAO2 - pao2;
       const normal = age / 4 + 4;
       return {
-        prompt: `A ${age}-year-old at sea level on room air: PaO₂ ${pao2} mm Hg, PaCO₂ ${paco2} mm Hg. What is the A–a gradient (mm Hg)?`,
+        data: `A ${age}-year-old at sea level on room air: PaO₂ ${pao2} mm Hg, PaCO₂ ${paco2} mm Hg.`,
+        question: 'What is the A–a gradient (mm Hg)?',
         answer: round(grad, 0),
         tolerance: 3,
         unit: 'mm Hg',
@@ -77,12 +93,15 @@ export const CALCS = {
   calcium: {
     title: 'Albumin-corrected calcium',
     topic: 'Calcium and PTH regulation',
-    make(rand) {
-      const ca = pick(rand, 6.8, 9.6, 1);
-      const alb = pick(rand, 1.6, 4.0, 1);
+    inputs: [
+      { key: 'ca', label: 'Total serum calcium', unit: 'mg/dL', min: 6.8, max: 9.6, d: 1 },
+      { key: 'alb', label: 'Serum albumin', unit: 'g/dL', min: 1.6, max: 4.0, d: 1 },
+    ],
+    solve({ ca, alb }) {
       const corrected = ca + 0.8 * (4 - alb);
       return {
-        prompt: `Total calcium ${ca} mg/dL, albumin ${alb} g/dL. What is the corrected calcium (mg/dL)?`,
+        data: `Total calcium ${ca} mg/dL, albumin ${alb} g/dL.`,
+        question: 'What is the corrected calcium (mg/dL)?',
         answer: round(corrected, 1),
         tolerance: 0.15,
         unit: 'mg/dL',
@@ -97,13 +116,16 @@ export const CALCS = {
   osmolality: {
     title: 'Serum osmolality and osmolal gap',
     topic: 'Diffusion and osmosis',
-    make(rand) {
-      const na = pick(rand, 128, 148);
-      const glucose = pick(rand, 80, 600);
-      const bun = pick(rand, 8, 60);
+    inputs: [
+      { key: 'na', label: 'Serum sodium', unit: 'mEq/L', min: 128, max: 148 },
+      { key: 'glucose', label: 'Serum glucose', unit: 'mg/dL', min: 80, max: 600 },
+      { key: 'bun', label: 'Blood urea nitrogen', unit: 'mg/dL', min: 8, max: 60 },
+    ],
+    solve({ na, glucose, bun }) {
       const calc = 2 * na + glucose / 18 + bun / 2.8;
       return {
-        prompt: `Na⁺ ${na} mEq/L, glucose ${glucose} mg/dL, BUN ${bun} mg/dL. What is the calculated serum osmolality (mOsm/kg)?`,
+        data: `Na⁺ ${na} mEq/L, glucose ${glucose} mg/dL, BUN ${bun} mg/dL.`,
+        question: 'What is the calculated serum osmolality (mOsm/kg)?',
         answer: round(calc, 0),
         tolerance: 2,
         unit: 'mOsm/kg',
@@ -118,13 +140,19 @@ export const CALCS = {
   clearance: {
     title: 'Creatinine clearance',
     topic: 'Glomerular filtration',
-    make(rand) {
-      const ucr = pick(rand, 40, 160);
-      const pcr = pick(rand, 0.8, 3, 1);
-      const v = pick(rand, 0.6, 1.4, 1);
+    inputs: [
+      { key: 'ucr', label: 'Urine creatinine', unit: 'mg/dL', min: 40, max: 160 },
+      { key: 'pcr', label: 'Plasma creatinine', unit: 'mg/dL', min: 0.8, max: 3, d: 1 },
+      { key: 'v', label: 'Urine flow rate', unit: 'mL/min', min: 0.6, max: 1.4, d: 1 },
+    ],
+    random(rand) {
+      return { ucr: pick(rand, 40, 160), pcr: pick(rand, 0.8, 3, 1), v: pick(rand, 0.6, 1.4, 1) };
+    },
+    solve({ ucr, pcr, v }) {
       const c = (ucr * v) / pcr;
       return {
-        prompt: `Urine creatinine ${ucr} mg/dL, urine flow ${v} mL/min, plasma creatinine ${pcr} mg/dL. What is the creatinine clearance (mL/min)?`,
+        data: `Urine creatinine ${ucr} mg/dL, urine flow ${v} mL/min, plasma creatinine ${pcr} mg/dL.`,
+        question: 'What is the creatinine clearance (mL/min)?',
         answer: round(c, 0),
         tolerance: 2,
         unit: 'mL/min',
@@ -139,17 +167,24 @@ export const CALCS = {
   twobytwo: {
     title: 'Sensitivity, specificity and predictive values',
     topic: 'Sensitivity and specificity',
-    make(rand) {
-      const tp = pick(rand, 40, 95);
-      const fn = pick(rand, 3, 30);
-      const fp = pick(rand, 5, 60);
-      const tn = pick(rand, 100, 400);
-      const which = ['sensitivity', 'specificity', 'PPV', 'NPV'][Math.floor(rand() * 4)];
+    inputs: [
+      { key: 'tp', label: 'True positives', unit: 'patients', min: 40, max: 95 },
+      { key: 'fn', label: 'False negatives', unit: 'patients', min: 3, max: 30 },
+      { key: 'fp', label: 'False positives', unit: 'patients', min: 5, max: 60 },
+      { key: 'tn', label: 'True negatives', unit: 'patients', min: 100, max: 400 },
+    ],
+    note: 'Describe a diagnostic accuracy study of a real test against a reference standard; set "which" to one of sensitivity, specificity, PPV, NPV (the value the learner will be asked for).',
+    random(rand) {
+      return { tp: pick(rand, 40, 95), fn: pick(rand, 3, 30), fp: pick(rand, 5, 60), tn: pick(rand, 100, 400), which: ['sensitivity', 'specificity', 'PPV', 'NPV'][Math.floor(rand() * 4)] };
+    },
+    solve({ tp, fn, fp, tn, which = 'sensitivity' }) {
+      if (!['sensitivity', 'specificity', 'PPV', 'NPV'].includes(which)) which = 'sensitivity';
       const vals = { sensitivity: tp / (tp + fn), specificity: tn / (tn + fp), PPV: tp / (tp + fp), NPV: tn / (tn + fn) };
       const formula = { sensitivity: 'TP / (TP + FN)', specificity: 'TN / (TN + FP)', PPV: 'TP / (TP + FP)', NPV: 'TN / (TN + FN)' }[which];
       const nums = { sensitivity: [tp, tp + fn], specificity: [tn, tn + fp], PPV: [tp, tp + fp], NPV: [tn, tn + fn] }[which];
       return {
-        prompt: `A test on 2 × 2: true positives ${tp}, false negatives ${fn}, false positives ${fp}, true negatives ${tn}. What is the ${which} (%)?`,
+        data: `2 × 2 table: true positives ${tp}, false negatives ${fn}, false positives ${fp}, true negatives ${tn}.`,
+        question: `What is the ${which} (%)?`,
         answer: round(vals[which] * 100, 1),
         tolerance: 0.6,
         unit: '%',
@@ -166,12 +201,23 @@ export const CALCS = {
   nnt: {
     title: 'Number needed to treat',
     topic: 'Risk measures',
-    make(rand) {
+    inputs: [
+      { key: 'control', label: 'Event rate in the control group', unit: '%', min: 10, max: 40 },
+      { key: 'treated', label: 'Event rate in the treated group (lower than control)', unit: '%', min: 2, max: 38 },
+    ],
+    random(rand) {
       const control = pick(rand, 10, 40);
-      const treated = pick(rand, 2, control - 2);
+      return { control, treated: pick(rand, 2, control - 2) };
+    },
+    fix(v) {
+      if (v.treated >= v.control) v.treated = Math.max(2, v.control - 2);
+      return v;
+    },
+    solve({ control, treated }) {
       const arr = (control - treated) / 100;
       return {
-        prompt: `Events occurred in ${control}% of the control group and ${treated}% of the treated group. What is the NNT (round up to a whole patient)?`,
+        data: `Events occurred in ${control}% of the control group and ${treated}% of the treated group.`,
+        question: 'What is the number needed to treat (round up to a whole patient)?',
         answer: Math.ceil(1 / arr),
         tolerance: 0,
         unit: 'patients',
@@ -186,9 +232,38 @@ export const CALCS = {
   },
 };
 
-export function makeProblem(key, rand = Math.random) {
+/** Random values inside each input's range (or the calculation's own random(), where values depend on each other). */
+export function randomValues(key, rand = Math.random) {
   const c = CALCS[key];
-  return { key, title: c.title, topic: c.topic, ...c.make(rand) };
+  if (c.random) return c.random(rand);
+  return Object.fromEntries(c.inputs.map((i) => [i.key, pick(rand, i.min, i.max, i.d || 0)]));
+}
+
+/**
+ * Values from the model, made safe: every input present, a finite number, inside its range,
+ * rounded to its precision, and the calculation's own constraints applied.
+ */
+export function cleanValues(key, raw = {}) {
+  const c = CALCS[key];
+  const out = {};
+  for (const i of c.inputs) {
+    const n = Number(raw[i.key]);
+    if (!Number.isFinite(n)) return null;
+    out[i.key] = round(Math.min(i.max, Math.max(i.min, n)), i.d || 0);
+  }
+  if (typeof raw.which === 'string') out.which = raw.which.trim();
+  return c.fix ? c.fix(out) : out;
+}
+
+/** A problem from values (the model's or random): the formula computes answer and steps. */
+export function problemFrom(key, values, vignette = '') {
+  const c = CALCS[key];
+  const r = c.solve(values);
+  return { key, title: c.title, topic: c.topic, vignette, values, ...r, prompt: `${r.data} ${r.question}` };
+}
+
+export function makeProblem(key, rand = Math.random) {
+  return problemFrom(key, randomValues(key, rand));
 }
 
 /** Checks a typed answer against the problem, allowing the stated tolerance. */
@@ -199,3 +274,6 @@ export function checkAnswer(problem, input) {
   if (!Number.isFinite(v)) return { valid: false };
   return { valid: true, correct: Math.abs(v - problem.answer) <= problem.tolerance + 1e-9, value: v };
 }
+
+// Each calculation can still make a random problem directly (used by tests and offline).
+for (const [key, c] of Object.entries(CALCS)) c.make = (rand = Math.random) => problemFrom(key, randomValues(key, rand));
