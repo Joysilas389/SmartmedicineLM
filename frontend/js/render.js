@@ -20,7 +20,7 @@ export function initMermaid() {
     startOnLoad: false,
     securityLevel: 'strict',
     theme: dark ? 'dark' : 'default',
-    fontFamily: '"Source Sans 3", "Source Sans Pro", system-ui, sans-serif',
+    fontFamily: '-apple-system, BlinkMacSystemFont, "Helvetica Neue", Helvetica, Arial, sans-serif',
     flowchart: { htmlLabels: true, curve: 'basis', useMaxWidth: true },
   });
   mermaidReady = true;

@@ -1502,8 +1502,7 @@ function printSummary(msgEl) {
   const w = window.open('', '_blank');
   if (!w) return toast('Allow pop-ups to print.', 'warning');
   w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>${escapeHtml(title)}</title>
-    <link href="https://fonts.googleapis.com/css2?family=Source+Sans+3:wght@400;600;700&display=swap" rel="stylesheet">
-    <style>body{font-family:"Source Sans 3","Source Sans Pro",Arial,sans-serif;max-width:720px;margin:24px auto;padding:0 18px;color:#111;line-height:1.5}
+    <style>body{font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","Helvetica Neue",Helvetica,Arial,sans-serif;max-width:720px;margin:24px auto;padding:0 18px;color:#111;line-height:1.5}
     h1{font-size:1.4rem;margin:0 0 4px}h2{font-size:1.1rem;margin:18px 0 6px}.meta{color:#666;font-size:.85rem;margin-bottom:14px}
     svg{max-width:100%;height:auto}table{border-collapse:collapse;width:100%}td,th{border:1px solid #ccc;padding:4px 6px;font-size:.9rem}
     .callout{border:1px solid #ccc;border-radius:8px;padding:8px 12px;margin:10px 0}@media print{a{color:inherit;text-decoration:none}}</style></head>

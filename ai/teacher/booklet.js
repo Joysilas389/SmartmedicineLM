@@ -99,7 +99,7 @@ Before drawing, silently list the real structures you will show, their true shap
 LAYOUT (overlaps are the most common failure: plan coordinates before drawing).
 - Lay the canvas out as a grid of PANELS that do not touch: a title band (y 0–70), then one to four drawing panels, then an optional row of comparison boxes at the bottom. Leave at least 30 units of empty gutter between panels. Wrap each panel in <g transform="translate(x y)"> and keep everything in that panel, labels included, inside its own width and height: no shape or label may cross into another panel or the gutter.
 - Inside a panel, the drawing takes the middle and the labels go in the panel's free side space (left or right of the drawing, or above or below it), never on top of a shape. Reserve that label space when you size the drawing.
-- Text width: a line of handwriting is about 0.5 × font-size × number of characters wide (Caveat 22 → about 11 units per character; Source Sans 16 → about 8.5). Check every label fits its space with that rule; otherwise break it into lines with <tspan x="…" dy="1.15em"> (at most about 22 characters per line) or shorten it.
+- Text width: a line of handwriting is about 0.5 × font-size × number of characters wide (Caveat 22 → about 11 units per character; Helvetica Neue 16 → about 9). Check every label fits its space with that rule; otherwise break it into lines with <tspan x="…" dy="1.15em"> (at most about 22 characters per line) or shorten it.
 - Stack labels in a column with at least 1.3 × font-size between baselines, so no two labels share space. Never place two labels at the same y in the same column.
 - Join each label to its target with one leader line or curved arrow that starts at the label's edge and ends on the structure; leader lines must not cross each other or pass through text.
 - Comparison boxes: equal widths, side by side with 20-unit gaps, each tall enough for its heading plus every line (heading 26 + about 26 per line + 20 padding); text centred with text-anchor="middle" and short enough to fit the box width by the text-width rule.
@@ -118,7 +118,7 @@ const SVG_STYLE = {
 - Accent a key word with a highlighter-style rect behind it (#f7e08a or #a8e6b5, opacity 0.7) and mark a blocked step with a red ✕ (#d9534f).`,
   netter: `ILLUSTRATION STYLE: shaded medical illustration in the tradition of Frank H. Netter.
 - Shading: define <linearGradient> and <radialGradient> in <defs> and use them for depth (soft highlights, darker edges). Warm anatomical palette: arterial red #b3261e, venous blue #3b5b9a, mucosal coral #e8846b, tissue pink #f2c4c0, exudate yellow #e9c46a, necrotic dark #5a3a2e, immune-cell purple #6a4c93, organism green #4f7d3a, background parchment #fbf6ec.
-- Labels: font-family="Source Sans 3, Arial, sans-serif", font-size 15–18, dark ink #2b2433, straight leader lines (stroke-width 1.2), usually in the left and right margins.`,
+- Labels: font-family="-apple-system, 'Helvetica Neue', Helvetica, Arial, sans-serif", font-size 15–18, dark ink #2b2433, straight leader lines (stroke-width 1.2), usually in the left and right margins.`,
 };
 const HANDWRITTEN_RULES = `HANDWRITTEN NOTEBOOK LAYER (the page renders these in handwriting):
 - Highlighter on key clues inside the vignette and text: ==clue== (yellow), ==g:clue== (green, for the decisive finding), ==p:clue== (pink, for a red flag or trap clue). Use them sparingly: the 3–6 clues that matter.
