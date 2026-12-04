@@ -2,6 +2,26 @@ import { getProvider } from '../ai/providers/index.js';
 import { buildTeachingRequest } from '../ai/teacher/controller.js';
 import { json, checkAccess } from './_http.js';
 import { requireUser } from './_auth.js';
+import { getDb, dbConfigured } from './_db.js';
+import { matchImprovements, improvementsInstructions } from './_improve.js';
+
+/* Owner-approved improvements (tools/improve), cached per server instance for 5 minutes. */
+let approved = { at: 0, items: [] };
+async function approvedImprovements() {
+  if (!dbConfigured()) return [];
+  if (Date.now() - approved.at < 300000) return approved.items;
+  try {
+    const rows = await Promise.race([
+      getDb().query(`SELECT kind, topic, text FROM improvements WHERE status = 'approved' ORDER BY evidence DESC LIMIT 300`),
+      new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 1500)),
+    ]);
+    approved = { at: Date.now(), items: rows };
+  } catch {
+    approved = { at: Date.now() - 240000, items: approved.items }; // table missing or database slow: retry in a minute
+  }
+  return approved.items;
+}
+export const _resetApproved = () => (approved = { at: 0, items: [] });
 
 export const config = { runtime: 'edge' };
 
@@ -27,6 +47,11 @@ export default async function handler(req) {
     return json({ error: 'messages must be a non-empty array.' }, 400);
 
   const teaching = buildTeachingRequest(body);
+  if (!['continue', 'image_quiz'].includes(teaching.mode)) {
+    const last = [...body.messages].reverse().find((m) => m?.role === 'user');
+    const extra = improvementsInstructions(matchImprovements(await approvedImprovements(), String(last?.content || '').slice(0, 4000), teaching.subjects || []));
+    if (extra) teaching.system += `\n\n${extra}`;
+  }
   const headers = {
     'content-type': 'text/plain; charset=utf-8',
     'cache-control': 'no-store',

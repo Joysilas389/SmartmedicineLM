@@ -146,6 +146,14 @@ export function renderSettings() {
     </section>
 
     ${state.account?.user ? `<section class="settings-section">
+      <h3><i class="bi bi-graph-up-arrow me-1"></i>Help improve SmartMedicineLM</h3>
+      <div class="form-check form-switch mb-2"><input class="form-check-input" type="checkbox" role="switch" id="setImprove" ${state.account.user.improve ? 'checked' : ''}>
+        <label class="form-check-label" for="setImprove">Let SmartMedicineLM learn from how I use it</label></div>
+      <p class="small text-body-secondary mb-1">When on, the developer's improvement process may read your questions, the answers you got, your lesson ratings, the errors you report and your question results, with your name and email removed. It looks for answers that were wrong or confusing so they can be fixed for everyone.</p>
+      <p class="small text-body-secondary mb-0"><b>Never read:</b> your uploaded documents and notes, highlights or whiteboards. Nothing is used to train an AI model, nothing about you is shown to other learners, and every change is reviewed by a person first. You can switch this off at any time.</p>
+    </section>
+
+    <section class="settings-section">
       <h3><i class="bi bi-chat-heart me-1"></i>Feedback</h3>
       <p class="small text-body-secondary">Tell us what works, what is confusing or what is wrong. Every message is read and shapes what gets built next.</p>
       <button class="btn btn-sm btn-outline-primary" type="button" data-menu="feedback"><i class="bi bi-send me-1"></i>Send feedback</button>
@@ -172,6 +180,21 @@ export function renderSettings() {
   on('setMode', 'change', (e) => saveSettings({ mode: e.target.value }));
   on('setWeb', 'change', (e) => saveSettings({ webMode: e.target.value }));
   refreshInstallButtons();
+  on('setImprove', 'change', async (e) => {
+    const want = e.target.checked;
+    e.target.disabled = true;
+    try {
+      const res = await fetch('/api/auth', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: 'improve', on: want }) });
+      const j = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(j.error || 'Could not save.');
+      state.account.user.improve = j.improve;
+      toast(j.improve ? 'Thank you! Your use will help improve SmartMedicineLM.' : 'Switched off. Your use will not be read for improvements.', 'success');
+    } catch (ex) {
+      e.target.checked = !want;
+      toast(ex.message, 'danger');
+    }
+    e.target.disabled = false;
+  });
   on('setDepth', 'change', (e) => saveSettings({ depth: e.target.value }));
   on('setGhana', 'change', (e) => saveSettings({ ghanaContext: e.target.checked }));
   on('setKnow', 'change', (e) => saveSettings({ knowledgeMode: e.target.value }));

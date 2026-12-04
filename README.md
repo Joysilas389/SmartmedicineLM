@@ -46,6 +46,11 @@ Built from the *SmartMedicineLM Engineering Specification* (83 sections). This r
 - **Progress dashboard** (§52–53): overall and per-system mastery split into understanding / recall / application, weakness map (strong, moderate, needs review, critical gap), prerequisite bottlenecks with the chain that explains them, error-type breakdown with advice, and a 7-day review forecast.
 - **Study plan** (§54): from exam date, hours per day and an optional first-pass target: phases, need-weighted system rotation, today's tasks with one-tap start, and a weekly plan. It is recomputed from your learner model every time, so it adapts.
 
+### Learning from use (opt-in, Python)
+- Learners can switch on **Settings → Help improve SmartMedicineLM** (off by default).
+- The developer runs `tools/improve` (Python), which reads only opted-in learners' questions, answers, ratings, reported errors and question results. Data is anonymised, and documents are never read.
+- It writes a report and proposes corrections and teaching notes. You approve them in **Owner dashboard → Improvements to review**, and approved ones are then checked by every answer on that topic. See [tools/improve/README.md](tools/improve/README.md).
+
 ### Home page, menu, feedback and install
 - **Public home page** for signed-out visitors: a live patient-monitor animation (drawn at full screen sharpness), a typed teaching demo, why SmartMedicineLM exists, how it works, what's inside, real reviews, and Support. **Sign in** and **Create account** open as a pop-up.
 - **Menu:** grouped sidebar on computers (Study · My stuff · Insights), one *Search everything* button, chats in their own scrolling list, and one account menu. On phones there's a bottom tab bar (Today · Chat · Study · Library · Me). Sources is a tab inside Library; Concept map is a tab inside Progress.

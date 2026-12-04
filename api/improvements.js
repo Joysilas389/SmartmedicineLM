@@ -1,0 +1,67 @@
+/*
+ * /api/improvements: the owner's review queue for what the Python pipeline proposes.
+ *   GET    ?status=pending|approved|rejected → { items }
+ *   PATCH  { id, action: approve|reject|reopen } or { id, text?, topic? }
+ *   DELETE ?id=…
+ * Owner only (OWNER_EMAIL).
+ */
+import { json } from './_http.js';
+import { getDb, ensureSchema } from './_db.js';
+import { authEnabled, currentUser, sameOrigin } from './_auth.js';
+import { isOwner } from './_feedback.js';
+import { IMPROVE_ACTIONS, validateImprovementEdit } from './_improve.js';
+
+export const config = { runtime: 'edge' };
+
+
+export default async function handler(req) {
+  if (!authEnabled()) return json({ error: 'Needs the account database.' }, 404);
+  if (req.method !== 'GET' && !sameOrigin(req)) return json({ error: 'Cross-site request refused.' }, 403);
+  let user;
+  try {
+    user = await currentUser(req);
+  } catch (err) {
+    return json({ error: `Account service unavailable: ${err.message}` }, 503);
+  }
+  if (!user) return json({ error: 'Please sign in.', code: 'LOGIN' }, 401);
+  if (!isOwner(user, process.env)) return json({ error: 'Only the site owner can review improvements.' }, 403);
+  const db = getDb();
+  await ensureSchema(db);
+
+  if (req.method === 'GET') {
+    const status = new URL(req.url).searchParams.get('status') || 'pending';
+    const rows = await db.query(
+      `SELECT id, kind, topic, text, evidence, detail, status, created_at, decided_at FROM improvements WHERE ($1 = 'all' OR status = $1) ORDER BY evidence DESC, created_at DESC LIMIT 200`,
+      [['pending', 'approved', 'rejected', 'all'].includes(status) ? status : 'pending'],
+    );
+    const [{ n }] = await db.query(`SELECT count(*)::int AS n FROM users WHERE improve_opt_in`);
+    return json({ optedIn: n, items: rows.map((r) => ({ id: String(r.id), kind: r.kind, topic: r.topic, text: r.text, evidence: r.evidence, detail: r.detail || {}, status: r.status, createdAt: r.created_at })) });
+  }
+  if (req.method === 'PATCH') {
+    let body;
+    try {
+      body = await req.json();
+    } catch {
+      return json({ error: 'Request body must be valid JSON.' }, 400);
+    }
+    if (!/^\d+$/.test(String(body?.id || ''))) return json({ error: 'Missing id.' }, 400);
+    if (body.action) {
+      const status = IMPROVE_ACTIONS[body.action];
+      if (!status) return json({ error: 'Unknown action.' }, 400);
+      await db.query(`UPDATE improvements SET status = $2, decided_at = now() WHERE id = $1`, [body.id, status]);
+      return json({ ok: true });
+    }
+    const v = validateImprovementEdit(body);
+    if (!v.ok) return json({ error: v.error }, 400);
+    if (v.value.text) await db.query(`UPDATE improvements SET text = $2 WHERE id = $1`, [body.id, v.value.text]);
+    if (v.value.topic) await db.query(`UPDATE improvements SET topic = $2 WHERE id = $1`, [body.id, v.value.topic]);
+    return json({ ok: true });
+  }
+  if (req.method === 'DELETE') {
+    const id = new URL(req.url).searchParams.get('id');
+    if (!/^\d+$/.test(String(id || ''))) return json({ error: 'Missing id.' }, 400);
+    await db.query('DELETE FROM improvements WHERE id = $1', [id]);
+    return json({ ok: true });
+  }
+  return json({ error: 'Method not allowed.' }, 405);
+}

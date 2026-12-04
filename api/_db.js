@@ -5,6 +5,7 @@
  * is needed; database/migrations/003_accounts_sync.sql contains the same statements.
  */
 import { neon } from '@neondatabase/serverless';
+import { IMPROVE_SCHEMA } from './_improve.js';
 
 let testDb = null;
 let cached = null;
@@ -56,6 +57,7 @@ export const SCHEMA = [
     PRIMARY KEY (user_id, store, id)
   )`,
   `CREATE INDEX IF NOT EXISTS sync_records_seq_idx ON sync_records (user_id, seq)`,
+  ...IMPROVE_SCHEMA, // opt-in improvement learning (tools/improve)
 ];
 
 /** Creates the account/sync tables once per server instance. */

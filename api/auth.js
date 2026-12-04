@@ -13,7 +13,7 @@ const MAX_FAILS = 8;
 const LOCK_MINUTES = 15;
 const EMAIL_RE = /^[^\s@]{1,64}@[^\s@]{1,190}\.[^\s@]{2,24}$/;
 
-const publicUser = (u) => (u ? { id: u.id, email: u.email, name: u.display_name || '', createdAt: u.created_at, owner: isOwner(u, process.env) || undefined } : null);
+const publicUser = (u) => (u ? { id: u.id, email: u.email, name: u.display_name || '', createdAt: u.created_at, owner: isOwner(u, process.env) || undefined, improve: Boolean(u.improve_opt_in) } : null);
 
 function withCookie(body, cookie, status = 200) {
   return new Response(JSON.stringify(body), {
@@ -49,6 +49,14 @@ export default async function handler(req) {
   const password = String(body?.password || '');
 
   if (action === 'logout') return withCookie({ ok: true }, cookieFor('', req, 0));
+  if (action === 'improve') {
+    // Opt in or out of "Help improve SmartMedicineLM" (off by default).
+    const user = await currentUser(req).catch(() => null);
+    if (!user) return json({ error: 'Please sign in.', code: 'LOGIN' }, 401);
+    const on = body?.on === true;
+    await db.query('UPDATE users SET improve_opt_in = $2 WHERE id = $1', [user.id, on]);
+    return json({ ok: true, improve: on });
+  }
 
   if (action === 'signup') {
     if (process.env.SIGNUP_CODE && body.signupCode !== process.env.SIGNUP_CODE)
