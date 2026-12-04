@@ -130,7 +130,7 @@ export function initChat() {
   );
 
   // sidebar list
-  els.search.addEventListener('input', debounce(renderChatList, 120));
+  els.search?.addEventListener('input', debounce(renderChatList, 120)); // searching chats now lives in Search everything
   $('#toggleArchived').addEventListener('click', (e) => {
     state.showArchived = !state.showArchived;
     e.target.textContent = state.showArchived ? 'Hide archived' : 'Show archived';
@@ -177,7 +177,7 @@ export function subjectOf(chat) {
 }
 
 export function renderChatList() {
-  const q = els.search.value.trim().toLowerCase();
+  const q = (els.search?.value || '').trim().toLowerCase();
   if (!q && !state.showArchived && state.settings.chatGrouping !== 'flat') return renderGroupedChats();
   if (q !== renderChatList.lastQuery) {
     chatListLimit = CHAT_PAGE;

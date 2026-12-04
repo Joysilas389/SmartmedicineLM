@@ -3,7 +3,7 @@
  * (so an update is never hidden behind a stale cache); offline, the last copy is served, so
  * flashcards, the notebook and saved lessons keep working. AI requests (/api/) are never cached.
  */
-const CACHE = 'smartmedicinelm-v1';
+const CACHE = 'smartmedicinelm-v2';
 const SHELL = ['/', '/index.html', '/css/app.css', '/js/app.js'];
 
 self.addEventListener('install', (e) => {

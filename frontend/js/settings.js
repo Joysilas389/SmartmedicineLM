@@ -1,5 +1,6 @@
 /* Settings (spec §67) and the roadmap page for Phase 2 sections (spec §72). */
 import { accountSectionHtml, accountAction } from './account.js';
+import { refreshInstallButtons } from './install.js';
 import { semanticStatus } from './embeddings.js';
 import { dataSectionHtml, dataAction } from './data-ui.js';
 import { EXAMS } from './exams.js';
@@ -138,6 +139,18 @@ export function renderSettings() {
       </div>
     </section>
 
+    <section class="settings-section" data-install-hide>
+      <h3><i class="bi bi-phone me-1"></i>Install the app</h3>
+      <p class="small text-body-secondary">Add SmartMedicineLM to your home screen on Android or iPhone (or install it on your computer). It opens full screen like an app, and flashcards and saved lessons work offline.</p>
+      <button class="btn btn-sm btn-outline-primary" type="button" data-install><i class="bi bi-plus-square me-1"></i>Add to Home Screen</button>
+    </section>
+
+    ${state.account?.user ? `<section class="settings-section">
+      <h3><i class="bi bi-chat-heart me-1"></i>Feedback</h3>
+      <p class="small text-body-secondary">Tell us what works, what is confusing or what is wrong. Every message is read and shapes what gets built next.</p>
+      <button class="btn btn-sm btn-outline-primary" type="button" data-menu="feedback"><i class="bi bi-send me-1"></i>Send feedback</button>
+    </section>` : ''}
+
     ${state.modelInfo?.donate ? `<section class="settings-section support-section">
       <h3><i class="bi bi-heart-fill me-1"></i>Support SmartMedicineLM</h3>
       <p class="small text-body-secondary">SmartMedicineLM is free for students. Donations pay for the AI that writes your lessons, questions and illustrations, and keep it free for everyone preparing for the USMLE. Any amount helps.</p>
@@ -158,6 +171,7 @@ export function renderSettings() {
   });
   on('setMode', 'change', (e) => saveSettings({ mode: e.target.value }));
   on('setWeb', 'change', (e) => saveSettings({ webMode: e.target.value }));
+  refreshInstallButtons();
   on('setDepth', 'change', (e) => saveSettings({ depth: e.target.value }));
   on('setGhana', 'change', (e) => saveSettings({ ghanaContext: e.target.checked }));
   on('setKnow', 'change', (e) => saveSettings({ knowledgeMode: e.target.value }));

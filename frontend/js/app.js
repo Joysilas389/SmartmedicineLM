@@ -20,12 +20,17 @@ import { renderWhiteboard } from './whiteboard.js';
 import { renderNotebook } from './notebook.js';
 import { renderToday, renderSearch, renderPractice, renderImport } from './pages.js';
 import { invalidateIndex } from './retrieval.js';
+import { initNav, updateNav } from './nav.js';
+import { initInstall } from './install.js';
+import { navFor } from './nav-items.js';
+import { renderFeedbackInbox } from './feedback.js';
 
-const TITLES = { library: 'Library', learn: 'Learn', flashcards: 'Flashcards', sources: 'Sources', settings: 'Settings', questions: 'Questions', progress: 'Progress', knowledge: 'Knowledge', whiteboard: 'Whiteboard', today: 'Today', notebook: 'Notebook', practice: 'Practice', search: 'Search', import: 'Shared with you' };
+const TITLES = { library: 'Library', learn: 'Learn', flashcards: 'Flashcards', settings: 'Settings', questions: 'Questions', progress: 'Progress', whiteboard: 'Whiteboard', today: 'Today', notebook: 'Notebook', practice: 'Practice', search: 'Search', import: 'Shared with you', feedback: 'Owner dashboard', knowledge: 'Progress', sources: 'Library' };
 
-function showView(name, nav = name) {
+function showView(name, nav = navFor(name)) {
   $$('.view').forEach((v) => (v.hidden = v.id !== `view-${name}`));
-  $$('.side-link[data-nav]').forEach((a) => {
+  updateNav(name);
+  $$('.side-link[data-nav], .side-search[data-nav]').forEach((a) => {
     const on = a.dataset.nav === nav;
     a.classList.toggle('active', on);
     if (on) a.setAttribute('aria-current', 'page');
@@ -147,6 +152,11 @@ async function routeView() {
       setTitle(TITLES.import);
       await renderImport(params);
       break;
+    case 'feedback':
+      showView('feedback');
+      setTitle(TITLES.feedback);
+      await renderFeedbackInbox();
+      break;
     case 'whiteboard':
       showView('whiteboard');
       setTitle(TITLES.whiteboard);
@@ -169,55 +179,45 @@ function applySidebar() {
   bootstrap.Tooltip.getInstance(btn)?.setContent({ '.tooltip-inner': label });
 }
 
-/* ---------------- model status pill ---------------- */
-/** The sidebar pill also says when answers are coming from your own material. */
+/* ---------------- AI status ---------------- */
+/** The model name lives in Settings; the sidebar only shows a line when something needs attention. */
 function renderAiStatus() {
   const pill = $('#modelPill');
   const text = $('#modelPillText');
   if (!pill || !text) return;
+  let warn = '';
+  let title = '';
   if (state.settings.answerMode === 'offline') {
-    pill.classList.remove('ok');
-    pill.classList.add('warn');
-    text.textContent = 'Saving credits · own material';
-    pill.title = 'Questions are answered from your documents, lessons and flashcards (Settings → Answers).';
+    warn = 'Saving credits · own material';
+    title = 'Questions are answered from your documents, lessons and flashcards (Settings → Answers).';
   } else if (state.aiUnavailable === 'credit') {
-    pill.classList.remove('ok');
-    pill.classList.add('warn');
-    text.textContent = 'AI credit used up · offline answers';
-    pill.title = 'Top up your API credit to restore full AI answers.';
-  } else if (state.modelInfo) {
-    const m = state.modelInfo;
-    pill.classList.toggle('ok', m.configured);
-    pill.classList.toggle('warn', !m.configured);
-    text.textContent = m.configured ? m.model || m.name : 'Demo mode (no API key)';
+    warn = 'AI credit used up · offline answers';
+    title = 'Top up your API credit to restore full AI answers.';
+  } else if (state.modelInfo === null) {
+    warn = 'AI offline';
+    title = 'The /api routes are not reachable. Deploy to Vercel or run `vercel dev`.';
+  } else if (state.modelInfo && !state.modelInfo.configured) {
+    warn = 'Demo mode (no API key)';
+    title = 'Add an API key in Vercel to connect a model.';
   }
+  pill.hidden = !warn;
+  pill.classList.toggle('warn', Boolean(warn));
+  text.textContent = warn;
+  pill.title = title;
 }
 document.addEventListener('ai:status', renderAiStatus);
 
 async function loadModelInfo() {
-  const pill = $('#modelPill');
-  const text = $('#modelPillText');
   try {
     const r = await fetch('/api/models', { cache: 'no-store' });
     if (!r.ok) throw new Error(r.status);
     state.modelInfo = await r.json();
-    const m = state.modelInfo;
-    pill.classList.toggle('ok', m.configured);
-    pill.classList.toggle('warn', !m.configured);
-    text.textContent = m.configured ? m.model || m.name : 'Demo mode (no API key)';
-    pill.title = m.configured ? `${m.name} · ${m.model}` : 'Add an API key in Vercel to connect a model';
-    renderAiStatus();
-    const support = $('#supportLink');
-    if (support) {
-      support.hidden = !m.donate;
-      if (m.donate) support.href = m.donate;
-    }
   } catch {
     state.modelInfo = null;
-    pill.classList.add('warn');
-    text.textContent = 'API offline';
-    pill.title = 'The /api routes are not reachable. Deploy to Vercel or run `vercel dev`.';
   }
+  renderAiStatus();
+  renderAccountPill(); // the Support entry needs the donation link
+  document.dispatchEvent(new CustomEvent('models:ready'));
   if (document.body.dataset.view === 'settings') renderSettings();
 }
 
@@ -287,6 +287,8 @@ async function boot() {
   initMermaid();
   initChat();
   initLibrary();
+  initNav();
+  initInstall();
   initViewer();
   initLearn();
 

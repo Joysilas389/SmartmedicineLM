@@ -1,9 +1,25 @@
 {
+  "id": "/",
   "name": "SmartMedicineLM",
   "short_name": "SmartMedicine",
-  "start_url": "/",
+  "description": "Understand medicine from first principles, then lock it in with flashcards and active recall. For USMLE learners.",
+  "start_url": "/?source=homescreen",
+  "scope": "/",
   "display": "standalone",
+  "display_override": ["window-controls-overlay", "standalone"],
+  "orientation": "any",
   "background_color": "#fbfbfd",
   "theme_color": "#4a3f8f",
-  "icons": [{ "src": "assets/favicon.svg", "sizes": "any", "type": "image/svg+xml" }]
+  "categories": ["education", "medical"],
+  "icons": [
+    { "src": "assets/icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "assets/icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "assets/icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" },
+    { "src": "assets/icons/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+  ],
+  "shortcuts": [
+    { "name": "Today's session", "url": "/#/today", "icons": [{ "src": "assets/icons/icon-192.png", "sizes": "192x192" }] },
+    { "name": "New chat", "url": "/#/chat", "icons": [{ "src": "assets/icons/icon-192.png", "sizes": "192x192" }] },
+    { "name": "Flashcards", "url": "/#/flashcards", "icons": [{ "src": "assets/icons/icon-192.png", "sizes": "192x192" }] }
+  ]
 }
