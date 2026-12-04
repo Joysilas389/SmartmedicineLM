@@ -1,6 +1,6 @@
 /* Learn page (spec §35, §48): system-wise topic launcher that starts a full lesson. */
 import { $, escapeHtml } from './ui.js';
-import { composeAndSend } from './chat.js';
+import { composeAndSend, openBooklet } from './chat.js';
 import { currentExam, examShort } from './exams.js';
 
 const STEP1_GROUPS = [
@@ -74,6 +74,11 @@ export function initLearn() {
     startLesson(topic);
   };
   $('#learnGo').addEventListener('click', go);
+  $('#learnBooklet')?.addEventListener('click', () => {
+    const topic = input.value.trim();
+    input.value = '';
+    openBooklet(topic);
+  });
   input.addEventListener('keydown', (e) => e.key === 'Enter' && go());
 
   const grid = $('#learnSystems');

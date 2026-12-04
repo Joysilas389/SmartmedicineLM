@@ -1,0 +1,206 @@
+/* ==========================================================================
+   Illustrated notes & study booklets: notebook pages, handwritten annotations,
+   highlighter marks, shaded illustrations, recall checks, and print layout.
+   Shared by the app and the print window.
+   ========================================================================== */
+
+:root {
+  --bk-paper: #fffdf7;
+  --bk-parchment: #fbf6ec;
+  --bk-line: #dfe7f3;
+  --bk-blue-ink: #1f4fa3;
+  --bk-red-ink: #b3261e;
+  --bk-ink: #2b2433;
+  --bk-hand: "Caveat", "Kalam", "Comic Neue", "Segoe Print", cursive;
+}
+[data-bs-theme="dark"] {
+  --bk-paper: #201d2b;
+  --bk-parchment: #2a2636;
+  --bk-line: #34304a;
+  --bk-blue-ink: #8db4ff;
+  --bk-red-ink: #ff8a80;
+  --bk-ink: #ece9f5;
+}
+
+.hand { font-family: var(--bk-hand); }
+
+/* ---- page ---- */
+.booklet-page {
+  position: relative;
+  background: var(--bk-paper);
+  border: 1px solid var(--sm-rule, #e4e2ee);
+  border-radius: 12px;
+  box-shadow: 0 1px 2px rgba(31, 27, 45, .05), 0 6px 22px rgba(31, 27, 45, .06);
+  padding: 18px 18px 14px;
+  margin: 0 0 22px;
+  overflow: hidden;
+}
+.booklet-page::after { content: ""; display: block; clear: both; }
+@media (min-width: 768px) { .booklet-page { padding: 26px 30px 18px; } }
+
+.booklet-page > h2.page-head {
+  display: flex; gap: 12px; align-items: flex-start;
+  margin: 0 0 4px; padding-bottom: 10px;
+  border-bottom: 2px solid var(--sm-hema, #4a3f8f);
+}
+.page-num {
+  flex: none; display: inline-grid; place-items: center;
+  width: 2.1rem; height: 2.1rem; border-radius: 50%;
+  background: var(--sm-hema, #4a3f8f); color: #fff; font-size: 1.05rem; font-weight: 700;
+}
+.page-titles { display: flex; flex-direction: column; line-height: 1.2; }
+.page-title { font-size: 1.2rem; font-weight: 700; }
+.page-sub-title { font-size: .98rem; font-weight: 600; color: var(--sm-eosin, #c2456f); font-style: italic; }
+.booklet-page > h2.page-head + p > em:only-child { color: var(--sm-muted, #676379); font-size: .9rem; letter-spacing: .02em; text-transform: uppercase; font-style: normal; }
+.booklet-page h3 {
+  font-size: .82rem; text-transform: uppercase; letter-spacing: .08em;
+  color: var(--sm-hema, #4a3f8f); margin: 18px 0 6px;
+}
+
+/* ---- highlighter ---- */
+mark.hl { color: inherit; padding: 0 .12em; border-radius: .2em; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+mark.hl-yellow { background: linear-gradient(104deg, rgba(255, 226, 64, 0) .9%, rgba(255, 226, 64, .7) 2.4%, rgba(255, 226, 64, .55) 95%, rgba(255, 226, 64, 0) 99%); }
+mark.hl-green { background: linear-gradient(104deg, rgba(110, 214, 120, 0) .9%, rgba(110, 214, 120, .55) 2.4%, rgba(110, 214, 120, .45) 95%, rgba(110, 214, 120, 0) 99%); }
+mark.hl-pink { background: linear-gradient(104deg, rgba(255, 128, 171, 0) .9%, rgba(255, 128, 171, .5) 2.4%, rgba(255, 128, 171, .4) 95%, rgba(255, 128, 171, 0) 99%); }
+mark.hl-blue { background: linear-gradient(104deg, rgba(110, 170, 255, 0) .9%, rgba(110, 170, 255, .5) 2.4%, rgba(110, 170, 255, .4) 95%, rgba(110, 170, 255, 0) 99%); }
+[data-bs-theme="dark"] mark.hl { color: #fff; }
+
+/* ---- handwritten callouts ---- */
+.callout.hand { font-family: var(--bk-hand); font-size: 1.32rem; line-height: 1.28; background: transparent; box-shadow: none; }
+.callout.hand .callout-title { font-family: var(--bk-hand); font-size: 1.15rem; font-weight: 700; text-transform: none; letter-spacing: 0; }
+.callout.hand p { margin: 0 0 .25em; }
+.callout.hand ul, .callout.hand ol { margin: 0; padding-left: 1.1em; }
+
+.callout-margin { color: var(--bk-blue-ink); border: 0; border-left: 2px dashed currentColor; border-radius: 0; padding: 4px 0 4px 12px; }
+.callout-margin .callout-title { color: var(--bk-blue-ink); }
+@media (min-width: 992px) {
+  .booklet-page .callout-margin { float: right; width: 36%; margin: 0 0 10px 18px; transform: rotate(.6deg); }
+}
+
+.callout-trap { color: var(--bk-red-ink); border: 1.5px solid currentColor; border-radius: 10px 14px 9px 13px; padding: 6px 12px; transform: rotate(-.5deg); }
+.callout-trap .callout-title { color: var(--bk-red-ink); }
+
+.callout-synthesis {
+  color: var(--bk-blue-ink); border: 0; border-radius: 6px; padding: 8px 14px 8px 44px; position: relative;
+  background-color: var(--bk-paper);
+  background-image: linear-gradient(90deg, transparent 32px, rgba(194, 69, 111, .45) 32px, rgba(194, 69, 111, .45) 33.5px, transparent 33.5px),
+    repeating-linear-gradient(transparent 0 1.66rem, var(--bk-line) 1.66rem calc(1.66rem + 1px));
+  line-height: 1.66rem;
+  box-shadow: inset 0 0 0 1px var(--sm-rule, #e4e2ee);
+}
+.callout-synthesis .callout-title { color: var(--bk-blue-ink); }
+
+.callout-correction { border: 2px solid var(--bk-red-ink); background: rgba(179, 38, 30, .07); border-radius: 10px; }
+.callout-correction .callout-title { color: var(--bk-red-ink); font-weight: 700; }
+.callout-answer { border: 2px solid var(--sm-green, #2e7d52); background: rgba(46, 125, 82, .07); border-radius: 10px; }
+.callout-answer .callout-title { color: var(--sm-green, #2e7d52); }
+
+/* ---- vignette box (annotated question book style) ---- */
+.vignette-box { border: 1px solid #cdd6e4; background: #f7f9fc; border-radius: 4px; padding: 12px 14px; margin: 4px 0 10px; }
+.vignette-box::after { content: ""; display: block; clear: both; }
+.vignette-box p { margin-bottom: .55em; }
+.vignette-box strong { color: #1f3a5f; text-decoration: underline; text-decoration-thickness: 1.5px; text-underline-offset: 3px; }
+.vignette-box ul { list-style: none; padding-left: .2em; margin-bottom: .3em; }
+[data-bs-theme="dark"] .vignette-box { background: #24212f; border-color: #3a3550; }
+[data-bs-theme="dark"] .vignette-box strong { color: #b8ccff; }
+@media (min-width: 992px) { .vignette-box .callout-margin { float: right; width: 36%; margin: 0 0 8px 18px; } }
+
+/* ---- textbook boxes ---- */
+.callout-concept { border: 0; border-left: 4px solid #1b6fa8; background: #eef6fc; border-radius: 0 8px 8px 0; }
+.callout-concept .callout-title { color: #1b6fa8; }
+.callout-differentiation { border: 0; border-left: 4px solid #17806d; background: #f1f8f6; border-radius: 0 8px 8px 0; }
+.callout-differentiation .callout-title { color: #17806d; }
+.callout-differentiation li strong:first-child { color: #17806d; }
+.callout-bridge { border: 0; border-top: 1px dotted #9aa3b5; border-radius: 0; background: transparent; padding: 8px 0 0; margin-top: 16px; font-weight: 600; color: #4a5468; font-size: .92rem; }
+.callout-bridge .callout-title { color: #4a5468; }
+[data-bs-theme="dark"] .callout-concept { background: #1d2a36; }
+[data-bs-theme="dark"] .callout-differentiation { background: #1b2b28; }
+[data-bs-theme="dark"] .callout-bridge { color: #b9c1d3; }
+
+/* ---- figure numbering ---- */
+body { counter-reset: smfigure; }
+.diagram.netter { counter-increment: smfigure; }
+.netter-caption::before { content: "Figure " counter(smfigure) ". "; font-weight: 600; font-style: normal; }
+.diagram.sketch .netter-caption::before { content: "Figure " counter(smfigure) ". Visual sketch-note: "; }
+
+/* ---- shaded illustration ---- */
+.diagram.netter:not(.sketch) .diagram-body { background: var(--bk-parchment); padding: 8px; border-radius: 0 0 10px 10px; }
+.diagram.netter svg { display: block; width: 100%; height: auto; max-height: 75vh; }
+.netter-caption { font-size: .86rem; font-style: italic; color: var(--sm-muted, #676379); padding: 6px 4px 0; text-align: center; }
+/* sketch-note: a spiral-bound notebook page */
+.diagram.sketch { border: 0; background: transparent; box-shadow: none; }
+.diagram.sketch .diagram-body {
+  position: relative; background: #fffdf6; border-radius: 6px 10px 10px 6px;
+  padding: 14px 14px 14px 46px; margin: 0 auto; max-width: 640px;
+  box-shadow: 0 1px 2px rgba(0,0,0,.08), 0 8px 24px rgba(60,40,20,.18), inset 0 0 0 1px #ece6d6;
+}
+.diagram.sketch .diagram-body::before {
+  /* coil: dark rounded segments crossing the left edge, one every 22px */
+  content: ""; position: absolute; left: 4px; top: 14px; bottom: 14px; width: 34px;
+  background:
+    radial-gradient(circle at 27px 11px, #fffdf6 0 2px, #6d6a62 2.2px 3.6px, transparent 3.8px) 0 0 / 34px 22px repeat-y,
+    linear-gradient(transparent 7px, #2b2b2b 7px, #555 10px, #2b2b2b 13px, transparent 13px) 0 0 / 30px 22px repeat-y;
+  border-radius: 4px;
+}
+.diagram.sketch .diagram-bar { background: transparent; border: 0; }
+.diagram.sketch svg { max-height: 80vh; }
+@media (max-width: 575.98px) {
+  .diagram.sketch .diagram-body { padding-left: 34px; }
+  .diagram.netter .diagram-body { overflow-x: auto; }
+  .diagram.netter svg { min-width: 560px; }
+}
+
+/* ---- active recall ---- */
+.recall-box { border-top: 2px dashed var(--sm-rule, #d8d5e5); margin-top: 18px; padding-top: 10px; }
+.recall-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+.recall-head .hand { font-size: 1.4rem; color: var(--bk-blue-ink); font-weight: 700; }
+.recall-qs { margin: 6px 0; padding-left: 1.3em; }
+.recall-qs li { margin: 3px 0; }
+.recall-answers { font-size: .88rem; color: var(--sm-muted, #676379); background: var(--bk-parchment); border-radius: 8px; padding: 4px 10px; }
+.recall-answers summary { cursor: pointer; font-weight: 600; }
+.recall-answers ol { margin: 4px 0 2px; padding-left: 1.3em; }
+
+/* ---- booklet bar (progress / next batch / print) ---- */
+.booklet-bar { border: 1px solid var(--sm-rule, #e4e2ee); border-radius: 12px; padding: 10px 12px; margin: 6px 0 4px; background: var(--sm-panel, #f3f2f8); }
+.booklet-bar .progress { height: 8px; }
+.booklet-bar .bar-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 8px; }
+
+/* ---- setup form ---- */
+.bk-opt { display: flex; gap: 8px; align-items: flex-start; padding: 4px 0; }
+.bk-opt small { display: block; color: var(--sm-muted, #676379); }
+
+/* ---- print (print window and browser print) ---- */
+@media print {
+  @page { size: A4; margin: 12mm 12mm 14mm; }
+  body { background: #fff !important; }
+  .booklet-page { break-before: page; border: 0; box-shadow: none; border-radius: 0; padding: 0; margin: 0; background: #fff; }
+  .booklet-page:first-of-type { break-before: auto; }
+  .booklet-page .callout-margin { float: right; width: 36%; margin: 0 0 8px 14px; }
+  .diagram.netter { break-inside: avoid; }
+  .diagram.netter .diagram-bar, .recall-head .btn, .booklet-bar { display: none !important; }
+  .diagram.netter svg { max-height: 120mm; }
+  .recall-box { break-inside: avoid; }
+  .recall-answers { font-size: 8.5pt; }
+  mark.hl { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .callout { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+}
+
+/* Keep the model's line breaks in handwritten notes and vignettes (one clue or option per line). */
+.callout.hand p, .vignette-box p { white-space: pre-line; }
+.netter-hint { display: none; }
+@media (max-width: 575.98px) { .netter-hint { display: block; } }
+@media print { .netter-hint { display: none !important; } }
+
+/* ---- printing from the app page: only the booklet ---- */
+#bookletPrint { display: none; }
+@media print {
+  body.print-booklet > *:not(#bookletPrint) { display: none !important; }
+  html, body.print-booklet { height: auto !important; overflow: visible !important; background: #fff !important; }
+  body.print-booklet #bookletPrint { display: block; color: #1f1b2d; font-family: var(--sm-font-ui, "Source Sans 3", Arial, sans-serif); line-height: 1.5; }
+  #bookletPrint .print-cover { text-align: center; padding-top: 32vh; break-after: page; }
+  #bookletPrint .print-cover h1 { font-size: 26pt; margin: 0 0 6px; }
+  #bookletPrint .print-cover .hand { font-size: 20pt; color: #1f4fa3; }
+  #bookletPrint .print-cover .meta { color: #676379; margin-top: 16px; }
+  #bookletPrint .booklet-page { counter-increment: none; }
+  #bookletPrint { counter-reset: smfigure; }
+}

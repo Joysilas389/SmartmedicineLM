@@ -1,5 +1,6 @@
 import * as M from './modules.js';
 import * as P from './pedagogy.js';
+import { prepareBooklet, bookletInstructions, questionsThisTurn } from './booklet.js';
 
 /** Default structured teaching policy (spec §79). The learner's toggles override it. */
 export const DEFAULT_POLICY = Object.freeze({
@@ -21,7 +22,7 @@ export const DEFAULT_POLICY = Object.freeze({
   ghana_context: false,
 });
 
-export const MODES = ['learn', 'review', 'recall', 'concise', 'standard', 'compare', 'case', 'reexplain', 'explainback', 'image', 'image_quiz', 'image_eval', 'continue'];
+export const MODES = ['learn', 'review', 'recall', 'concise', 'standard', 'compare', 'case', 'reexplain', 'explainback', 'image', 'image_quiz', 'image_eval', 'continue', 'booklet'];
 export const DEPTHS = ['quick', 'standard', 'deep', 'comprehensive'];
 export const KNOWLEDGE_MODES = ['hybrid', 'library', 'general'];
 
@@ -58,7 +59,8 @@ export function resolveMode(controls = {}, text = '', hasImages = false) {
   if (hasImages && controls.imageTask === 'quiz') return 'image_quiz';
   if (!hasImages && controls.imageEval === true && !/^(please )?(continue|carry on)\b/i.test(text.trim())) return 'image_eval';
   const chosen = String(controls.mode || 'auto').toLowerCase();
-  if (chosen !== 'auto' && MODES.includes(chosen)) return chosen;
+  // Illustrated notes cannot annotate an attached image; the image teacher takes it.
+  if (chosen !== 'auto' && chosen !== 'booklet' && MODES.includes(chosen)) return chosen;
   return detectIntent(text, hasImages);
 }
 
@@ -218,6 +220,7 @@ export function buildTeachingRequest(body = {}) {
   const messages = sanitizeMessages(body.messages);
   const last = messages[messages.length - 1] || { content: '' };
   const hasImages = Boolean(last.images?.length);
+  if (String(controls.mode).toLowerCase() === 'booklet' && !hasImages) return buildBookletRequest(body, controls, messages, last);
 
   const depth = depthFromText(last?.content || '', DEPTHS.includes(controls.depth) ? controls.depth : 'standard');
   const knowledgeMode = KNOWLEDGE_MODES.includes(controls.knowledgeMode) ? controls.knowledgeMode : 'hybrid';
@@ -295,6 +298,45 @@ export function buildTeachingRequest(body = {}) {
     exam,
     level,
     subjects: teaching ? P.subjectKeys(last.content) : [],
+  };
+}
+
+/**
+ * Illustrated notes / booklet pages: a lean prompt (no Mermaid, no flashcards block) built
+ * around the page structure, plus the learner's level, exam, sources and the safety rules.
+ */
+function buildBookletRequest(body, controls, messages, last) {
+  const booklet = prepareBooklet(controls.booklet);
+  const continuing = /^(please )?(continue|carry on|keep going|go on)\b/i.test(String(last.content).trim()) && String(last.content).split(/\s+/).length <= 12;
+  const knowledgeMode = KNOWLEDGE_MODES.includes(controls.knowledgeMode) ? controls.knowledgeMode : 'hybrid';
+  const exam = M.examOf(controls.exam);
+  const policy = resolvePolicy(controls.policy);
+  const sources = knowledgeMode === 'general' ? [] : prepareSources(body.sources);
+  const depth = DEPTHS.includes(controls.depth) ? controls.depth : 'standard';
+  if (knowledgeMode === 'library' && !sources.length) return { refusal: SOURCE_LOCKED_MESSAGE, mode: 'booklet', depth };
+  const level = P.levelOf(controls.level);
+  const parts = [M.IDENTITY, P.PHILOSOPHY, M.FORMAT, P.levelInstructions(level), M.PLAIN_LANGUAGE, M.MECHANISM, P.FIRST_PRINCIPLES, P.WHY_NOT, P.UNCERTAINTY, M.examFocus(exam)];
+  const corrections = P.correctionsInstructions(body.corrections);
+  if (corrections) parts.push(corrections);
+  parts.push(P.EVIDENCE, M.SAFETY, bookletInstructions(booklet, { continuing }), sourceInstructions(knowledgeMode, sources, policy));
+  // About 6,500 output tokens per illustrated page; capped so one batch streams well within the
+  // serverless time limit (the Continue button picks up anything cut off).
+  const perPage = { quick: 5000, standard: 6500, deep: 7500, comprehensive: 8500 }[depth];
+  const n = continuing ? Math.max(1, questionsThisTurn(booklet)) : questionsThisTurn(booklet);
+  const boost = Math.min(Math.max(Number(controls.budgetBoost) || 1, 1), 2);
+  return {
+    system: parts.join('\n\n'),
+    messages,
+    maxTokens: Math.min(24000, Math.round((n * perPage + 800) * boost)),
+    temperature: clamp(Number(controls.temperature ?? 0.4), 0, 1),
+    mode: 'booklet',
+    depth,
+    policy,
+    sources,
+    exam,
+    level,
+    booklet,
+    subjects: [],
   };
 }
 
