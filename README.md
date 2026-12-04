@@ -84,7 +84,7 @@ Why not train a private model on the documents? Training or fine-tuning needs GP
 
 As you type or paste, the app works out what you have (a topic, a passage from a book, a question vignette, lab values, a question) and offers the prompts most likely to produce understanding: for a vignette, *walk me through it*, *hint only, no answer*, *next best step* or *mechanism* depending on your exam, *what if one detail changed*; for a passage, *explain in plain language*, *what must I remember*, *what does it assume I know*; for a topic, prompts built from the knowledge graph such as *compare with its classic differential*, *why does it cause its hallmark finding* and *what do I need first*. The lightbulb in the composer opens a categorised library of prompt templates.
 
-Typeface: Source Sans Pro (published today as Source Sans 3), the U.S. Web Design System face used on America.gov, across the whole interface, lessons, diagrams and whiteboard.
+Typeface: Apple's system font (San Francisco) on iPhone, iPad and Mac, then Helvetica Neue / Helvetica, across the whole interface, lessons, diagrams and whiteboard. These fonts come with the device, so nothing is downloaded; devices without them (most Android phones and Windows PCs) use their closest built-in equivalent (Roboto or Arial). Hand-written booklet notes keep Caveat.
 
 ### The teaching engine
 

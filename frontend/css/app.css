@@ -23,8 +23,7 @@
   --sm-green-soft: #e5f4ea;
   --sm-red: #b3261e;
 
-  /* Source Sans Pro (now published as Source Sans 3), the typeface of the U.S. Web Design System used on America.gov. */
-  --sm-font-ui: "Source Sans 3", "Source Sans Pro", system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --sm-font-ui: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", Helvetica, Arial, sans-serif; /* Apple system font (San Francisco), then Helvetica Neue */
   --sm-font-read: var(--sm-font-ui);
 
   --sm-sidebar-w: 272px;

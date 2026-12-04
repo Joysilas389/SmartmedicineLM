@@ -196,7 +196,7 @@ body { counter-reset: smfigure; }
 @media print {
   body.print-booklet > *:not(#bookletPrint) { display: none !important; }
   html, body.print-booklet { height: auto !important; overflow: visible !important; background: #fff !important; }
-  body.print-booklet #bookletPrint { display: block; color: #1f1b2d; font-family: var(--sm-font-ui, "Source Sans 3", Arial, sans-serif); line-height: 1.5; }
+  body.print-booklet #bookletPrint { display: block; color: #1f1b2d; font-family: var(--sm-font-ui, "Helvetica Neue", Helvetica, Arial, sans-serif); line-height: 1.5; }
   #bookletPrint .print-cover { text-align: center; padding-top: 32vh; break-after: page; }
   #bookletPrint .print-cover h1 { font-size: 26pt; margin: 0 0 6px; }
   #bookletPrint .print-cover .hand { font-size: 20pt; color: #1f4fa3; }
