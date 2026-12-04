@@ -150,6 +150,7 @@ export async function renderFeedbackInbox() {
   }
   page.innerHTML = `<div class="page-head"><div><h2 class="page-title">Owner dashboard</h2><p class="page-sub">How many people use SmartMedicineLM, and what they tell you. For visits, page views and countries, open <a href="https://vercel.com/dashboard" target="_blank" rel="noopener noreferrer">Vercel → your project → Analytics</a>.</p></div></div>
     <div class="stat-grid mb-4" id="ownerStats">${['Total accounts', 'New this week', 'Active this week', 'Active this month'].map((l) => `<div class="stat-tile"><b>…</b><small>${l}</small></div>`).join('')}</div>
+    <div id="ownerActivity"></div>
     <div id="improveBox"></div>
     <h3 class="h5 mb-2">Feedback inbox</h3><p class="small text-body-secondary">Approve a review to show it on the home page; only reviews whose author allowed it can be approved.</p>
     <div class="fb-filters mb-3" role="tablist">${[
@@ -229,9 +230,67 @@ async function loadOwnerStats() {
       [f.reviewsPending, 'Reviews to approve', `${f.public} on the home page`],
     ];
     if (box) box.innerHTML = tiles.map(([n, l, sub]) => `<div class="stat-tile"><b>${Number(n).toLocaleString()}</b><small>${l}</small><span>${sub}</span></div>`).join('');
+    renderActivity(j.daily || [], j.learners || []);
   } catch (ex) {
     if (box) box.innerHTML = `<div class="alert alert-warning small mb-0">${escapeHtml(ex.message || 'Could not load stats.')}</div>`;
   }
+}
+
+/* Daily activity (last 14 days) and the learners list: counts only, never what anyone wrote. */
+let learnerQuery = '';
+function renderActivity(daily, learners) {
+  const box = $('#ownerActivity');
+  if (!box) return;
+  const metrics = [
+    ['active', 'Active learners'],
+    ['answers', 'Answers given'],
+    ['questions', 'Questions practised'],
+    ['signups', 'Sign-ups'],
+  ];
+  const dayLabel = (d) => new Date(`${d}T00:00:00`).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric' });
+  const strip = ([key, label]) => {
+    const vals = daily.map((d) => Number(d[key]) || 0);
+    const max = Math.max(1, ...vals);
+    const total = vals.reduce((a, b) => a + b, 0);
+    return `<div class="act-row"><div class="act-head"><b>${label}</b><span>${total.toLocaleString()} in 14 days · ${vals.at(-1) ?? 0} today</span></div>
+      <div class="act-bars" role="img" aria-label="${label} per day for the last 14 days: ${vals.join(', ')}">${daily
+        .map((d, i) => `<span class="act-bar${i === daily.length - 1 ? ' today' : ''}" style="--h:${Math.round((vals[i] / max) * 100)}%" title="${escapeHtml(dayLabel(d.day))}: ${vals[i]}"><i></i></span>`)
+        .join('')}</div></div>`;
+  };
+  const ago = (iso) => {
+    const m = (Date.now() - new Date(iso).getTime()) / 60000;
+    if (m < 60) return 'just now';
+    if (m < 1440) return `${Math.round(m / 60)} h ago`;
+    const d = Math.round(m / 1440);
+    return d === 1 ? 'yesterday' : `${d} days ago`;
+  };
+  const rows = () => {
+    const q = learnerQuery.trim().toLowerCase();
+    const list = learners.filter((l) => !q || `${l.email} ${l.name}`.toLowerCase().includes(q));
+    return list.length
+      ? list
+          .map(
+            (l) => `<tr><td><b class="d-block text-truncate">${escapeHtml(l.name || l.email.split('@')[0])}</b><small class="text-body-secondary text-truncate d-block">${escapeHtml(l.email)}</small></td>
+          <td>${escapeHtml(formatDate(new Date(l.joined).getTime()))}</td><td>${ago(l.lastSeen)}</td>
+          <td class="num">${l.chats}</td><td class="num">${l.questions}</td><td class="num">${l.cards}</td><td class="num">${l.documents}</td>
+          <td>${l.improve ? '<i class="bi bi-check2 text-success" title="Opted in to Help improve"></i>' : ''}</td></tr>`,
+          )
+          .join('')
+      : `<tr><td colspan="8" class="text-body-secondary small">No learners match.</td></tr>`;
+  };
+  box.innerHTML = `<h3 class="h5 mb-1">Activity</h3>
+    <p class="small text-body-secondary">The last 14 days. Counts only: learners' chats, notes and documents stay private.</p>
+    <div class="act-grid mb-2">${metrics.map(strip).join('')}</div>
+    <div class="act-days small text-body-secondary mb-4"><span>${daily[0] ? escapeHtml(dayLabel(daily[0].day)) : ''}</span><span>Today</span></div>
+    <div class="d-flex flex-wrap align-items-center gap-2 mb-2"><h3 class="h5 mb-0">Learners <span class="text-body-secondary fs-6">(${learners.length.toLocaleString()})</span></h3>
+      <div class="search-wrap ms-auto" style="min-width:220px"><i class="bi bi-search"></i><input type="search" class="form-control form-control-sm" id="learnerSearch" placeholder="Search name or email" value="${escapeHtml(learnerQuery)}"></div></div>
+    <div class="table-responsive learners-table mb-4"><table class="table table-sm align-middle mb-0">
+      <thead><tr><th>Learner</th><th>Joined</th><th>Last active</th><th class="num">Chats</th><th class="num">Questions</th><th class="num">Cards</th><th class="num">Docs</th><th title="Opted in to Help improve"><i class="bi bi-graph-up-arrow"></i></th></tr></thead>
+      <tbody id="learnerRows">${rows()}</tbody></table></div>`;
+  $('#learnerSearch').addEventListener('input', (e) => {
+    learnerQuery = e.target.value;
+    $('#learnerRows').innerHTML = rows();
+  });
 }
 
 /* Proposals from the Python improvement pipeline (tools/improve), waiting for the owner. */
@@ -248,7 +307,23 @@ async function loadImprovements() {
     return;
   }
   const items = data.items || [];
-  box.innerHTML = `<h3 class="h5 mb-1">Improvements to review</h3>
+  const run = data.lastRun;
+  const list = (rows, fmt) => (rows?.length ? `<ul class="mb-0 ps-3">${rows.map((r) => `<li>${fmt(r)}</li>`).join('')}</ul>` : '<span class="text-body-secondary">None yet</span>');
+  const pct = (x) => `${Math.round(x * 100)}%`;
+  const runHtml = run
+    ? `<div class="run-card mb-3">
+        <div class="d-flex flex-wrap align-items-center gap-2 mb-2"><b><i class="bi bi-robot me-1"></i>Latest automatic analysis</b>
+          <span class="small text-body-secondary">${escapeHtml(formatDate(new Date(run.at).getTime()))} · ${run.learners} opted-in learner${run.learners === 1 ? '' : 's'} · ${run.proposals} new proposal${run.proposals === 1 ? '' : 's'}</span>
+          <a class="btn btn-sm btn-outline-secondary ms-auto" href="https://github.com/Joysilas389/SmartmedicineLM/actions/workflows/improve.yml" target="_blank" rel="noopener noreferrer"><i class="bi bi-play-circle me-1"></i>Run now</a></div>
+        <div class="run-grid small">
+          <div><b>Where learners got lost</b>${list(run.confusing, (c) => `${escapeHtml(c.topic)} <span class="text-body-secondary">(${c.lost} × lost)</span>`)}</div>
+          <div><b>Reported errors</b>${list(run.reported, (c) => `${escapeHtml(c.topic)} <span class="text-body-secondary">(${c.count})</span>`)}</div>
+          <div><b>Weakest subjects</b>${list(run.weakSubjects, (c) => `${escapeHtml(c.subject)} <span class="text-body-secondary">${pct(c.accuracy)} of ${c.attempts}</span>`)}</div>
+          <div><b>Most asked</b>${list(run.topTopics, ([t, n]) => `${escapeHtml(t)} <span class="text-body-secondary">(${n})</span>`)}</div>
+        </div></div>`
+    : `<div class="run-card mb-3 small"><b><i class="bi bi-robot me-1"></i>Automatic analysis</b><p class="mb-2 text-body-secondary">Runs every Monday on GitHub once its secrets are set (see tools/improve/README.md). No run yet.</p>
+        <a class="btn btn-sm btn-outline-secondary" href="https://github.com/Joysilas389/SmartmedicineLM/actions/workflows/improve.yml" target="_blank" rel="noopener noreferrer"><i class="bi bi-play-circle me-1"></i>Run now</a></div>`;
+  box.innerHTML = `<h3 class="h5 mb-1">Improvements to review</h3>${runHtml}
     <p class="small text-body-secondary">Proposed by the improvement pipeline from ${Number(data.optedIn).toLocaleString()} learner${data.optedIn === 1 ? '' : 's'} who opted in. Approved corrections and teaching notes are checked by every answer on that topic. Edit the wording before approving if needed.</p>
     ${
       items.length
@@ -263,7 +338,7 @@ async function loadImprovements() {
           <button class="btn btn-sm btn-outline-secondary" data-imp="reject">Reject</button></div></article>`,
             )
             .join('')
-        : `<div class="empty-block mb-3"><i class="bi bi-check2-all"></i><p class="mb-0">Nothing waiting. Run the improvement pipeline (tools/improve) to look for new proposals.</p></div>`
+        : `<div class="empty-block mb-3"><i class="bi bi-check2-all"></i><p class="mb-0">Nothing waiting. The next automatic run will look for new proposals.</p></div>`
     }`;
   $$('#improveBox [data-imp]').forEach((b) =>
     b.addEventListener('click', async () => {

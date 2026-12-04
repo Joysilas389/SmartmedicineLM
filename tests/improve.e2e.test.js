@@ -70,8 +70,11 @@ test('opt-in learning: only opted-in learners are read, proposals wait for the o
 
   rmSync(path.join(TOOL, 'out'), { recursive: true, force: true });
   const env = { ...process.env, DATABASE_URL: URL_, IMPROVE_SALT: 'e2e-salt-0123456789abcdef' };
-  const out = execFileSync('python3', ['improve.py', 'all', '--write'], { cwd: TOOL, env, encoding: 'utf8' });
+  // exactly what the weekly GitHub workflow runs (no ANTHROPIC_API_KEY here, so no drafting)
+  const out = execFileSync('python3', ['improve.py', 'all', '--draft', '--write', '--save-report', '--quiet'], { cwd: TOOL, env: { ...env, ANTHROPIC_API_KEY: '' }, encoding: 'utf8' });
   assert.match(out, /Opted-in learners: 2/);
+  assert.doesNotMatch(out, /digoxin|mortality|@sm\.test/i, 'public logs carry counts only');
+  assert.match(out, /Report saved for the Owner dashboard/);
   const events = readFileSync(path.join(TOOL, 'out', 'events.jsonl'), 'utf8');
   assert.doesNotMatch(events, /PRIVATE-BOOK-TEXT/, 'uploaded documents are never read');
   assert.doesNotMatch(events, /@sm\.test/, 'no e-mails');
@@ -86,6 +89,11 @@ test('opt-in learning: only opted-in learners are read, proposals wait for the o
   res = await improvements(new Request(HOST + '/api/improvements', { headers: { cookie: a } }));
   const list = await res.json();
   assert.equal(list.optedIn, 2);
+  assert.equal(list.lastRun.learners, 2);
+  assert.equal(list.lastRun.proposals, 2);
+  assert.equal(list.lastRun.confusing[0].topic, 'digoxin');
+  assert.deepEqual(list.lastRun.reported[0], { topic: 'digoxin', count: 2 });
+  assert.doesNotMatch(JSON.stringify(list.lastRun), /mortality/, 'the saved report keeps counts, not what learners wrote');
   const fix = list.items.find((i) => i.kind === 'correction' && i.topic === 'digoxin');
   assert.ok(fix, 'a correction was proposed for digoxin');
   assert.equal(list.items.find((i) => i.kind === 'teaching')?.topic, 'digoxin');
@@ -124,4 +132,49 @@ test('opt-in learning: only opted-in learners are read, proposals wait for the o
   await auth(post('/api/auth', { action: 'improve', on: false }, b));
   const again = execFileSync('python3', ['improve.py', 'export'], { cwd: TOOL, env, encoding: 'utf8' });
   assert.match(again, /Opted-in learners: 1/);
+});
+
+test('with accounts on, a signed-in learner never needs the access code', { skip }, async () => {
+  const c = cookieOf(await auth(post('/api/auth', { action: 'signup', email: 'new-student@sm.test', password: 'password-123' })));
+  const models = (await import('../api/models.js')).default;
+  process.env.APP_ACCESS_CODE = 'old-shared-code';
+  process.env.ANTHROPIC_API_KEY = 'test-key';
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async () => new Response('data: {"type":"content_block_delta","delta":{"type":"text_delta","text":"ok"}}\n\n', { headers: { 'content-type': 'text/event-stream' } });
+  try {
+    const info = await (await models(new Request(HOST + '/api/models'))).json();
+    assert.equal(info.accessCodeRequired, false, 'the app does not ask for the code');
+    const signedIn = await chat(post('/api/chat', { messages: [{ role: 'user', content: 'What is preload?' }], controls: {} }, c));
+    assert.equal(signedIn.status, 200, 'signed-in learner without the code is answered');
+    assert.equal(await signedIn.text(), 'ok');
+    const stranger = await chat(post('/api/chat', { messages: [{ role: 'user', content: 'What is preload?' }], controls: {} }));
+    assert.equal(stranger.status, 401, 'signed-out visitors are still refused');
+  } finally {
+    globalThis.fetch = realFetch;
+    delete process.env.APP_ACCESS_CODE;
+    delete process.env.ANTHROPIC_API_KEY;
+  }
+});
+
+test('owner activity: daily counts and a learners list, never what learners wrote', { skip }, async () => {
+  const stats = (await import('../api/stats.js')).default;
+  const a = cookieOf(await auth(post('/api/auth', { action: 'login', email: 'a@sm.test', password: 'password-123' })));
+  const c = cookieOf(await auth(post('/api/auth', { action: 'login', email: 'c@sm.test', password: 'password-123' })));
+  process.env.OWNER_EMAIL = 'a@sm.test';
+  try {
+    assert.equal((await stats(new Request(HOST + '/api/stats', { headers: { cookie: c } }))).status, 403, 'learners cannot see it');
+    const res = await stats(new Request(HOST + '/api/stats', { headers: { cookie: a } }));
+    assert.equal(res.status, 200);
+    const j = await res.json();
+    assert.equal(j.daily.length, 14);
+    const today = j.daily.at(-1);
+    assert.ok(today.signups >= 4 && today.active >= 3 && today.answers >= 3, JSON.stringify(today));
+    const ca = j.learners.find((l) => l.email === 'c@sm.test');
+    assert.equal(ca.documents, 1);
+    assert.equal(ca.improve, false);
+    const text = JSON.stringify(j);
+    assert.doesNotMatch(text, /PRIVATE-BOOK-TEXT|mortality|heart failure drugs/i, 'no content, only counts');
+  } finally {
+    delete process.env.OWNER_EMAIL;
+  }
 });

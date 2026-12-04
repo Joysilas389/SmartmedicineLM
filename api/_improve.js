@@ -21,7 +21,31 @@ export const IMPROVE_SCHEMA = [
     decided_at timestamptz
   )`,
   `CREATE INDEX IF NOT EXISTS improvements_status_idx ON improvements (status, kind)`,
+  `CREATE TABLE IF NOT EXISTS improve_runs (
+    id bigserial PRIMARY KEY,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    learners int NOT NULL DEFAULT 0,
+    proposals int NOT NULL DEFAULT 0,
+    report jsonb NOT NULL DEFAULT '{}'
+  )`,
 ];
+
+/** The parts of a pipeline report the Owner dashboard shows (small, no free text from learners). */
+export function runSummary(row) {
+  if (!row) return null;
+  const r = row.report || {};
+  return {
+    at: row.created_at,
+    learners: row.learners,
+    proposals: row.proposals,
+    counts: r.counts || {},
+    topTopics: (r.top_topics || []).slice(0, 8),
+    confusing: (r.confusing || []).slice(0, 6).map((c) => ({ topic: c.topic, lost: c.lost, lostRate: c.lost_rate })),
+    reported: (r.reported || []).slice(0, 6).map((x) => ({ topic: x.topic, count: x.count })),
+    weakSubjects: (r.by_subject || []).filter((x) => x.attempts >= 5).slice(0, 5),
+    weakSystems: (r.by_system || []).filter((x) => x.attempts >= 5).slice(0, 5),
+  };
+}
 
 export const IMPROVE_KINDS = ['correction', 'teaching'];
 export const IMPROVE_ACTIONS = { approve: 'approved', reject: 'rejected', reopen: 'pending' };

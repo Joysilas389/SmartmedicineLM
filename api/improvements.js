@@ -9,7 +9,7 @@ import { json } from './_http.js';
 import { getDb, ensureSchema } from './_db.js';
 import { authEnabled, currentUser, sameOrigin } from './_auth.js';
 import { isOwner } from './_feedback.js';
-import { IMPROVE_ACTIONS, validateImprovementEdit } from './_improve.js';
+import { IMPROVE_ACTIONS, validateImprovementEdit, runSummary } from './_improve.js';
 
 export const config = { runtime: 'edge' };
 
@@ -35,7 +35,8 @@ export default async function handler(req) {
       [['pending', 'approved', 'rejected', 'all'].includes(status) ? status : 'pending'],
     );
     const [{ n }] = await db.query(`SELECT count(*)::int AS n FROM users WHERE improve_opt_in`);
-    return json({ optedIn: n, items: rows.map((r) => ({ id: String(r.id), kind: r.kind, topic: r.topic, text: r.text, evidence: r.evidence, detail: r.detail || {}, status: r.status, createdAt: r.created_at })) });
+    const [run] = await db.query(`SELECT created_at, learners, proposals, report FROM improve_runs ORDER BY created_at DESC LIMIT 1`);
+    return json({ optedIn: n, lastRun: runSummary(run), items: rows.map((r) => ({ id: String(r.id), kind: r.kind, topic: r.topic, text: r.text, evidence: r.evidence, detail: r.detail || {}, status: r.status, createdAt: r.created_at })) });
   }
   if (req.method === 'PATCH') {
     let body;

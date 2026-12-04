@@ -1,0 +1,48 @@
+# Runs the SmartMedicineLM improvement pipeline (tools/improve) in GitHub's cloud:
+# every Monday at 06:17 UTC, and whenever you press "Run workflow" (Actions tab).
+# It reads only learners who opted in, saves the report and proposals in the database,
+# and you review them in SmartMedicineLM → Owner dashboard. This repository is public, so
+# the run prints counts only and uploads no files.
+name: Improve SmartMedicineLM
+
+on:
+  schedule:
+    - cron: '17 6 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: improve
+  cancel-in-progress: false
+
+jobs:
+  improve:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      IMPROVE_SALT: ${{ secrets.IMPROVE_SALT }}
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      ANTHROPIC_MODEL: ${{ vars.IMPROVE_MODEL || 'claude-sonnet-4-5' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Check settings
+        run: |
+          if [ -z "$DATABASE_URL" ] || [ -z "$IMPROVE_SALT" ]; then
+            echo "::error::Add the DATABASE_URL and IMPROVE_SALT secrets (Settings → Secrets and variables → Actions)."
+            exit 1
+          fi
+      - name: Install
+        working-directory: tools/improve
+        run: pip install -q -r requirements.txt
+      - name: Run (export → report → proposals)
+        working-directory: tools/improve
+        run: python improve.py all --draft --write --save-report --quiet
+      - name: Clean up
+        if: always()
+        run: rm -rf tools/improve/out

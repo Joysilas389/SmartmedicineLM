@@ -1,5 +1,5 @@
 /* Chat workspace: history, composer, retrieval → teaching controller → streaming render. */
-import { state, saveSettings, POLICY_TOGGLES } from './state.js';
+import { state, saveSettings, POLICY_TOGGLES, isOwnerView } from './state.js';
 import { db } from './store.js';
 import { $, $$, uid, escapeHtml, toast, confirmDialog, promptDialog, selectDialog, downloadText, debounce } from './ui.js';
 import { SYSTEMS } from './graph-seed.js';
@@ -1462,7 +1462,7 @@ function buildPromptLibrary() {
 
 /** Small "≈ $0.03" note under an answer: an estimate from characters, labelled as such. */
 function renderCost(el, m) {
-  if (!m.cost || !state.settings.showCost) return;
+  if (!m.cost || !state.settings.showCost || !isOwnerView()) return; // learners don't pay, so costs are the owner's business
   const box = el.querySelector('.msg-actions');
   if (!box || box.querySelector('.msg-cost')) return;
   box.insertAdjacentHTML('beforeend', `<span class="msg-cost" title="Estimated from length: about ${m.cost.inTok.toLocaleString()} tokens in, ${m.cost.outTok.toLocaleString()} out">≈ ${formatUsd(m.cost.usd)}</span>`);

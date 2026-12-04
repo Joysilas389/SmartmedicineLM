@@ -51,6 +51,17 @@ def salt() -> str:
     return s
 
 
+RUNS_TABLE = """CREATE TABLE IF NOT EXISTS improve_runs (
+    id bigserial PRIMARY KEY, created_at timestamptz NOT NULL DEFAULT now(),
+    learners int NOT NULL DEFAULT 0, proposals int NOT NULL DEFAULT 0, report jsonb NOT NULL DEFAULT '{}')"""
+
+
+def say(args, text: str) -> None:
+    """--quiet (used on GitHub, whose logs are public for this repository) prints counts only."""
+    if not getattr(args, "quiet", False):
+        print(text)
+
+
 def cmd_export(args) -> None:
     with connect() as conn, conn.cursor() as cur:
         cur.execute("SELECT id FROM users WHERE improve_opt_in")
@@ -90,7 +101,17 @@ def cmd_analyse(args) -> None:
     OUT.mkdir(exist_ok=True)
     (OUT / "report.md").write_text(render_markdown(rep), encoding="utf-8")
     (OUT / "report.json").write_text(json.dumps(dataclasses.asdict(rep), indent=2, ensure_ascii=False), encoding="utf-8")
-    print(f"Report: {OUT / 'report.md'}  ({rep.learners} learners)")
+    print(f"Report written ({rep.learners} opted-in learners, {sum(rep.counts.values())} signals)")
+    if args.save_report:
+        report = dataclasses.asdict(rep)
+        for r in report.get("reported", []):
+            r.pop("examples", None)  # the dashboard summary carries counts, not learners' words
+        with connect() as conn, conn.cursor() as cur:
+            cur.execute(RUNS_TABLE)
+            cur.execute("INSERT INTO improve_runs (learners, report) VALUES (%s, %s) RETURNING id", (rep.learners, json.dumps(report)))
+            args.run_id = cur.fetchone()[0]
+            conn.commit()
+        print("Report saved for the Owner dashboard.")
 
 
 def claude(prompt: str) -> str:
@@ -116,18 +137,22 @@ def cmd_propose(args) -> None:
     if not props:
         print("Nothing needs attention yet. (Thresholds: --min-reports, --min-lost)")
         return
+    if args.draft and not os.environ.get("ANTHROPIC_API_KEY"):
+        print("No ANTHROPIC_API_KEY: proposals are saved with placeholder wording to edit before approving.")
+        args.draft = False
     ready: list[Proposal] = []
     for p in props:
         if args.draft:
             text = claude(draft_prompt(p))
             if not text or text.strip().upper().startswith("NO_CHANGE"):
-                print(f"- skip {p.kind} · {p.topic}: drafting found nothing to change")
+                say(args, f"- skip {p.kind} · {p.topic}: drafting found nothing to change")
                 continue
             p = dataclasses.replace(p, text=text[:600])
         ready.append(p)
-        print(f"- {p.kind:10} · {p.topic} ({p.evidence} signals)\n    {p.text[:200]}")
+        say(args, f"- {p.kind:10} · {p.topic} ({p.evidence} signals)\n    {p.text[:200]}")
+    print(f"{len(ready)} proposal(s) ready.")
     if not args.write:
-        print("\nDry run. Add --write to send these to the Owner dashboard for review.")
+        print("Dry run. Add --write to send these to the Owner dashboard for review.")
         return
     with connect() as conn, conn.cursor() as cur:
         n = 0
@@ -140,8 +165,10 @@ def cmd_propose(args) -> None:
                 (p.kind, p.topic, p.text, p.evidence, json.dumps({"examples": p.examples[:5]})),
             )
             n += 1
+        if getattr(args, "run_id", None):
+            cur.execute("UPDATE improve_runs SET proposals = %s WHERE id = %s", (n, args.run_id))
         conn.commit()
-    print(f"\nSaved {n} new proposal(s). Review them in SmartMedicineLM → Owner dashboard → Improvements to review.")
+    print(f"Saved {n} new proposal(s). Review them in SmartMedicineLM → Owner dashboard → Improvements to review.")
 
 
 def main(argv=None) -> None:
@@ -154,6 +181,8 @@ def main(argv=None) -> None:
         p.add_argument("--min-lost", type=int, default=2)
         p.add_argument("--draft", action="store_true", help="draft the wording with Claude")
         p.add_argument("--write", action="store_true", help="save proposals for review")
+        p.add_argument("--save-report", action="store_true", help="store the report for the Owner dashboard")
+        p.add_argument("--quiet", action="store_true", help="print counts only (for public logs)")
     args = ap.parse_args(argv)
     if args.cmd in ("export", "all"):
         cmd_export(args)

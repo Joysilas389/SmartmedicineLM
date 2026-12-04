@@ -1,5 +1,5 @@
 /* SmartMedicineLM entry point: hash router, theme, sidebar, model status. */
-import { state, saveSettings } from './state.js';
+import { state, saveSettings, isOwnerView } from './state.js';
 import { requestPersistence } from './store.js';
 import { $, $$, toast } from './ui.js';
 import { initMermaid } from './render.js';
@@ -200,12 +200,15 @@ function renderAiStatus() {
     warn = 'Demo mode (no API key)';
     title = 'Add an API key in Vercel to connect a model.';
   }
+  // Learners are not told about API keys or credit; the owner sees the reason.
+  if (!isOwnerView()) warn = '';
   pill.hidden = !warn;
   pill.classList.toggle('warn', Boolean(warn));
   text.textContent = warn;
   pill.title = title;
 }
 document.addEventListener('ai:status', renderAiStatus);
+document.addEventListener('account:ready', renderAiStatus);
 
 async function loadModelInfo() {
   try {

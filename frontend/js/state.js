@@ -79,3 +79,6 @@ export function resetSettings() {
   state.settings = structuredClone(DEFAULTS);
   saveSettings();
 }
+
+/** The site owner (OWNER_EMAIL), or anyone running a copy without accounts, sees owner controls. */
+export const isOwnerView = () => !state.account?.enabled || Boolean(state.account?.user?.owner);

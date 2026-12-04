@@ -10,7 +10,22 @@ SmartMedicineLM gets better from how learners use it, **with their permission**:
 
 **Never read:** uploaded documents and their text, highlights, bookmarks, whiteboards, settings. **No AI model is trained** on anyone's data, and nothing about one learner is shown to another.
 
-## Setup (once)
+## Automatic (recommended): runs every Monday on GitHub
+
+You don't need a computer or Termux. `.github/workflows/improve.yml` runs the pipeline in GitHub's cloud every Monday at 06:17 UTC. You can also press **Actions → Improve SmartMedicineLM → Run workflow**, or **Run now** in the Owner dashboard. Each run reads the opted-in learners, drafts proposals with Claude, and saves the report and proposals to the database. You review them in **Owner dashboard → Improvements to review**.
+
+It needs three repository secrets (GitHub → Settings → Secrets and variables → Actions → New repository secret):
+
+| Secret | Value |
+|---|---|
+| `DATABASE_URL` | the same value as in Vercel |
+| `IMPROVE_SALT` | any long random text (e.g. 40+ mixed letters and numbers); keep it the same afterwards |
+| `ANTHROPIC_API_KEY` | the same value as in Vercel (optional: without it, proposals get placeholder wording to edit) |
+
+This repository is public, so the run prints counts only and uploads no files. The report is stored in your database and shown only in your Owner dashboard.
+
+## Manual (optional): on your own computer
+
 
 On a computer or in Termux (`pkg install python`):
 

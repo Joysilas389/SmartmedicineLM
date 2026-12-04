@@ -8,7 +8,7 @@ import { LEVELS } from './levels.js';
 import { formatUsd } from './cost.js';
 
 const ROTATIONS = [['none', 'No current rotation'], ['internal', 'Internal medicine'], ['surgery', 'Surgery'], ['pediatrics', 'Pediatrics'], ['obgyn', 'Obstetrics & gynecology'], ['psychiatry', 'Psychiatry'], ['emergency', 'Emergency medicine'], ['family', 'Family medicine'], ['neurology', 'Neurology']];
-import { state, saveSettings, resetSettings, POLICY_TOGGLES } from './state.js';
+import { state, saveSettings, resetSettings, POLICY_TOGGLES, isOwnerView } from './state.js';
 import { db } from './store.js';
 import { $, escapeHtml, toast, confirmDialog } from './ui.js';
 import { invalidateIndex } from './retrieval.js';
@@ -51,11 +51,13 @@ function providerBox() {
 
 export function renderSettings() {
   const s = state.settings;
+  // Owner controls: the site owner (OWNER_EMAIL), or anyone running a copy without accounts.
+  const admin = isOwnerView();
   const page = $('#settingsPage');
   page.innerHTML = `
     <div class="page-head"><div>
       <h2 class="page-title">Settings</h2>
-      <p class="page-sub">These control the teaching engine directly.${state.account?.user ? ' They sync with your account.' : ' They are stored on this device.'}</p>
+      <p class="page-sub">Make SmartMedicineLM teach the way you learn.${state.account?.user ? ' Your settings sync with your account.' : ' Your settings are stored on this device.'}</p>
     </div></div>
 
     ${dataSectionHtml()}
@@ -63,66 +65,62 @@ export function renderSettings() {
     ${accountSectionHtml()}
 
     <section class="settings-section">
-      <h3>AI model</h3>
-      ${providerBox()}
-      ${state.modelInfo?.accessCodeRequired ? row('setAccess', 'Access code', 'This deployment is protected. Enter the code set in APP_ACCESS_CODE.',
-        `<input type="password" class="form-control form-control-sm" id="setAccess" value="${escapeHtml(s.accessCode)}" autocomplete="off">`) : ''}
-      ${row('setTemp', `Temperature <span class="text-body-secondary" id="tempVal">${s.temperature}</span>`, 'Lower is more precise; higher is more varied. Newer models manage this themselves and ignore it.',
-        `<input type="range" class="form-range" style="max-width:220px" id="setTemp" min="0" max="1" step="0.1" value="${s.temperature}">`)}
-    </section>
-
-    <section class="settings-section">
-      <h3>Teaching</h3>
+      <h3>Study</h3>
       ${row('setExam', 'Exam you are preparing for', 'Changes what lessons and questions emphasise. ' + (EXAMS[s.exam] || EXAMS.step1).hint + '.',
         select('setExam', s.exam || 'step1', Object.entries(EXAMS).map(([k, v]) => [k, v.label])))}
       ${row('setLevel', 'Teach me as a', 'Sets how much is assumed and how deep the explanation goes. "Detect" reads it from how you ask.',
         select('setLevel', s.level || 'auto', LEVELS))}
       ${row('setRotation', 'Current clinical rotation', 'Adds a short "On the ward" note to lessons: bedside checks, what to present, and what the shelf exam asks.',
         select('setRotation', s.rotation || 'none', ROTATIONS))}
-      ${row('setMode', 'Response mode', 'Auto adapts to how you ask (short question, from zero, review, test me).',
-        select('setMode', s.mode, [['auto', 'Auto'], ['learn', 'Learn'], ['review', 'Review'], ['recall', 'Active recall'], ['booklet', 'Illustrated notes'], ['spoterror', 'Spot the error']]))}
       ${row('setDepth', 'Default depth', 'Used when a full lesson is requested.',
         select('setDepth', s.depth, [['quick', 'Quick'], ['standard', 'Standard'], ['deep', 'Deep'], ['comprehensive', 'Comprehensive']]))}
-      ${POLICY_TOGGLES.map((p) => row(`pol_${p.key}`, p.label, p.hint, toggle(`pol_${p.key}`, s.policy[p.key]))).join('')}
+      ${row('setAutoCards', 'Add lesson flashcards to my deck automatically', 'Cards at the end of an answer go straight into Flashcards (duplicates are skipped). Turn off to add them yourself with "Add to my deck".', toggle('setAutoCards', s.autoAddCards !== false))}
       ${row('setGhana', 'Ghana / resource-limited context', 'Adds local differentials and practical constraints when relevant. Never changes standard USMLE teaching.', toggle('setGhana', s.ghanaContext))}
+      <details class="settings-more">
+        <summary>More teaching options</summary>
+        ${row('setMode', 'Response mode', 'Auto adapts to how you ask (short question, from zero, review, test me).',
+          select('setMode', s.mode, [['auto', 'Auto'], ['learn', 'Learn'], ['review', 'Review'], ['recall', 'Active recall'], ['booklet', 'Illustrated notes'], ['spoterror', 'Spot the error']]))}
+        ${POLICY_TOGGLES.map((p) => row(`pol_${p.key}`, p.label, p.hint, toggle(`pol_${p.key}`, s.policy[p.key]))).join('')}
+        ${row('setSched', 'Flashcard scheduler', 'FSRS models each card’s difficulty and memory stability; SM-2 is the classic Anki-style algorithm.',
+          select('setSched', s.scheduler, [['fsrs', 'FSRS (recommended)'], ['sm2', 'SM-2']]))}
+      </details>
     </section>
 
     <section class="settings-section">
       <h3>Sources</h3>
-      ${row('setKnow', 'Knowledge mode', '“My library” is source-locked: answers only from your documents.',
-        select('setKnow', s.knowledgeMode, [['library', 'My library (source-locked)'], ['hybrid', 'Hybrid'], ['general', 'General knowledge']]))}
-      ${row('setWeb', 'Web evidence', 'When your library has nothing on a question, search reputable medical sources (guidelines, NIH and StatPearls, CDC, WHO, major journals) and cite them. Uses a little extra AI credit per search.',
+      ${row('setKnow', 'Where answers come from', '“My library only” answers strictly from your uploaded documents. “Hybrid” uses your library first and fills gaps with general medical knowledge.',
+        select('setKnow', s.knowledgeMode, [['hybrid', 'Hybrid (recommended)'], ['library', 'My library only'], ['general', 'General knowledge']]))}
+      ${row('setWeb', 'Web evidence', 'When your library has nothing on a question, search reputable medical sources (guidelines, NIH and StatPearls, CDC, WHO, major journals) and cite them.',
         select('setWeb', s.webMode || 'fallback', [['fallback', 'When my library has nothing'], ['always', 'Always add web references'], ['off', 'Off']]))}
-      ${row('setK', 'Passages per answer', 'How many retrieved passages are sent to the model.',
-        select('setK', s.retrievalK, [[4, '4'], [6, '6'], [8, '8'], [10, '10'], [12, '12']]))}
-      ${row('setSem', 'Semantic search', 'Finds passages by meaning as well as by words (e.g. “why do the ankles swell” finds text about oncotic pressure). Downloads a 23 MB model once, then works offline in this browser.',
-        toggle('setSem', s.semanticSearch))}
-      <div class="small text-body-secondary mt-1" id="semStatus">${escapeHtml(semanticStatus())}</div>
+      <details class="settings-more">
+        <summary>Advanced search</summary>
+        ${row('setK', 'Passages per answer', 'How many passages from your library are used for each answer.',
+          select('setK', s.retrievalK, [[4, '4'], [6, '6'], [8, '8'], [10, '10'], [12, '12']]))}
+        ${row('setSem', 'Search by meaning', 'Finds passages by meaning as well as by words (e.g. “why do the ankles swell” finds text about oncotic pressure). Downloads a 23 MB model once, then works offline in this browser.',
+          toggle('setSem', s.semanticSearch))}
+        <div class="small text-body-secondary mt-1" id="semStatus">${escapeHtml(semanticStatus())}</div>
+      </details>
     </section>
 
-    <section class="settings-section">
-      <h3>Answers</h3>
+    ${admin ? `<section class="settings-section admin-section">
+      <h3><i class="bi bi-shield-lock me-1"></i>Owner controls <span class="admin-badge">Only you see this</span></h3>
+      <p class="small text-body-secondary">The AI model, cost and safety settings. Learners never see this section.</p>
+      ${providerBox()}
+      ${state.modelInfo?.accessCodeRequired ? row('setAccess', 'Access code', 'This deployment has no accounts, so it is protected by the code in APP_ACCESS_CODE.',
+        `<input type="password" class="form-control form-control-sm" id="setAccess" value="${escapeHtml(s.accessCode)}" autocomplete="off">`) : ''}
+      ${row('setTemp', `Temperature <span class="text-body-secondary" id="tempVal">${s.temperature}</span>`, 'Lower is more precise; higher is more varied. Newer models manage this themselves and ignore it.',
+        `<input type="range" class="form-range" style="max-width:220px" id="setTemp" min="0" max="1" step="0.1" value="${s.temperature}">`)}
       ${row('setAnswerMode', 'How questions are answered', '"Save credits" answers every question from your own documents, earlier lessons and flashcards, with no AI cost. Switch back for full explanations.',
         select('setAnswerMode', s.answerMode || 'ai', [['ai', 'AI tutor (uses API credit)'], ['offline', 'Save credits: from my own material']]))}
-      ${row('setAutoCards', 'Add lesson flashcards to my deck automatically', 'Cards at the end of an answer go straight into Flashcards (duplicates are skipped). Turn off to add them yourself with "Add to my deck".', toggle('setAutoCards', s.autoAddCards !== false))}
       ${row('setFallback', 'Answer from my material if AI is unavailable', 'When credit runs out or the connection drops, you still get an answer built from your library and past lessons instead of an error.', toggle('setFallback', s.offlineFallback !== false))}
-    </section>
-
-    <section class="settings-section">
-      <h3>Cost of AI answers</h3>
       ${row('setShowCost', 'Show estimated cost under answers', 'An estimate from the length of what is sent and received (about 4 characters per token). Your provider\'s bill is the real figure.', toggle('setShowCost', s.showCost !== false))}
       <div class="price-row">
         <label class="small">Input $/million tokens <input class="form-control form-control-sm" id="setPriceIn" inputmode="decimal" value="${escapeHtml(String(s.prices?.input ?? 3))}"></label>
         <label class="small">Output $/million tokens <input class="form-control form-control-sm" id="setPriceOut" inputmode="decimal" value="${escapeHtml(String(s.prices?.output ?? 15))}"></label>
       </div>
       <p class="small text-body-secondary mt-2 mb-0" id="costTotal">Estimated spend: calculating…</p>
-    </section>
-
-    <section class="settings-section">
-      <h3>Spaced repetition</h3>
-      ${row('setSched', 'Scheduler', 'FSRS models each card’s difficulty and memory stability; SM-2 is the classic Anki-style algorithm.',
-        select('setSched', s.scheduler, [['fsrs', 'FSRS (recommended)'], ['sm2', 'SM-2']]))}
-    </section>
+      ${state.account?.user?.owner ? '<a class="btn btn-sm btn-outline-primary mt-3" href="#/feedback"><i class="bi bi-speedometer2 me-1"></i>Open the Owner dashboard</a>' : ''}
+    </section>` : ''}
 
     <section class="settings-section">
       <h3>Appearance</h3>
