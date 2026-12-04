@@ -2,6 +2,8 @@
 <html lang="en" data-bs-theme="light">
 <head>
   <meta charset="utf-8">
+  <!-- Start the sign-in check first thing (scripts placed after the stylesheets would wait for them). -->
+  <script>try { window.__smAuth = fetch('/api/auth', { cache: 'no-store', credentials: 'same-origin' }); window.__smAuth.catch(function () {}); } catch (e) {}</script>
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
   <meta name="description" content="A free AI tutor for USMLE Step 1, Step 2 CK and Step 3. Understand medicine from first principles, then remember it with flashcards and active recall.">
   <meta property="og:type" content="website">
@@ -37,6 +39,76 @@
   <link rel="stylesheet" href="css/auth.css">
   <link rel="stylesheet" href="css/nav.css">
   <link rel="stylesheet" href="css/landing.css">
+  <!-- Fetch every app module in parallel (otherwise each import is found only after its parent downloads). Kept in sync by tests/fast-start.test.js. -->
+  <link rel="modulepreload" href="js/app.js">
+  <link rel="modulepreload" href="js/account.js">
+  <link rel="modulepreload" href="js/chat.js">
+  <link rel="modulepreload" href="js/data-ui.js">
+  <link rel="modulepreload" href="js/embeddings.js">
+  <link rel="modulepreload" href="js/feedback.js">
+  <link rel="modulepreload" href="js/flashcards.js">
+  <link rel="modulepreload" href="js/install.js">
+  <link rel="modulepreload" href="js/knowledge-store.js">
+  <link rel="modulepreload" href="js/knowledge.js">
+  <link rel="modulepreload" href="js/learn.js">
+  <link rel="modulepreload" href="js/library.js">
+  <link rel="modulepreload" href="js/nav-items.js">
+  <link rel="modulepreload" href="js/nav.js">
+  <link rel="modulepreload" href="js/notebook.js">
+  <link rel="modulepreload" href="js/pages.js">
+  <link rel="modulepreload" href="js/progress.js">
+  <link rel="modulepreload" href="js/questions.js">
+  <link rel="modulepreload" href="js/render.js">
+  <link rel="modulepreload" href="js/retrieval.js">
+  <link rel="modulepreload" href="js/settings.js">
+  <link rel="modulepreload" href="js/state.js">
+  <link rel="modulepreload" href="js/store.js">
+  <link rel="modulepreload" href="js/ui.js">
+  <link rel="modulepreload" href="js/viewer.js">
+  <link rel="modulepreload" href="js/whiteboard.js">
+  <link rel="modulepreload" href="js/landing.js">
+  <link rel="modulepreload" href="js/sync.js">
+  <link rel="modulepreload" href="js/booklet-pure.js">
+  <link rel="modulepreload" href="js/booklet.js">
+  <link rel="modulepreload" href="js/continue-text.js">
+  <link rel="modulepreload" href="js/cost.js">
+  <link rel="modulepreload" href="js/dialogue.js">
+  <link rel="modulepreload" href="js/graph-seed.js">
+  <link rel="modulepreload" href="js/highlights.js">
+  <link rel="modulepreload" href="js/ingestion.js">
+  <link rel="modulepreload" href="js/offline-gather.js">
+  <link rel="modulepreload" href="js/prompt-coach.js">
+  <link rel="modulepreload" href="js/validators.js">
+  <link rel="modulepreload" href="js/local-files.js">
+  <link rel="modulepreload" href="js/card-taxonomy.js">
+  <link rel="modulepreload" href="js/notebook-pure.js">
+  <link rel="modulepreload" href="js/pairs.js">
+  <link rel="modulepreload" href="js/share.js">
+  <link rel="modulepreload" href="js/srs.js">
+  <link rel="modulepreload" href="js/graph.js">
+  <link rel="modulepreload" href="js/learner-model.js">
+  <link rel="modulepreload" href="js/exams.js">
+  <link rel="modulepreload" href="js/social-share.js">
+  <link rel="modulepreload" href="js/ai-tasks.js">
+  <link rel="modulepreload" href="js/calc.js">
+  <link rel="modulepreload" href="js/ecg.js">
+  <link rel="modulepreload" href="js/physio.js">
+  <link rel="modulepreload" href="js/sim.js">
+  <link rel="modulepreload" href="js/study-plan.js">
+  <link rel="modulepreload" href="js/question-parse.js">
+  <link rel="modulepreload" href="js/subjects.js">
+  <link rel="modulepreload" href="js/spot-pure.js">
+  <link rel="modulepreload" href="js/svg-layout.js">
+  <link rel="modulepreload" href="js/retrieval-pure.js">
+  <link rel="modulepreload" href="js/levels.js">
+  <link rel="modulepreload" href="js/monitor.js">
+  <link rel="modulepreload" href="js/review-carousel.js">
+  <link rel="modulepreload" href="js/dialogue-pure.js">
+  <link rel="modulepreload" href="js/offline-answer.js">
+  <link rel="modulepreload" href="js/workbook-core.js">
+  <link rel="modulepreload" href="js/ecg-gen.js">
+  <link rel="modulepreload" href="js/physio-models.js">
+  <link rel="modulepreload" href="js/monitor-pure.js">
   <!-- Vercel Web Analytics: visit counts, no cookies. Served by Vercel; does nothing locally. -->
   <script>window.va = window.va || function () { (window.vaq = window.vaq || []).push(arguments); };</script>
   <script defer src="/_vercel/insights/script.js"></script>
