@@ -529,6 +529,7 @@ async function send() {
 }
 
 async function runAssistant(chat, userMsg, images, pinned) {
+  userStopped = false;
   const s = state.settings;
   const aiMsg = { id: uid('msg'), chatId: chat.id, role: 'assistant', content: '', sources: [], createdAt: Date.now() };
   const node = await appendMessage(aiMsg, { streaming: true });
@@ -746,6 +747,23 @@ async function runAssistant(chat, userMsg, images, pinned) {
 
   if (aiMsg.mode === 'booklet') aiMsg.bookletTurn = userMsg.bookletTurn || true;
   await finishAnswer({ chat, node, aiMsg, text, sources, inputChars: JSON.stringify(payload.messages).length });
+  autoContinue(node, text, 0);
+}
+
+/*
+ * When an answer still runs out of room, fetch the rest straight away and join it onto the
+ * same message (up to two extra rounds), unless the learner pressed Stop. The Continue button
+ * remains for anything beyond that.
+ */
+const AUTO_ROUNDS = 2;
+let userStopped = false;
+function autoContinue(node, text, round) {
+  if (userStopped || round >= AUTO_ROUNDS || state.settings.autoContinue === false) return;
+  if (!/\[\[SM:TRUNCATED\]\]/.test(text || '') || !node?.isConnected) return;
+  node.dataset.autoRound = String(round + 1);
+  const note = node.querySelector('.truncated-note');
+  if (note) note.innerHTML = '<span class="spinner-border spinner-border-sm me-2"></span>Continuing the answer…';
+  setTimeout(() => continueInPlace(node, { auto: round + 1 }), 250);
 }
 
 /** Everything after the final text is known: render, citations, concepts, cards, cost, save. */
@@ -804,8 +822,9 @@ async function finishAnswer({ chat, node, aiMsg, text, sources, inputChars, outC
  * writes the rest, which is appended to the same message, with any repeated text removed.
  * A fenced block (illustration, chain, cards) cut in half is rewritten whole.
  */
-async function continueInPlace(node) {
+async function continueInPlace(node, { auto = 0 } = {}) {
   if (state.streaming) return;
+  if (!auto) userStopped = false;
   const chat = currentChat();
   const msg = await db.get('messages', node?.dataset.id);
   if (!chat || !msg) return;
@@ -897,9 +916,11 @@ async function continueInPlace(node) {
   msg.content = stitch(base, added);
   await finishAnswer({ chat, node, aiMsg: msg, text: msg.content, sources, inputChars: JSON.stringify(payload.messages).length, outChars: added.length, addCost: true });
   if (failed) toast(`The answer stopped early: ${failed}`, 'warning', 5000);
+  else autoContinue(node, msg.content, auto);
 }
 
 function stop() {
+  userStopped = true;
   state.streaming?.abort();
 }
 

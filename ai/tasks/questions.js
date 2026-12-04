@@ -3,6 +3,7 @@
  * USMLE-style single-best-answer vignettes as strict JSON. The browser parses,
  * validates and shuffles them (frontend/js/question-parse.js).
  */
+import { USMLE_SUBJECTS } from '../subjects.js';
 import { SYSTEMS, EXAMS, examOf } from '../teacher/modules.js';
 import { prepareSources } from '../teacher/controller.js';
 
@@ -37,6 +38,7 @@ Output ONLY valid JSON (no markdown fences, no commentary) of this shape:
 {"questions":[{
  "concept": "canonical name of the concept tested",
  "system": "<one of: ${SYSTEMS.join(' | ')}>",
+ "subject": "<one of: ${USMLE_SUBJECTS.join(' | ')}>",
  "difficulty": "easy|medium|hard",
  "stem": "...",
  "options": [
@@ -72,8 +74,9 @@ export function buildQuestionRequest(body = {}) {
   const sourceLocked = Boolean(body.sourceLocked) && sources.length > 0;
   const avoid = cleanList(body.avoid, 30, 90);
   const focusErrors = cleanList(body.focusErrors, 4, 40).filter((e) => TRAPS.includes(e) || e === 'recall_failure');
+  const subject = USMLE_SUBJECTS.includes(body.subject) ? body.subject : '';
 
-  if (!topics.length && !sources.length) return { error: 'Choose at least one topic or document.' };
+  if (!topics.length && !sources.length && !subject) return { error: 'Choose at least one topic or document.' };
   const exam = examOf(body.exam);
 
   const lines = [];
@@ -89,6 +92,8 @@ export function buildQuestionRequest(body = {}) {
       ? 'Difficulty: mix easy, medium and hard.'
       : `Difficulty: ${difficulty}. ${difficulty === 'hard' ? 'Use two-step reasoning (e.g. identify the diagnosis, then ask about its mechanism, complication or treatment).' : ''}`
   );
+  if (subject)
+    lines.push(`Subject: ${subject}. Write every question so that it tests ${subject} (the subject tag a USMLE question bank would give it), applied to the topics or systems above${topics.length ? '' : ' across a spread of organ systems'}. Set "subject" to "${subject}" on each question.`);
   if (focusErrors.length)
     lines.push(`This learner often makes these errors: ${focusErrors.join(', ')}. Include distractors that specifically test them, so each question is diagnostic.`);
   if (avoid.length) lines.push(`Do not repeat these questions the learner has already seen (stems begin):\n${avoid.map((a) => `- ${a}`).join('\n')}`);

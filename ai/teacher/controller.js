@@ -99,6 +99,19 @@ export function maxTokensFor(mode, depth, boost = 1) {
   return Math.min(32000, Math.round(budget * Math.min(Math.max(Number(boost) || 1, 1), 4)));
 }
 
+/**
+ * Pacing: the model is told roughly how much room it has, so it plans to finish inside it
+ * (essentials first, then extras) and, if the topic needs more, ends at a clean break instead
+ * of being cut mid-sentence. Words ≈ 0.6 × tokens, leaving room for reasoning and markup.
+ */
+export function lengthGuide(mode, maxTokens) {
+  if (['concise', 'recall', 'image_quiz'].includes(mode)) return '';
+  const words = Math.round((maxTokens * 0.6) / 50) * 50;
+  if (mode === 'continue')
+    return `LENGTH: about ${words} more words of room; close the answer within it.`;
+  return `LENGTH: you have room for about ${words} words in this reply (diagrams and code blocks count). Plan before writing: cover the essential teaching completely first, then the extras. If the full topic needs more than this, finish the current section cleanly and end with one line naming what is left (the learner can say "continue"); never stop mid-sentence or mid-diagram.`;
+}
+
 /** "in detail", "everything about", "full guideline"… ask for more depth than the default. */
 export function depthFromText(text = '', depth = 'standard') {
   const t = String(text).toLowerCase();
@@ -291,11 +304,14 @@ export function buildTeachingRequest(body = {}) {
   parts.push(sourceInstructions(knowledgeMode, sources, policy, web));
 
   const temperature = clamp(Number(controls.temperature ?? 0.4), 0, 1);
+  const maxTokens = maxTokensFor(mode, depth, controls.budgetBoost);
+  const pace = lengthGuide(mode, maxTokens);
+  if (pace) parts.push(pace);
 
   return {
     system: parts.join('\n\n'),
     messages,
-    maxTokens: maxTokensFor(mode, depth, controls.budgetBoost),
+    maxTokens,
     temperature,
     mode,
     depth,

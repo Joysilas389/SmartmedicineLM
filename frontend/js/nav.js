@@ -8,6 +8,7 @@ import { TABS, STUDY_ITEMS, ME_ITEMS, tabFor, pageTabsFor, accountItems } from '
 import { accountAction, showAuthScreen } from './account.js';
 import { openFeedback } from './feedback.js';
 import { isStandalone } from './install.js';
+import { openShareDialog } from './social-share.js';
 
 let currentView = '';
 
@@ -59,6 +60,10 @@ export function initNav() {
     } else if (id === 'signout') {
       e.preventDefault();
       accountAction('signout', () => {});
+    } else if (id === 'share') {
+      e.preventDefault();
+      closeSheets();
+      openShareDialog();
     } else if (id === 'install') {
       closeSheets(); // install.js handles the click itself
     } else if (id === 'signin') {
