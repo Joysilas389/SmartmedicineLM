@@ -56,37 +56,154 @@ export function showAuthScreen(mode = 'login', notice = '') {
   }
   const signup = mode === 'signup';
   el.hidden = false;
-  el.innerHTML = `
+  el.classList.remove('closing');
+  // The backdrop and side panel are built once and keep moving while the form switches.
+  if (!el.querySelector('.auth-bg')) {
+    el.innerHTML = `${authBackdrop()}<div class="auth-wrap">${authAside()}<div class="auth-slot"></div></div>`;
+    startFeatureRotation(el);
+  }
+  const slot = el.querySelector('.auth-slot');
+  const old = slot.querySelector('.auth-card');
+  const paint = () => {
+    let i = 0;
+    const st = () => `class="st" style="--i:${i++}"`;
+    slot.innerHTML = `
     <form class="auth-card" id="authForm" novalidate>
-      <div class="auth-brand"><span class="brand-mark"><i class="bi bi-heart-pulse"></i></span><span>SmartMedicine<span class="text-eosin">LM</span></span></div>
-      <h1 class="auth-title" id="authTitle">${signup ? 'Create your account' : 'Welcome back'}</h1>
-      <p class="auth-sub">${signup ? 'Your lessons, questions, flashcards and progress will sync across your phone and computer.' : 'Sign in to continue learning. Your progress syncs across devices.'}</p>
-      ${notice ? `<div class="alert alert-warning py-2 small">${escapeHtml(notice)}</div>` : ''}
+      <div ${st()}><div class="auth-brand"><span class="brand-mark"><i class="bi bi-heart-pulse"></i></span><span>SmartMedicine<span class="text-eosin">LM</span></span></div></div>
+      <h1 class="auth-title st" style="--i:${i++}" id="authTitle">${signup ? 'Create your account' : 'Welcome back'}</h1>
+      <p class="auth-sub st" style="--i:${i++}">${signup ? 'Your lessons, questions, flashcards and progress will sync across your phone and computer.' : 'Sign in to continue learning. Your progress syncs across devices.'}</p>
+      ${notice ? `<div class="alert alert-warning py-2 small st" style="--i:${i++}">${escapeHtml(notice)}</div>` : ''}
       <div class="alert alert-danger py-2 small" id="authError" hidden></div>
-      ${signup ? `<label class="form-label small" for="authName">Name <span class="text-body-secondary">(optional)</span></label><input class="form-control mb-3" id="authName" autocomplete="name" maxlength="80">` : ''}
-      <label class="form-label small" for="authEmail">Email</label>
-      <input class="form-control mb-3" id="authEmail" type="email" autocomplete="email" inputmode="email" required>
-      <label class="form-label small" for="authPassword">Password</label>
+      ${signup ? `<div ${st()}><div class="field"><label class="form-label small" for="authName">Name <span class="text-body-secondary">(optional)</span></label><input class="form-control mb-3" id="authName" autocomplete="name" maxlength="80"></div></div>` : ''}
+      <div ${st()}><div class="field"><label class="form-label small" for="authEmail">Email</label>
+      <input class="form-control mb-3" id="authEmail" type="email" autocomplete="email" inputmode="email" required></div></div>
+      <div ${st()}><div class="field"><label class="form-label small" for="authPassword">Password</label>
       <div class="input-group mb-3">
         <input class="form-control" id="authPassword" type="password" autocomplete="${signup ? 'new-password' : 'current-password'}" minlength="${signup ? 8 : 1}" required>
         <button class="btn btn-outline-secondary" type="button" id="authShow" aria-label="Show password"><i class="bi bi-eye"></i></button>
-      </div>
-      ${signup ? '<div class="form-text mt-n2 mb-3">At least 8 characters.</div>' : ''}
-      ${signup && state.account.signupCode ? `<label class="form-label small" for="authCode">Sign-up code</label><input class="form-control mb-3" id="authCode" autocomplete="off" required><div class="form-text mt-n2 mb-3">The owner of this site shares this code with invited learners.</div>` : ''}
-      <button class="btn btn-primary w-100" type="submit" id="authSubmit">${signup ? 'Create account' : 'Sign in'}</button>
-      <p class="small text-center mt-3 mb-0">${signup ? 'Already have an account?' : 'New here?'} <a href="#" id="authSwitch">${signup ? 'Sign in' : 'Create an account'}</a></p>
+      </div></div>
+      ${signup ? '<div class="auth-strength" aria-hidden="true"><span id="authStrength"></span></div><div class="form-text mb-3" id="authStrengthText">At least 8 characters.</div>' : ''}</div>
+      ${signup && state.account.signupCode ? `<div ${st()}><label class="form-label small" for="authCode">Sign-up code</label><input class="form-control mb-3" id="authCode" autocomplete="off" required><div class="form-text mt-n2 mb-3">The owner of this site shares this code with invited learners.</div></div>` : ''}
+      <div ${st()}><button class="btn btn-primary w-100" type="submit" id="authSubmit">${signup ? 'Create account' : 'Sign in'}</button></div>
+      <p class="small text-center mt-3 mb-0 st" style="--i:${i++}">${signup ? 'Already have an account?' : 'New here?'} <a href="#" id="authSwitch">${signup ? 'Sign in' : 'Create an account'}</a></p>
     </form>`;
-  $('#authSwitch').addEventListener('click', (e) => {
-    e.preventDefault();
-    showAuthScreen(signup ? 'login' : 'signup');
-  });
-  $('#authShow').addEventListener('click', () => {
-    const p = $('#authPassword');
-    p.type = p.type === 'password' ? 'text' : 'password';
-    $('#authShow i').className = p.type === 'password' ? 'bi bi-eye' : 'bi bi-eye-slash';
-  });
-  $('#authForm').addEventListener('submit', (e) => submitAuth(e, signup));
-  setTimeout(() => $('#authEmail')?.focus(), 50);
+    $('#authSwitch').addEventListener('click', (e) => {
+      e.preventDefault();
+      showAuthScreen(signup ? 'login' : 'signup');
+    });
+    $('#authShow').addEventListener('click', () => {
+      const p = $('#authPassword');
+      p.type = p.type === 'password' ? 'text' : 'password';
+      $('#authShow i').className = p.type === 'password' ? 'bi bi-eye' : 'bi bi-eye-slash';
+    });
+    if (signup) $('#authPassword').addEventListener('input', (e) => showStrength(e.target.value));
+    $('#authForm').addEventListener('submit', (e) => submitAuth(e, signup));
+    setTimeout(() => $('#authEmail')?.focus({ preventScroll: true }), 50);
+  };
+  if (old && !reducedMotion()) {
+    old.classList.add('leaving');
+    setTimeout(paint, 200);
+  } else paint();
+}
+
+const reducedMotion = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+
+/** A repeating PQRST complex, drawn twice so the strip can scroll seamlessly. */
+function ecgPath(width = 1200, beats = 4, mid = 70) {
+  const w = width / beats;
+  let d = `M0 ${mid}`;
+  for (let b = 0; b < beats * 2; b++) {
+    const x = b * w;
+    const at = (f) => (x + f * w).toFixed(1);
+    d += ` L${at(0.18)} ${mid} Q${at(0.22)} ${mid - 9} ${at(0.26)} ${mid}` + // P
+      ` L${at(0.33)} ${mid} L${at(0.355)} ${mid + 8} L${at(0.385)} ${mid - 52} L${at(0.415)} ${mid + 16} L${at(0.44)} ${mid}` + // QRS
+      ` L${at(0.54)} ${mid} Q${at(0.62)} ${mid - 16} ${at(0.7)} ${mid} L${at(1)} ${mid}`; // T
+  }
+  return d;
+}
+
+function authBackdrop() {
+  const cells = Array.from({ length: 9 }, (_, k) => {
+    const size = 14 + ((k * 7) % 18);
+    return `<span class="auth-cell" style="left:${(k * 11 + 6) % 96}%;width:${size}px;height:${size}px;animation-duration:${16 + ((k * 5) % 12)}s;animation-delay:-${(k * 3.1).toFixed(1)}s"></span>`;
+  }).join('');
+  const d = ecgPath();
+  return `<div class="auth-bg" aria-hidden="true">
+    <span class="auth-blob b1"></span><span class="auth-blob b2"></span><span class="auth-blob b3"></span>
+    ${cells}
+    <div class="auth-ecg"><svg viewBox="0 0 2400 140" preserveAspectRatio="none"><path class="glow" d="${d}"/><path d="${d}"/></svg></div>
+  </div>`;
+}
+
+const FEATURES = [
+  ['bi-mortarboard', 'Taught like a tutor', 'Step-by-step USMLE explanations at your level'],
+  ['bi-journal-richtext', 'Illustrated notes', 'Sketch-note and Netter-style booklets, ready to print'],
+  ['bi-activity', 'ECG strips on demand', 'Generated rhythms to read and interpret'],
+  ['bi-ui-checks', 'Practice that adapts', 'Vignettes, flashcards and spaced review'],
+  ['bi-globe2', 'Evidence you can check', 'Your library first, reputable sources when it has nothing'],
+];
+
+function authAside() {
+  return `<aside class="auth-aside" aria-hidden="true">
+    <h2>Learn medicine<br>the way it <em>clicks</em>.</h2>
+    <p>Your AI medical educator for USMLE: lessons, illustrated notes, practice and review in one place, synced across your devices.</p>
+    <div class="auth-feature">${FEATURES.map(([icon, t, d], k) => `<div class="${k ? '' : 'on'}"><i class="bi ${icon}"></i><span><b>${t}</b><small>${d}</small></span></div>`).join('')}</div>
+    <div class="auth-dots">${FEATURES.map((_, k) => `<span class="${k ? '' : 'on'}"></span>`).join('')}</div>
+  </aside>`;
+}
+
+function startFeatureRotation(el) {
+  if (reducedMotion()) return;
+  let k = 0;
+  const timer = setInterval(() => {
+    if (!el.isConnected || el.hidden) return clearInterval(timer);
+    const items = el.querySelectorAll('.auth-feature div');
+    const dots = el.querySelectorAll('.auth-dots span');
+    if (!items.length) return clearInterval(timer);
+    items[k].classList.replace('on', 'off');
+    dots[k].classList.remove('on');
+    const prev = items[k];
+    setTimeout(() => prev.classList.remove('off'), 650);
+    k = (k + 1) % items.length;
+    items[k].classList.add('on');
+    dots[k].classList.add('on');
+  }, 3200);
+}
+
+/** Password strength for sign-up: length plus variety, shown as a growing coloured bar. */
+export function passwordScore(pw = '') {
+  if (!pw) return 0;
+  let score = pw.length >= 8 ? 1 : 0;
+  if (pw.length >= 12) score++;
+  const kinds = [/[a-z]/, /[A-Z]/, /\d/, /[^A-Za-z0-9]/].filter((r) => r.test(pw)).length;
+  if (kinds >= 2) score++;
+  if (kinds >= 3 && pw.length >= 10) score++;
+  return Math.min(4, score);
+}
+
+function showStrength(pw) {
+  const bar = $('#authStrength');
+  const text = $('#authStrengthText');
+  if (!bar) return;
+  const s = passwordScore(pw);
+  const look = [
+    ['8%', 'var(--bs-danger)', 'At least 8 characters.'],
+    ['30%', 'var(--bs-warning)', 'Okay. Longer is stronger.'],
+    ['55%', 'var(--bs-warning)', 'Good.'],
+    ['80%', 'var(--bs-success)', 'Strong.'],
+    ['100%', 'var(--bs-success)', 'Very strong.'],
+  ][pw ? s : 0];
+  bar.style.width = pw ? look[0] : '0';
+  bar.style.backgroundColor = look[1];
+  text.textContent = pw && pw.length < 8 ? `${8 - pw.length} more character${pw.length === 7 ? '' : 's'}.` : look[2];
+}
+
+function shakeCard() {
+  const card = $('#authForm');
+  if (!card) return;
+  card.classList.remove('shake');
+  void card.offsetWidth; // restart the animation
+  card.classList.add('shake');
 }
 
 async function submitAuth(e, signup) {
@@ -104,6 +221,7 @@ async function submitAuth(e, signup) {
   if (!body.email || !body.password) {
     err.textContent = 'Enter your email and password.';
     err.hidden = false;
+    shakeCard();
     return;
   }
   btn.disabled = true;
@@ -116,15 +234,31 @@ async function submitAuth(e, signup) {
   } catch (ex) {
     err.textContent = ex.message;
     err.hidden = false;
+    shakeCard();
     btn.disabled = false;
     btn.textContent = signup ? 'Create account' : 'Sign in';
   }
+}
+
+/** A short tick on the card, then the screen fades into the app. */
+async function celebrate(user) {
+  const card = $('#authForm');
+  const screen = $('#authScreen');
+  if (!card || !screen || reducedMotion()) return;
+  const done = document.createElement('div');
+  done.className = 'auth-done';
+  done.innerHTML = `<svg viewBox="0 0 76 76"><circle cx="38" cy="38" r="34"/><path d="M24 39 l9 9 l19 -20"/></svg><b>${escapeHtml(user.name ? `Welcome, ${user.name.split(' ')[0]}` : 'You are in')}</b>`;
+  card.appendChild(done);
+  await new Promise((r) => setTimeout(r, 1050));
+  screen.classList.add('closing');
+  await new Promise((r) => setTimeout(r, 420));
 }
 
 async function signedIn(user) {
   const hadData = await db.hasUserData();
   state.account.user = user;
   await adoptDevice(user, async () => true);
+  await celebrate(user);
   $('#authScreen')?.remove();
   startAutoSync();
   await syncNow();
