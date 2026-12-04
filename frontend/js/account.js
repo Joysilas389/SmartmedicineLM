@@ -39,6 +39,7 @@ export async function initAccount() {
     showAuthScreen('login', state.account.error ? `${state.account.error} Your work on this device is safe; try again in a moment.` : '');
   }
   renderAccountPill();
+  document.dispatchEvent(new CustomEvent('account:ready'));
 }
 
 /* ------------------------------ sign-in screen ------------------------------ */
