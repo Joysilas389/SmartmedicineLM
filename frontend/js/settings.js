@@ -79,7 +79,7 @@ export function renderSettings() {
       <details class="settings-more">
         <summary>More teaching options</summary>
         ${row('setMode', 'Response mode', 'Auto adapts to how you ask (short question, from zero, review, test me).',
-          select('setMode', s.mode, [['auto', 'Auto'], ['learn', 'Learn'], ['review', 'Review'], ['recall', 'Active recall'], ['booklet', 'Illustrated notes'], ['spoterror', 'Spot the error']]))}
+          select('setMode', s.mode, [['auto', 'Auto'], ['learn', 'Learn'], ['review', 'Review'], ['recall', 'Active recall'], ['vignette', 'Case breakdown (paste a question)'], ['booklet', 'Illustrated notes'], ['spoterror', 'Spot the error']]))}
         ${POLICY_TOGGLES.map((p) => row(`pol_${p.key}`, p.label, p.hint, toggle(`pol_${p.key}`, s.policy[p.key]))).join('')}
         ${row('setSched', 'Flashcard scheduler', 'FSRS models each card’s difficulty and memory stability; SM-2 is the classic Anki-style algorithm.',
           select('setSched', s.scheduler, [['fsrs', 'FSRS (recommended)'], ['sm2', 'SM-2']]))}

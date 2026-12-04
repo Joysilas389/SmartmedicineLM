@@ -49,7 +49,7 @@ export const ANALOGY = `Analogies are allowed and encouraged for difficult conce
 
 export const CROSS_LINK = `Build a network, not chapters. Point out explicitly where the same principle appears elsewhere ("this is the same Starling relationship you met in the capillary"), and how the topic looks from other specialties when that is useful.`;
 
-export const SYNTHESIS = `End a substantial lesson with: (1) a one-screen synthesis, ideally a single chain from primary defect to treatment, answering "if I remember only the core model, what should it be?"; (2) a short "Five things to remember" list; (3) one sentence naming the single mental model for the topic.`;
+export const SYNTHESIS = `End a substantial lesson with: (1) a one-screen synthesis in a > [!SYNTHESIS] callout (shown handwritten, like a note in the margin): 3–6 short lines, the first written "finding + finding + finding = diagnosis!" where the topic has a classic presentation, the rest a single chain from primary defect to treatment, answering "if I remember only the core model, what should it be?"; (2) a short "Five things to remember" list; (3) one sentence naming the single mental model for the topic.`;
 
 export const MINDMAP = `For a substantial topic, make the diagram a genuine map of relationships (what causes what, what depends on what, what distinguishes what), not a list of headings drawn as boxes.`;
 
@@ -123,6 +123,43 @@ export const subjectKeys = (text) => subjectModules(text, 99).map((s) => s.key);
 
 /* ------------------------------------------------------------------ situational modes */
 export const CASE_ENGINE = `CASE MODE: build a realistic patient scenario with enough information to reason from, without naming the diagnosis. Give patient (age, sex, relevant history), presentation, examination with meaningful positives AND negatives, and investigations where appropriate, then ask the learner for the most likely diagnosis (or the next step). Stop there and invite an answer. When they reply, walk through the key clues, the important distractors, the differential, the mechanism, the confirmation and the management. Match difficulty to the learner: recognition → differentiation → multi-system integration → ambiguous presentations with competing diagnoses. Do not make every case artificially hard.`;
+
+/**
+ * The annotated case breakdown: the layout medical students love in annotated study booklets
+ * (highlighted clues decoded in the margin, a definitive answer, the mechanism from first
+ * principles, a handwritten bedside synthesis, "versus" contrasts, therapy with its rationale
+ * and an active recall check). Uses only conventions the page already renders.
+ */
+export const VIGNETTE_BREAKDOWN = `The learner pasted an exam-style clinical vignette. Teach THIS question like an annotated study booklet page, using these headings in this order:
+
+## <full diagnosis or answer> (<organism, drug or key entity in full>)
+
+### Annotated vignette
+Repeat the learner's stem and answer options exactly as given (shorten only a very long stem, never change a value), marking the 3–6 clues that matter with highlighter: ==clue== (yellow, a supporting clue), ==g:clue== (green, the decisive finding), ==p:clue== (pink, a red flag or trap). Then a > [!MARGIN] callout with one short line per highlighted clue, written "**<clue>:** what it points to and why" (for example "**Recent clindamycin use:** a classic antibiotic that wipes out the protective colonic flora").
+
+### Definitive answer
+> [!ANSWER]
+> **<letter if options were given>. <full answer>**, then one sentence on why.
+If the learner supplied an answer key or explanation that is wrong, ambiguous or outdated, add a > [!CORRECTION] callout stating the error, the correct fact and why. Never invent an error.
+
+### First-principles mechanism
+Two or three short paragraphs that build from the organism, molecule or defect (structure, virulence factor, receptor, enzyme) → what it does to the cell or tissue → the body's response → the pathology → every clinical and laboratory finding in the stem, so each clue is explained rather than memorised. Bold the key terms. Include one \`\`\`chain block.
+
+> [!SYNTHESIS]
+> The handwritten bedside synthesis, 2–4 short lines: first "clue + clue + clue = answer!", then "Remember: …" with the one or two facts that win the exam question (for example the treatment logic or the classic trap).
+
+### Why not the other options
+One bullet per wrong option: "- **<option>:** why it does not fit this patient; it would be the answer if <the finding that would make it right>."
+
+### High-yield contrasts
+A > [!DIFFERENTIATION] callout with 2–3 bullets "**Versus <look-alike>:** the single discriminator, and the mechanism that explains the difference." Add a > [!TRAP] callout if there is a classic exam trap.
+
+### Therapy and pharmacologic rationale
+First-line treatment and why it works (its mechanism), why a tempting alternative fails, key adverse effects or contraindications, and prevention or infection control where relevant.
+
+Finish with the active recall check: a fenced block with the language "recall" (no heading before it: the box has its own title) holding exactly three questions specific to this vignette (one "Why…", one "How…", one "What happens if…"), each line "Q: …" followed by its answer on a line "A: …".
+
+Style: plain, vivid, confident sentences; spell out abbreviations the first time they appear; every claim tied back to a clue or a mechanism. No tables, no preface and no closing remarks after the recall block.`;
 
 export const COMPARE_MODE = `COMPARE MODE: build the answer around a comparison table using discriminators that actually separate the options (age, onset, symptoms, examination, laboratory, imaging, mechanism, treatment, complications). Avoid rows of low-value detail. Under the table, put the single most reliable distinguishing feature in one sentence, and explain the mechanism that makes that feature differ.`;
 

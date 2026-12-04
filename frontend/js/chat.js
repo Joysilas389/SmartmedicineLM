@@ -36,9 +36,9 @@ const IMAGE_KIND_OPTIONS = [
 let lastRequest = null;
 
 const BRAND_SVG = document.querySelector('.brand-mark')?.innerHTML || '';
-const MODE_LABEL = { auto: 'Auto', learn: 'Learn', review: 'Review', recall: 'Active recall', booklet: 'Illustrated', spoterror: 'Spot the error' };
+const MODE_LABEL = { auto: 'Auto', learn: 'Learn', review: 'Review', recall: 'Active recall', booklet: 'Illustrated', spoterror: 'Spot the error', vignette: 'Case breakdown' };
 const KNOW_LABEL = { hybrid: 'Hybrid', library: 'My library', general: 'General' };
-const TAG_LABEL = { learn: 'Learn', review: 'Review', recall: 'Active recall', concise: 'Direct answer', standard: 'Explain', image: 'Image', image_quiz: 'Image practice', image_eval: 'Image feedback', continue: 'Continued', offline: 'Offline · your material', booklet: 'Illustrated notes', spoterror: 'Spot the error' };
+const TAG_LABEL = { learn: 'Learn', review: 'Review', recall: 'Active recall', concise: 'Direct answer', standard: 'Explain', image: 'Image', image_quiz: 'Image practice', image_eval: 'Image feedback', continue: 'Continued', offline: 'Offline · your material', booklet: 'Illustrated notes', spoterror: 'Spot the error', vignette: 'Case breakdown', case: 'Clinical case', compare: 'Compare' };
 
 export function currentChat() {
   return state.chats.find((c) => c.id === state.currentChatId) || null;

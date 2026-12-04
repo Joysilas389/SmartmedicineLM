@@ -96,7 +96,19 @@ export function normalizeQuestion(q, { rand = Math.random, uid = () => Math.rand
     stem,
     options: shuffled,
     answer: shuffled.find((o) => o.correct).id,
-    clues: (Array.isArray(q.clues) ? q.clues : []).map((c) => str(c, 240)).filter(Boolean).slice(0, 6),
+    clues: parseClues(q.clues, stem),
+    synthesis: str(q.synthesis, 500),
+    contrasts: (Array.isArray(q.contrasts) ? q.contrasts : [])
+      .filter((c) => c && typeof c === 'object')
+      .map((c) => ({ versus: str(c.versus, 100), difference: str(c.difference, 400) }))
+      .filter((c) => c.versus && c.difference)
+      .slice(0, 3),
+    therapy: str(q.therapy, 600),
+    recall: (Array.isArray(q.recall) ? q.recall : [])
+      .filter((r) => r && typeof r === 'object')
+      .map((r) => ({ q: str(r.q, 300), a: str(r.a, 500) }))
+      .filter((r) => r.q && r.a)
+      .slice(0, 3),
     mechanism: str(q.mechanism, 800),
     highYield: str(q.high_yield ?? q.highYield, 400),
     prerequisites: (Array.isArray(q.prerequisites) ? q.prerequisites : []).map((p) => str(p, 80)).filter(Boolean).slice(0, 5),
@@ -114,3 +126,51 @@ export function parseQuestions(raw, opts = {}) {
 
 /** Rough progress while streaming: how many question stems have started. */
 export const countStems = (partial = '') => (String(partial).match(/"stem"\s*:/g) || []).length;
+
+const CLUE_WEIGHTS = new Set(['key', 'decisive', 'red_flag']);
+
+/**
+ * Clues as { text, means, weight }. Accepts the older "clue → meaning" strings too. `found`
+ * says whether the clue's words appear in the stem, so the page can highlight them there.
+ */
+export function parseClues(list, stem = '') {
+  const lower = String(stem).toLowerCase();
+  return (Array.isArray(list) ? list : [])
+    .map((c) => {
+      if (typeof c === 'string') {
+        const [text, ...rest] = c.split(/\s*(?:→|->)\s*/);
+        return { text: str(text, 160), means: str(rest.join(' → '), 300), weight: 'key' };
+      }
+      if (!c || typeof c !== 'object') return null;
+      return { text: str(c.text ?? c.clue, 160), means: str(c.means ?? c.meaning, 300), weight: CLUE_WEIGHTS.has(c.weight) ? c.weight : 'key' };
+    })
+    .filter((c) => c && c.text)
+    .map((c) => ({ ...c, found: c.text.length >= 3 && lower.includes(c.text.toLowerCase()) }))
+    .slice(0, 6);
+}
+
+const escHtml = (s) => String(s).replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch]);
+const HL = { key: 'yellow', decisive: 'green', red_flag: 'pink' };
+
+/** The stem as safe HTML with each found clue highlighted (yellow key, green decisive, pink red flag). */
+export function markStem(stem = '', clues = []) {
+  const text = String(stem);
+  const lower = text.toLowerCase();
+  const spans = [];
+  for (const c of clues || []) {
+    if (!c?.text || c.text.length < 3) continue;
+    const at = lower.indexOf(c.text.toLowerCase());
+    if (at < 0) continue;
+    const end = at + c.text.length;
+    if (spans.some((s) => at < s.end && end > s.start)) continue; // never nest or overlap
+    spans.push({ start: at, end, color: HL[c.weight] || 'yellow' });
+  }
+  spans.sort((a, b) => a.start - b.start);
+  let out = '';
+  let pos = 0;
+  for (const s of spans) {
+    out += escHtml(text.slice(pos, s.start)) + `<mark class="qclue hl-${s.color}">${escHtml(text.slice(s.start, s.end))}</mark>`;
+    pos = s.end;
+  }
+  return out + escHtml(text.slice(pos));
+}

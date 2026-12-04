@@ -863,6 +863,11 @@ mark.hl-purple { --hl: #c3b3f288; }
 [data-bs-theme="dark"] mark.hl-blue { --hl: #8fc9f5cc; }
 [data-bs-theme="dark"] mark.hl-pink { --hl: #f7a8c4cc; }
 [data-bs-theme="dark"] mark.hl-purple { --hl: #c3b3f2cc; }
+/* clue highlights in a revealed question stem (not user highlights: no click-to-erase) */
+mark.qclue { background: var(--hl); color: inherit; padding: 0 2px; border-radius: 3px; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
+[data-bs-theme="dark"] mark.qclue { color: #10101a; }
+.rv-margin { margin: 4px 0 16px; }
+.rv-margin li { margin-bottom: 4px; }
 .hl-bar { position: fixed; z-index: 1085; display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-radius: 999px; background: var(--sm-paper); border: 1px solid var(--sm-rule); box-shadow: 0 8px 24px rgba(0, 0, 0, .18); }
 .hl-bar[hidden] { display: none; }
 .hl-ink { width: 30px; height: 30px; border-radius: 50%; border: 2px solid var(--sm-paper); background: var(--ink); box-shadow: 0 0 0 1px var(--sm-rule); cursor: pointer; display: inline-flex; align-items: center; justify-content: center; padding: 0; }
