@@ -16,7 +16,7 @@ flowchart LR
 1. **Composer** collects the message, attachments, pinned page and settings (mode, depth, knowledge mode, policy toggles).
 2. **Retrieval** (browser) searches the learner's chunks and sends the top passages with tags `S1…Sn`, document names and page numbers. Only these passages leave the device.
 3. **Teaching controller** (`ai/teacher/controller.js`) detects intent (spec §78), resolves mode and depth, assembles the system prompt from small policy modules (`ai/teacher/modules.js`), sets a token budget, and enforces **source-locked** mode (refuses with a fixed message when My Library has no support).
-4. **ModelProvider** (`ai/providers/`) exposes `generate`/`stream` for Anthropic, OpenAI-compatible APIs and a demo provider. Adding a provider means one file.
+4. **ModelProvider** (`ai/providers/`) exposes `generate`/`stream` for Anthropic, OpenAI-compatible APIs, Hugging Face (MedGemma) and a demo provider, with per-task selection and an automatic fallback. Adding a provider means one file.
 5. **Renderer** (`frontend/js/render.js`) sanitises output (DOMPurify), renders ```` ```chain ````, ```` ```flashcards ````, ```` ```mermaid ```` and `> [!HIGHYIELD]`-style callouts, validates and repairs Mermaid, and links `[S#]` to the PDF viewer.
 
 ## Teaching layers

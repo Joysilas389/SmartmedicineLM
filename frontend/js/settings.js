@@ -41,8 +41,10 @@ function providerBox() {
     : `<span class="text-warning"><i class="bi bi-exclamation-triangle me-1"></i>Demo mode: no API key set</span>`;
   return `<div class="provider-box">
     <div class="d-flex justify-content-between flex-wrap gap-2"><b>${escapeHtml(m.name)}</b>${status}</div>
-    <div class="text-body-secondary mt-1">Model: <code>${escapeHtml(m.model || 'n/a')}</code> · Images: ${m.vision ? 'supported' : 'not supported'}</div>
-    ${m.configured ? '' : `<div class="mt-2">To connect a real model, add <code>ANTHROPIC_API_KEY</code> (or <code>OPENAI_API_KEY</code> + <code>OPENAI_BASE_URL</code>) in Vercel → Project → Settings → Environment Variables, then redeploy.</div>`}
+    <div class="text-body-secondary mt-1">Model: <code>${escapeHtml(m.model || 'n/a')}</code> · Images: ${m.vision ? 'supported' : m.fallback ? `sent to ${escapeHtml(m.fallback.model)}` : 'not supported'}</div>
+    ${m.questions ? `<div class="text-body-secondary">Question writing: <code>${escapeHtml(m.questions.model)}</code></div>` : ''}
+    ${m.fallback ? `<div class="text-body-secondary">Backup if it is unavailable: <code>${escapeHtml(m.fallback.model)}</code></div>` : ''}
+    ${m.configured ? '' : `<div class="mt-2">To connect a real model, add <code>ANTHROPIC_API_KEY</code>, <code>OPENAI_API_KEY</code> + <code>OPENAI_BASE_URL</code>, or <code>HF_TOKEN</code> + <code>HF_ENDPOINT_URL</code> (MedGemma) in Vercel → Project → Settings → Environment Variables, then redeploy.</div>`}
   </div>`;
 }
 

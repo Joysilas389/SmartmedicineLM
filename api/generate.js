@@ -34,7 +34,7 @@ export default async function handler(req) {
   if (request.error) return json({ error: request.error }, 400);
 
   const headers = { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' };
-  const provider = getProvider(process.env);
+  const provider = getProvider(process.env, 'questions');
 
   if (provider.id === 'demo') {
     // Demo mode: items written for the chosen exam first.
@@ -50,7 +50,7 @@ export default async function handler(req) {
       maxTokens: request.maxTokens,
       temperature: request.temperature,
     });
-    return new Response(stream, { headers: { ...headers, 'x-provider': provider.id } });
+    return new Response(stream, { headers: { ...headers, 'x-provider': provider.servedBy || provider.id } });
   } catch (err) {
     return json({ error: err.message || 'The model request failed.', code: err.code }, err.status || 502);
   }
