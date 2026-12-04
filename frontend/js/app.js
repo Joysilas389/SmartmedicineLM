@@ -13,7 +13,7 @@ import { renderQuestions } from './questions.js';
 import { renderProgress } from './progress.js';
 import { renderKnowledge } from './knowledge.js';
 import { loadKnowledge, reloadKnowledge } from './knowledge-store.js';
-import { initAccount, renderAccountPill } from './account.js';
+import { initAccount, renderAccountPill, earlyAuthScreen } from './account.js';
 import { initLocalFiles, renderBackupPill } from './data-ui.js';
 import { scheduleIndexing, invalidateVectors } from './embeddings.js';
 import { renderWhiteboard } from './whiteboard.js';
@@ -255,6 +255,7 @@ const hideBanner = () => {
 
 async function boot() {
   applyTheme();
+  earlyAuthScreen();
   matchMedia('(prefers-color-scheme: dark)').addEventListener('change', applyTheme);
   applySidebar();
 
@@ -310,7 +311,8 @@ async function boot() {
   document.body.classList.add('ready');
 
   // Everything below is optional: accounts, Excel files, background indexing.
-  await step('accounts', initAccount);
+  // Never leave the app hidden if the account check itself breaks.
+  await step('accounts', initAccount, () => document.documentElement.classList.remove('auth-pending'));
   await step('local files', initLocalFiles);
   document.addEventListener('localfiles:status', renderBackupPill);
   // signing in or out changes whether the backup reminder is needed
