@@ -87,3 +87,12 @@ export function nextRange(total, done, perBatch) {
   const start = done + 1;
   return { start, end: Math.min(total, start + Math.max(1, perBatch) - 1) };
 }
+
+
+/* ------------------------------ references never belong inside a drawing ------------------------------ */
+const CITE_MARK = /\s*\[(?:W|S)\d{1,2}(?:\s*[,;]\s*(?:W|S)\d{1,2})*\]/g;
+/** A drawing label that is really a reference (a URL, an article title with PMC/DOI, a "Sources:" line). */
+export const isReferenceText = (t = '') =>
+  /(https?:\/\/|www\.|\bdoi\b|\bPMC\d|\bPMID\b|\.(?:com|org|gov|net)\b)/i.test(t) || /^\s*(sources?|references?|citations?)\s*[:\-]/i.test(t);
+/** Removes [W#]/[S#] markers from the drawing source (labels stay, markers go). */
+export const stripCitationMarks = (svgSource = '') => String(svgSource).replace(CITE_MARK, '');
