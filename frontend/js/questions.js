@@ -7,7 +7,7 @@
 import { state } from './state.js';
 import { db } from './store.js';
 import { $, $$, escapeHtml, uid, toast, confirmDialog, formatDate } from './ui.js';
-import { parseQuestions, countStems } from './question-parse.js';
+import { parseQuestions, countStems, parseClues, markStem } from './question-parse.js';
 import { graph, records, loadKnowledge, recordEvidence } from './knowledge-store.js';
 import { ERROR_TYPES, mastery, status, bottlenecks, errorBreakdown } from './learner-model.js';
 import { SYSTEMS } from './graph-seed.js';
@@ -475,7 +475,7 @@ function renderSession() {
     <div class="q-nav" id="qNav"></div>
     <article class="q-card">
       <div class="q-meta">${escapeHtml([q.subject, q.system].filter(Boolean).join(' · '))}${q.difficulty ? ` · ${q.difficulty}` : ''}</div>
-      <p class="q-stem">${escapeHtml(q.stem)}</p>
+      <p class="q-stem">${reveal ? markStem(q.stem, parseClues(q.clues, q.stem)) : escapeHtml(q.stem)}</p>
       <div class="q-options" role="radiogroup" aria-label="Answer options">
         ${q.options.map((o) => optionHtml(q, o, a, reveal)).join('')}
       </div>
@@ -653,6 +653,7 @@ function suggestError(q, a) {
 
 /* ============================== reveal (explanations + error analysis) ============================== */
 async function renderReveal(host, q, a) {
+  const clues = parseClues(q.clues, q.stem);
   const chosen = q.options.find((o) => o.id === a.chosen);
   const correct = q.options.find((o) => o.correct);
   const srcChips = (q.sources || [])
@@ -672,9 +673,12 @@ async function renderReveal(host, q, a) {
 
     <section class="rv-section"><h4>Why ${correct.id} is right</h4><p>${escapeHtml(correct.explanation)}</p></section>
 
-    ${q.clues?.length ? `<section class="rv-section"><h4>Clues in the stem</h4><ul class="clue-list">${q.clues.map((c) => `<li>${escapeHtml(c)}</li>`).join('')}</ul></section>` : ''}
+    ${clues.length ? `<div class="callout callout-margin hand rv-margin"><div class="callout-title"><i class="bi bi-pen"></i>Clues decoded</div>
+      <ul>${clues.map((c) => `<li><mark class="qclue hl-${{ decisive: 'green', red_flag: 'pink' }[c.weight] || 'yellow'}">${escapeHtml(c.text)}</mark>${c.means ? `: ${escapeHtml(c.means)}` : ''}</li>`).join('')}</ul></div>` : ''}
 
-    <section class="rv-section"><h4>Mechanism</h4><div class="prose" id="rvChain"></div></section>
+    <section class="rv-section"><h4>First-principles mechanism</h4><div class="prose" id="rvChain"></div></section>
+
+    ${q.synthesis ? `<div class="callout callout-synthesis hand"><div class="callout-title"><i class="bi bi-journal-text"></i>Bedside synthesis</div><p>${escapeHtml(q.synthesis)}</p></div>` : ''}
 
     <section class="rv-section"><h4>Why every other option is wrong</h4>
       <div class="distractors">${q.options
@@ -689,7 +693,14 @@ async function renderReveal(host, q, a) {
         .join('')}</div>
     </section>
 
+    ${q.contrasts?.length ? `<div class="callout callout-differentiation"><div class="callout-title"><i class="bi bi-signpost-split"></i>High-yield contrasts</div>
+      <ul>${q.contrasts.map((c) => `<li><b>Versus ${escapeHtml(c.versus)}:</b> ${escapeHtml(c.difference)}</li>`).join('')}</ul></div>` : ''}
+
+    ${q.therapy ? `<section class="rv-section"><h4>Therapy and rationale</h4><p>${escapeHtml(q.therapy)}</p></section>` : ''}
+
     ${q.highYield ? `<div class="callout callout-highyield"><div class="callout-title"><i class="bi bi-bullseye"></i>${examShort(q.exam || 'step1')} high yield</div><p>${escapeHtml(q.highYield)}</p></div>` : ''}
+
+    ${q.recall?.length ? '<div id="rvRecall"></div>' : ''}
 
     <div class="rv-foot">
       ${srcChips ? `<div class="chip-row">${srcChips}</div>` : ''}
@@ -710,6 +721,10 @@ async function renderReveal(host, q, a) {
     const steps = q.mechanism.split(/\s*(?:→|->|⟶)\s*/).filter(Boolean);
     await renderMessage($('#rvChain', host), steps.length > 1 ? '```chain\n' + steps.join('\n') + '\n```' : q.mechanism, { final: true });
   } else $('#rvChain', host).closest('.rv-section').remove();
+  if (q.recall?.length) {
+    const block = q.recall.map((r) => `Q: ${r.q.replace(/\n/g, ' ')}\nA: ${r.a.replace(/\n/g, ' ')}`).join('\n');
+    await renderMessage($('#rvRecall', host), '```recall\n' + block + '\n```', { final: true });
+  }
 
   $$('[data-err]', host).forEach((b) => b.addEventListener('click', () => classifyError(q, a, b.dataset.err, host)));
   $$('[data-pre]', host).forEach((b) => b.addEventListener('click', () => composeAndSend(`Teach me ${b.dataset.pre} from absolute zero.`)));

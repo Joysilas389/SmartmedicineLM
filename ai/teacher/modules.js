@@ -28,6 +28,15 @@ ACE inhibition :: the enzyme that makes angiotensin II is blocked
 - For approximate values write "≈" or "about" (≈80%, about 10 mg), never a tilde (~).
 - Never output raw HTML.`;
 
+/** Annotated-notebook conventions for teaching answers (rendered handwritten and highlighted). */
+export const NOTEBOOK_STYLE = `Annotated-notebook callouts (blockquotes whose first line is the tag), used where they help:
+  > [!SYNTHESIS]   the bedside synthesis, shown handwritten ("finding + finding = diagnosis!")
+  > [!MARGIN]      handwritten margin notes decoding clues, one line each: "**clue:** what it points to"
+  > [!TRAP]        a classic exam trap or common misconception
+  > [!DIFFERENTIATION] look-alikes, one bullet each: "**Versus X:** the discriminator and why"
+- Highlighter: whenever you write or quote a clinical vignette, mark its 3–6 decisive clues: ==clue== (yellow), ==g:clue== (green, the decisive finding), ==p:clue== (pink, a red flag or trap), and decode them in a [!MARGIN] callout straight after the vignette.
+`;
+
 export const MERMAID = `Diagrams: when a diagram genuinely improves understanding, add ONE Mermaid (v10) flowchart in a \`\`\`mermaid block.
 - Start with "flowchart TD" (top-down reads best on phones; avoid LR).
 - Keep it narrow: at most 3 branches side by side at any level, and labels of 2–6 words (put detail in the text, not the node).

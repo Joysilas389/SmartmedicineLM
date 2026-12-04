@@ -1,6 +1,6 @@
 import * as M from './modules.js';
 import * as P from './pedagogy.js';
-import { prepareBooklet, bookletInstructions, questionsThisTurn } from './booklet.js';
+import { prepareBooklet, bookletInstructions, questionsThisTurn, ACCURACY_CHECKLIST } from './booklet.js';
 import { SPOT_INSTRUCTIONS } from './spot.js';
 import { wantsWeb, webInstructions } from './web.js';
 
@@ -24,12 +24,25 @@ export const DEFAULT_POLICY = Object.freeze({
   ghana_context: false,
 });
 
-export const MODES = ['learn', 'review', 'recall', 'concise', 'standard', 'compare', 'case', 'reexplain', 'explainback', 'image', 'image_quiz', 'image_eval', 'continue', 'booklet', 'spoterror'];
+export const MODES = ['learn', 'review', 'recall', 'concise', 'standard', 'compare', 'case', 'reexplain', 'explainback', 'image', 'image_quiz', 'image_eval', 'continue', 'booklet', 'spoterror', 'vignette'];
 export const DEPTHS = ['quick', 'standard', 'deep', 'comprehensive'];
 export const KNOWLEDGE_MODES = ['hybrid', 'library', 'general'];
 
 export const SOURCE_LOCKED_MESSAGE =
   "I couldn't find enough support for this answer in the selected sources. Try uploading a document that covers this topic, widening the documents selected for this chat, or switching Knowledge to **Hybrid**.";
+
+/**
+ * A pasted exam-style vignette: a patient ("a 64-year-old woman…") plus a question or answer
+ * options, long enough to be a real stem. It gets the annotated case breakdown.
+ */
+export function isPastedVignette(t = '') {
+  const words = t.split(' ').filter(Boolean).length;
+  if (words < 20) return false;
+  if (/\b(give me|write|make|create|generate|simulate) (me )?(a|an|another|some|\d+)\b[^.?]{0,30}\b(case|vignette|question)/.test(t)) return false;
+  const patient = /\b\d{1,3}[- ](year|month|week|day)s?[- ]old\b|\b(newborn|neonate|infant|toddler) (boy|girl|presents|is brought)\b/.test(t);
+  const asks = /\?|\b(which of the following|what is the (most likely|best|next|cause|diagnosis|mechanism))\b/.test(t) || /(^|\s)\(?[a-e][.)]\s+\S/.test(t);
+  return patient && asks;
+}
 
 /**
  * Spec §78: the system must adapt to what was actually asked.
@@ -42,6 +55,7 @@ export function detectIntent(text = '', hasImages = false) {
   if (/absolute zero|from zero|from scratch|know nothing|from the (very )?(beginning|start)|first principles|\bteach me\b/.test(t)) return 'learn';
   if (/\b\d+[- ]?min(ute)?s?\b|\bquick (review|recap|summary)\b|\brecap\b|\breview\b|\brevise\b|\bsummar(y|ise|ize)\b|\bhigh[- ]yield (points|facts)\b/.test(t)) return 'review';
   if (hasImages) return 'image';
+  if (isPastedVignette(t)) return 'vignette';
   // "I don't understand" must never get the same explanation again (master spec §46).
   if (
     /\b(i (still )?(do not|don'?t) (understand|get it|follow)|i ?(am|'m|'?m)? ?(still )?(confused|lost)|still (confused|lost|don'?t get)|makes? no sense|not clear|too (complicated|complex|hard to follow)|explain (it |this |that )?(again|differently|another way|more simply|in simpler)|simpler|say (it|that) (again|differently))\b/.test(t)
@@ -82,6 +96,7 @@ const TOKEN_BUDGET = {
   compare: { quick: 1200, standard: 2500, deep: 4500, comprehensive: 7000 },
   explainback: { quick: 1500, standard: 2500, deep: 3500, comprehensive: 4500 },
   case: { quick: 1200, standard: 2200, deep: 3500, comprehensive: 5000 },
+  vignette: { quick: 3000, standard: 4500, deep: 6500, comprehensive: 9000 },
   reexplain: { quick: 1000, standard: 2000, deep: 3500, comprehensive: 5000 },
   image: { quick: 1500, standard: 3000, deep: 6000, comprehensive: 9000 },
   image_quiz: { quick: 600, standard: 800, deep: 800, comprehensive: 1000 },
@@ -140,7 +155,7 @@ Assume the learner may know nothing about this topic. Follow these layers in ord
 ${M.layersFor(policy, exam).map((l) => `- ${l}`).join('\n')}`;
     case 'review':
       return `MODE: REVIEW. The learner has met this topic before. ${depthLine}
-Skip basic foundations. Focus on the core mechanism (one chain block), high-yield patterns, the classic traps and distractors, and how to tell it apart from its nearest differential. If the learner asked for an N-minute review, size the answer so it can be read in that time. End with 2–3 quick recall questions without answers.`;
+Skip basic foundations. Focus on the core mechanism (one chain block), high-yield patterns, the classic traps and distractors, and how to tell it apart from its nearest differential. If the learner asked for an N-minute review, size the answer so it can be read in that time. End with an active recall check: a fenced block with the language "recall" holding three questions (one "Why…", one "How…", one "What happens if…"), each line "Q: …" followed by its concise answer on a line "A: …" (the page hides the answers until the learner taps).`;
     case 'recall':
       return `MODE: ACTIVE RECALL. Do not teach first and do not reveal answers.
 Ask 3–5 questions of increasing difficulty (comprehension, application with a mini vignette, reconstruction from a finding back to its molecular origin). Number them and stop, inviting the learner to answer.
@@ -149,6 +164,8 @@ When the learner answers in a later turn, evaluate each answer with these headin
       return `MODE: DIRECT ANSWER. The learner asked a focused question. Answer it directly in a short paragraph or a small chain block (under about 250 words). Still explain WHY in one or two sentences. Do not produce a full lesson; offer at the end, in one line, to teach it from zero.`;
     case 'compare':
       return `MODE: COMPARE. ${depthLine}\n${P.COMPARE_MODE}`;
+    case 'vignette':
+      return `MODE: CASE BREAKDOWN. ${depthLine}\n${P.VIGNETTE_BREAKDOWN}`;
     case 'case':
       return `MODE: CLINICAL CASE. ${depthLine}\n${P.CASE_ENGINE}`;
     case 'reexplain':
@@ -267,6 +284,7 @@ export function buildTeachingRequest(body = {}) {
   }
   if (teaching && !lean) parts.push(P.WHY_NOT, P.TERMINOLOGY);
   if (teaching) parts.push(P.UNCERTAINTY);
+  if (teaching && !lean) parts.push(M.NOTEBOOK_STYLE);
   if (full) parts.push(P.HIERARCHY, P.MISCONCEPTIONS, P.ANALOGY, P.CROSS_LINK, P.COGNITIVE_LOAD);
   if (full && depth !== 'quick') parts.push(P.SYNTHESIS, P.TEACHING_LOOP);
   if (policy.mermaid_diagrams && full) parts.push(P.MINDMAP);
@@ -284,6 +302,7 @@ export function buildTeachingRequest(body = {}) {
   if (policy.active_recall && mode === 'learn') parts.push(M.ACTIVE_RECALL_END);
   if (policy.ghana_context) parts.push(M.GHANA);
   if (mode === 'recall' || mode === 'case') parts.push(P.QUESTION_LEVELS);
+  if (mode === 'vignette') parts.push(ACCURACY_CHECKLIST);
   if (full && ['deep', 'comprehensive'].includes(depth)) parts.push(P.RETENTION_PLAN);
   if (full && policy.treatment_mechanism) parts.push(P.GUIDELINE_FLAGS);
   const rotation = P.rotationInstructions(controls.rotation);

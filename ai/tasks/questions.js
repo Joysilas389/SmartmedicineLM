@@ -29,6 +29,12 @@ Item-writing rules:
 - NEVER refer to options by letter anywhere (options are shuffled afterwards). Refer to an option by its content.
 - Medical content must be accurate and consistent with standard US teaching.
 
+Teach like an annotated study booklet:
+- "clues": the 3–5 clues that decide the question. "text" must be copied word for word from the stem (a short phrase, so it can be highlighted there); "weight" is "decisive" for the finding that clinches it, "red_flag" for a trap or danger sign, otherwise "key".
+- "mechanism": first principles, from the organism, molecule or defect to every finding in the stem.
+- "contrasts": 1–2 high-yield look-alikes.
+- "recall": exactly three questions specific to this vignette (one Why, one How, one What happens if), each with a concise answer.
+
 For every option give an explanation:
 - correct option: why it is right in 2–4 sentences (for management questions: why this step, why now).
 - each wrong option: why it is wrong for THIS patient, and "would_be_right_if": the finding or change to the vignette that would make it the right answer.
@@ -45,9 +51,13 @@ Output ONLY valid JSON (no markdown fences, no commentary) of this shape:
    {"text": "...", "correct": true, "explanation": "..."},
    {"text": "...", "correct": false, "explanation": "...", "would_be_right_if": "...", "trap": "differential_confusion"}
  ],
- "clues": ["key clue in the stem → what it points to", "..."],
+ "clues": [{"text": "exact words copied from the stem", "means": "what this clue points to and why", "weight": "key|decisive|red_flag"}],
  "mechanism": "one causal chain written as: step → step → step${exam === 'step1' ? '' : ' (for management questions, the decision chain: finding → diagnosis → risk → action)'}",
  "high_yield": "one-sentence ${e.short} takeaway",
+ "synthesis": "the handwritten bedside synthesis: 'clue + clue + clue = answer!' then 'Remember: …' with the fact that wins this question (at most 2 short sentences)",
+ "contrasts": [{"versus": "a look-alike", "difference": "the single discriminator and the mechanism behind it"}],
+ "therapy": "first-line treatment or next step, why it works (mechanism), and why a tempting alternative fails (1–2 sentences; empty string if treatment is irrelevant)",
+ "recall": [{"q": "Why …?", "a": "…"}, {"q": "How …?", "a": "…"}, {"q": "What happens if …?", "a": "…"}],
  "prerequisites": ["concepts a learner must understand to answer this"],
  "flashcard": {"q": "question that requires reconstruction${exam === 'step1' ? '' : ' or a management decision'}", "a": "concise answer with the reason"},
  "sources": ["S1"]
@@ -115,9 +125,9 @@ export function buildQuestionRequest(body = {}) {
   return {
     system: systemPrompt(exam),
     messages: [{ role: 'user', content: lines.join('\n') }],
-    // Each item carries five explained options, clues, a mechanism and a flashcard:
-    // detailed models use ~1,500 tokens per item, so leave generous headroom.
-    maxTokens: Math.min(32000, 1500 + count * 2600),
+    // Each item carries five explained options, decoded clues, a mechanism, a synthesis,
+    // contrasts, therapy, three recall questions and a flashcard: leave generous headroom.
+    maxTokens: Math.min(32000, 1500 + count * 3400),
     temperature: 0.7,
     count,
     exam,
