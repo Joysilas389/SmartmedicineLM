@@ -25,6 +25,17 @@ Built from the *SmartMedicineLM Engineering Specification* (83 sections). This r
 - **Booklets:** Learn → **Illustrated notes**, or Mode menu → *Make a multi-question booklet…*: choose the topic, 1–150 questions and 1–3 per batch. A progress bar and **Next** button write the following batch; questions are linked by "bridge" lines into one clinical story, never repeat a teaching point, and can spell out every abbreviation and avoid tables.
 - **Print / save as PDF:** one page or the whole booklet with a cover, one question per printed page, recall answers shown.
 
+### Learning tools
+- **Step-through drawings:** illustrations that show a process are built in stages; **Step through** reveals one stage at a time with a caption, **Test me** asks what comes next before revealing it. Printing shows the whole drawing.
+- **Story map:** a booklet's questions as one connected path (diagnosis, organism, and the bridge sentence leading to the next question); tap a stop to jump to its page. Printed after the cover.
+- **Spot the error** (Mode menu): a short explanation with three planted, exam-style mistakes. Tap the sentences you think are wrong, press Check: found, missed (with the correction and why) and false alarms are marked in the browser, and the corrections can become flashcards.
+- **Repair booklet** (Notebook → Mistakes): an illustrated page for each open mistake, built on your own question, with a section on why the option you chose was tempting.
+- **Look-alike pairs** (Flashcards): pairs that questions use as distractors for each other, with the single pivot feature that separates them and why; previewed, then added as cards.
+- **Physiology lab** (Practice, no AI): oxygen–haemoglobin curve (pH, temperature, 2,3-bisphosphoglycerate, carbon monoxide, haemoglobin, fetal haemoglobin), left ventricular pressure–volume loop (preload, afterload, contractility, stiffness, rate) and acid–base (primary disorder, compensation, mixed disorders, anion gap, delta ratio), each with presets and an explanation that follows the sliders.
+- **ECG strips** (Practice, no AI): sixteen generated lead II rhythms on standard paper (heart blocks, atrial fibrillation and flutter, ventricular tachycardia, premature beats, pre-excitation, ST elevation, potassium disorders, long QT); answer choices include the classic look-alike, then the systematic reading, mechanism and exam point.
+- **Case simulator** (Practice): a patient who evolves with time and with your orders, in the style of the Step 3 computer-based case simulations: vital-sign monitor, results that take realistic time, nurse responses, and a scored debrief with the ideal sequence. Resumable on the same device.
+- **Tutor dialogue** (headphones under any answer): the answer rewritten as a short tutor–student conversation, read aloud with two voices, transcript highlighted as it plays; kept with the answer so replaying is free.
+
 ### Phase 2
 
 - **Knowledge graph** (§30): ~340 seeded concepts across 18 systems covering Step 1, Step 2 CK and Step 3 (basic sciences, organ systems, psychiatry, paediatrics, obstetrics & gynecology, surgery & emergency, dermatology, pharmacology, biostatistics, ethics and prevention) with prerequisites and clinical relations (causes, presents with, diagnosed by, treated by, differential of…). Every full lesson returns a hidden structured block that adds new concepts and relations, so the graph grows as you study. Browse it under **Knowledge**, with a map diagram per concept.

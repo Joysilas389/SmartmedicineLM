@@ -12,6 +12,7 @@ import { graph } from './knowledge-store.js';
 import { classifyCard, groupCards, CATEGORIES } from './card-taxonomy.js';
 import { packItems, encodeShare, shareUrl } from './share.js';
 import { interleave } from './notebook-pure.js'; // round-robin across decks
+import { openPairs } from './pairs.js';
 
 const scheduler = () => getScheduler(state.settings.scheduler);
 let session = null;
@@ -83,7 +84,8 @@ export async function renderFlashcards() {
       <h2 class="page-title">Flashcards</h2>
       <p class="page-sub">Mechanism cards from your lessons and missed questions, scheduled with ${scheduler().name} so each comes back just before you'd forget it.</p>
     </div>
-    ${shownDue.length ? `<button class="btn btn-primary" id="startReview" type="button"><i class="bi bi-play-fill me-1"></i>Review ${shownDue.length} due${activeDeck ? ' in this deck' : ''}</button>` : ''}</div>
+    <div class="d-flex gap-2 flex-wrap">${shownDue.length ? `<button class="btn btn-primary" id="startReview" type="button"><i class="bi bi-play-fill me-1"></i>Review ${shownDue.length} due${activeDeck ? ' in this deck' : ''}</button>` : ''}
+      <button class="btn btn-outline-primary" id="pairsBtn" type="button" title="Cards for the pairs that questions use as distractors for each other"><i class="bi bi-intersect me-1"></i>Look-alike pairs</button></div></div>
     <div class="stat-row">
       <div class="stat"><b>${cards.length}</b><span>cards</span></div>
       <div class="stat"><b>${due.length}</b><span>due now</span></div>
@@ -129,6 +131,7 @@ export async function renderFlashcards() {
       renderFlashcards();
     })
   );
+  $('#pairsBtn')?.addEventListener('click', () => openPairs({ onAdded: () => renderFlashcards() }));
   $('#startReview')?.addEventListener('click', () => {
     session = { queue: (activeDeck ? shownDue : interleave(shownDue)).slice(0, 50), shown: false, done: 0, deck: activeDeck };
     renderReview();
