@@ -49,3 +49,20 @@ test('drawing rules forbid references and text crossing outlines', () => {
   assert.match(p, /NO references inside the drawing/);
   assert.match(p, /Text never crosses a shape's outline/);
 });
+
+test('arrow tips land exactly on what they point at', async () => {
+  const { marchToTarget, attachPoint } = await import('../frontend/js/svg-layout.js');
+  const inCircle = (c, r) => (p) => Math.hypot(p.x - c.x, p.y - c.y) <= r;
+  // stops 20 units short of a circle → extended to touch its edge
+  const short = marchToTarget({ x: 0, y: 0 }, { x: 1, y: 0 }, inCircle({ x: 30, y: 0 }, 10));
+  assert.ok(Math.abs(short.x - 20) <= 1 && short.y === 0);
+  // slight overshoot into a circle → pulled back to its edge
+  const over = marchToTarget({ x: 25, y: 0 }, { x: 1, y: 0 }, inCircle({ x: 30, y: 0 }, 10));
+  assert.ok(Math.abs(over.x - 20) <= 1);
+  // a tip deep inside on purpose, or with nothing ahead, is left alone
+  assert.equal(marchToTarget({ x: 100, y: 0 }, { x: 1, y: 0 }, inCircle({ x: 100, y: 0 }, 60)), null);
+  assert.equal(marchToTarget({ x: 0, y: 0 }, { x: 1, y: 0 }, () => false), null);
+  // a moved label's leader leaves from the label's outline, on the side facing the target
+  const p = attachPoint({ x: 100, y: 100, w: 80, h: 20 }, { x: 300, y: 110 });
+  assert.deepEqual(p, { x: 183, y: 110 });
+});

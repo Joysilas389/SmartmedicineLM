@@ -4,7 +4,9 @@
  *  - labels outside the canvas are pulled back in,
  *  - lines sharing a box that collide are re-stacked, and labels wider than the drawing shrink,
  *  - a label cutting across a shape's outline moves just clear of it (or fully inside it),
- *  - labels that collide are moved apart (their leader lines follow),
+ *  - labels that collide are moved apart; their leader lines re-attach to the label's new outline
+ *    while the arrow tip stays on its structure,
+ *  - arrow tips that stop short of (or run into) the structure they point at land exactly on its edge,
  *  - every label gets a paper-coloured halo, so a label crossing a line of the drawing stays readable.
  * The pure collision maths is exported for tests; the DOM part runs in the browser.
  */
@@ -143,36 +145,188 @@ function translate(svg, el, dx, dy) {
 
 const near = (pt, box, d = 26) => pt.x > box.x - d && pt.x < box.x + box.w + d && pt.y > box.y - d && pt.y < box.y + box.h + d;
 
-/** Moves the end of any leader line that touched a label's old position along with the label. */
+/** Canvas ↔ element coordinates (elements may sit inside translated or scaled groups). */
+function toCanvas(svg, el, x, y) {
+  const m = svg.getScreenCTM().inverse().multiply(el.getScreenCTM());
+  const pt = svg.createSVGPoint();
+  pt.x = x;
+  pt.y = y;
+  return pt.matrixTransform(m);
+}
+function toLocal(svg, el, x, y) {
+  const m = el.getScreenCTM().inverse().multiply(svg.getScreenCTM());
+  const pt = svg.createSVGPoint();
+  pt.x = x;
+  pt.y = y;
+  return pt.matrixTransform(m);
+}
+
+/** Leader lines and arrows: stroked lines and unfilled paths, with their two ends in canvas units. */
+function leaders(svg) {
+  const out = [];
+  for (const el of svg.querySelectorAll('line, path, polyline')) {
+    if (el.closest('marker, defs')) continue;
+    if (el.nodeName !== 'line') {
+      const f = el.getAttribute('fill') ?? el.closest('[fill]')?.getAttribute('fill');
+      if (f && f !== 'none') continue; // a filled path is a shape, not a leader
+    }
+    const ends = leaderEnds(el);
+    if (!ends) continue;
+    out.push({ el, a: toCanvas(svg, el, ends.a.x, ends.a.y), b: toCanvas(svg, el, ends.b.x, ends.b.y), local: ends });
+  }
+  return out;
+}
+
+const NUM = /-?\d*\.?\d+(?:e-?\d+)?/gi;
+function leaderEnds(el) {
+  if (el.nodeName === 'line') {
+    const g = (k) => parseFloat(el.getAttribute(k)) || 0;
+    return { a: { x: g('x1'), y: g('y1') }, b: { x: g('x2'), y: g('y2') } };
+  }
+  if (el.nodeName === 'polyline') {
+    const n = (el.getAttribute('points') || '').match(NUM)?.map(Number) || [];
+    return n.length >= 4 ? { a: { x: n[0], y: n[1] }, b: { x: n[n.length - 2], y: n[n.length - 1] } } : null;
+  }
+  const d = el.getAttribute('d') || '';
+  // Only absolute move/line/curve commands have their last pair as the true end point;
+  // relative (lower-case), H/V, arc and closed paths are left alone.
+  const cmds = d.replace(/\d[eE]-?\d/g, '0').match(/[a-zA-Z]/g) || [];
+  if (!cmds.length || cmds.some((c) => !'MLCQST'.includes(c))) return null;
+  const n = d.match(NUM)?.map(Number) || [];
+  return n.length >= 4 ? { a: { x: n[0], y: n[1] }, b: { x: n[n.length - 2], y: n[n.length - 1] } } : null;
+}
+
+/** Writes a new position for one end ('a' = start, 'b' = end) of a leader, in canvas units. */
+function setEnd(svg, L, which, pt) {
+  const el = L.el;
+  const p = toLocal(svg, el, pt.x, pt.y);
+  const fx = p.x.toFixed(1);
+  const fy = p.y.toFixed(1);
+  if (el.nodeName === 'line') {
+    el.setAttribute(which === 'a' ? 'x1' : 'x2', fx);
+    el.setAttribute(which === 'a' ? 'y1' : 'y2', fy);
+  } else {
+    const attr = el.nodeName === 'polyline' ? 'points' : 'd';
+    const src = el.getAttribute(attr) || '';
+    const nums = [...src.matchAll(NUM)];
+    const [ix, iy] = which === 'a' ? [0, 1] : [nums.length - 2, nums.length - 1];
+    const parts = [];
+    let last = 0;
+    nums.forEach((m, i) => {
+      parts.push(src.slice(last, m.index), i === ix ? fx : i === iy ? fy : m[0]);
+      last = m.index + m[0].length;
+    });
+    parts.push(src.slice(last));
+    el.setAttribute(attr, parts.join(''));
+  }
+  L[which] = pt;
+}
+
+/**
+ * After a label moves, the end of every leader that belonged to it is re-attached to the
+ * nearest point on the label's new outline, while the other end (the arrow tip on the
+ * structure) stays exactly where it was.
+ */
 function dragLeaders(svg, oldBox, dx, dy) {
-  const toUser = (el, x, y) => {
-    const m = svg.getScreenCTM().inverse().multiply(el.getScreenCTM());
-    const pt = svg.createSVGPoint();
-    pt.x = x;
-    pt.y = y;
-    return pt.matrixTransform(m);
-  };
-  for (const line of svg.querySelectorAll('line')) {
-    const { sx, sy } = localScale(svg, line);
-    for (const [kx, ky] of [['x1', 'y1'], ['x2', 'y2']]) {
-      const x = parseFloat(line.getAttribute(kx)) || 0;
-      const y = parseFloat(line.getAttribute(ky)) || 0;
-      if (near(toUser(line, x, y), oldBox)) {
-        line.setAttribute(kx, (x + dx / sx).toFixed(1));
-        line.setAttribute(ky, (y + dy / sy).toFixed(1));
-        break;
-      }
+  const newBox = { x: oldBox.x + dx, y: oldBox.y + dy, w: oldBox.w, h: oldBox.h };
+  for (const L of leaders(svg)) {
+    const da = near(L.a, oldBox) ? Math.hypot(L.a.x - (oldBox.x + oldBox.w / 2), L.a.y - (oldBox.y + oldBox.h / 2)) : Infinity;
+    const db = near(L.b, oldBox) ? Math.hypot(L.b.x - (oldBox.x + oldBox.w / 2), L.b.y - (oldBox.y + oldBox.h / 2)) : Infinity;
+    if (da === Infinity && db === Infinity) continue;
+    const which = da <= db ? 'a' : 'b';
+    const other = which === 'a' ? L.b : L.a;
+    setEnd(svg, L, which, attachPoint(newBox, other));
+  }
+}
+
+/** Where a leader should leave a label: the point on the label's outline (padded) nearest the far end. */
+export function attachPoint(box, toward, pad = 3) {
+  const b = { x: box.x - pad, y: box.y - pad, w: box.w + 2 * pad, h: box.h + 2 * pad };
+  const cx = Math.min(Math.max(toward.x, b.x), b.x + b.w);
+  const cy = Math.min(Math.max(toward.y, b.y), b.y + b.h);
+  if (cx > b.x && cx < b.x + b.w && cy > b.y && cy < b.y + b.h) return { x: b.x + b.w / 2, y: toward.y < b.y + b.h / 2 ? b.y : b.y + b.h };
+  return { x: cx, y: cy };
+}
+
+/**
+ * Walks from an arrow tip along the arrow's direction until it meets the structure it points
+ * at (isOn(point) → true), up to maxAhead units forward; if the tip already sits on it, or has
+ * overshot into it, steps back to its edge. Returns the corrected tip, or null to leave it.
+ */
+export function marchToTarget(tip, dir, isOn, { maxAhead = 45, maxBack = 14, step = 1 } = {}) {
+  const len = Math.hypot(dir.x, dir.y) || 1;
+  const ux = dir.x / len;
+  const uy = dir.y / len;
+  const at = (t) => ({ x: tip.x + ux * t, y: tip.y + uy * t });
+  if (isOn(tip)) {
+    // A slight overshoot is pulled back to the edge; a tip well inside is left alone, because
+    // it may point at the inside on purpose (a region of an organ, a nucleus in a cell).
+    for (let t = -step; t >= -maxBack; t -= step) if (!isOn(at(t))) return t === -step ? null : at(t + step);
+    return null;
+  }
+  for (let t = step; t <= maxAhead; t += step) if (isOn(at(t))) return at(t);
+  return null;
+}
+
+/**
+ * Arrow tips land exactly on the structure they point at: a tip that stops short of it is
+ * extended to touch it, and one that runs deep into it is pulled back to its edge. Tips near
+ * a label (an arrow pointing at text) and tips with nothing in line ahead are left alone.
+ */
+function snapArrowTips(svg, labelBoxes) {
+  const vb = svg.viewBox.baseVal;
+  const canvas = vb.width * vb.height;
+  const shapes = [...svg.querySelectorAll('rect, circle, ellipse, polygon, path')].filter((el) => {
+    if (el.closest('marker, defs') || typeof el.isPointInFill !== 'function') return false;
+    const f = el.getAttribute('fill') ?? el.closest('[fill]')?.getAttribute('fill');
+    if (!f || f === 'none' || f === 'transparent') return false;
+    const b = userBox(svg, el);
+    return b && b.w * b.h < canvas * 0.6;
+  });
+  const boxes = new Map(shapes.map((el) => [el, userBox(svg, el)]));
+  for (const L of leaders(svg)) {
+    const el = L.el;
+    const endMarker = el.getAttribute('marker-end') || el.closest('[marker-end]')?.getAttribute('marker-end');
+    const startMarker = el.getAttribute('marker-start') || el.closest('[marker-start]')?.getAttribute('marker-start');
+    for (const [which, has] of [['b', endMarker], ['a', startMarker]]) {
+      if (!has) continue;
+      const tip = L[which];
+      const from = which === 'b' ? directionPoint(svg, el, true) || L.a : directionPoint(svg, el, false) || L.b;
+      if (labelBoxes.some((lb) => near(tip, lb, 10))) continue;
+      // background panels that contain the whole arrow are not what it points at
+      const candidates = shapes.filter((sh) => {
+        const b = boxes.get(sh);
+        return !(near(L.a, b, -1) && near(L.b, b, -1));
+      });
+      const isOn = (pt) => candidates.some((sh) => onShape(svg, sh, boxes.get(sh), pt));
+      // when the tip is already on something, only the smallest shape under it counts as the target
+      const under = candidates
+        .filter((sh) => onShape(svg, sh, boxes.get(sh), tip))
+        .sort((p, q) => boxes.get(p).w * boxes.get(p).h - boxes.get(q).w * boxes.get(q).h)[0];
+      const test = under ? (pt) => onShape(svg, under, boxes.get(under), pt) : isOn;
+      const fixed = marchToTarget(tip, { x: tip.x - from.x, y: tip.y - from.y }, test);
+      if (fixed && Math.hypot(fixed.x - tip.x, fixed.y - tip.y) >= 1.5) setEnd(svg, L, which, fixed);
     }
   }
-  for (const path of svg.querySelectorAll('path')) {
-    const d = path.getAttribute('d') || '';
-    const m = d.match(/^\s*M\s*(-?[\d.]+)[\s,]+(-?[\d.]+)/i);
-    if (!m) continue;
-    const x = parseFloat(m[1]);
-    const y = parseFloat(m[2]);
-    if (!near(toUser(path, x, y), oldBox, 18)) continue;
-    const { sx, sy } = localScale(svg, path);
-    path.setAttribute('d', d.replace(m[0], `M${(x + dx / sx).toFixed(1)} ${(y + dy / sy).toFixed(1)}`));
+}
+
+function onShape(svg, sh, b, pt) {
+  if (!b || !near(pt, b, 1)) return false;
+  const p = toLocal(svg, sh, pt.x, pt.y);
+  const dp = new DOMPoint(p.x, p.y);
+  return sh.isPointInFill(dp) || (typeof sh.isPointInStroke === 'function' && sh.isPointInStroke(dp));
+}
+
+/** A point just before the tip along the drawn path, so a curved arrow keeps its true heading. */
+function directionPoint(svg, el, atEnd) {
+  if (typeof el.getTotalLength !== 'function') return null;
+  try {
+    const len = el.getTotalLength();
+    if (!len) return null;
+    const p = el.getPointAtLength(atEnd ? Math.max(0, len - 8) : Math.min(len, 8));
+    return toCanvas(svg, el, p.x, p.y);
+  } catch {
+    return null;
   }
 }
 
@@ -285,6 +439,9 @@ export function repairSvgLayout(svg, { paper = '#fffdf6' } = {}) {
     translate(svg, it.t, 0, shifts[i]);
     dragLeaders(svg, it.box, 0, shifts[i]);
   });
+
+  // 3b. arrow tips land exactly on what they point at
+  snapArrowTips(svg, items.map((it) => userBox(svg, it.t) || it.box));
 
   // 4. halo: a label that crosses the drawing stays readable
   for (const it of items) {
