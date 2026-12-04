@@ -6,8 +6,12 @@ import { localFiles, backupStatus, downloadBackup, importWorkbook, chooseFolder,
 
 export const initLocalFiles = init;
 
+/** Signed in to an account: the server keeps the copy, so manual backups become optional. */
+const synced = () => Boolean(state.account?.user) && localFiles.kind === 'none';
+const syncedStatus = () => ({ tone: 'ok', text: `Synced to your account (${state.account.user.email || 'signed in'})` });
+
 export function dataSectionHtml() {
-  const st = backupStatus();
+  const st = synced() ? syncedStatus() : backupStatus();
   const kind = localFiles.kind;
   return `<section class="settings-section" id="dataSection">
     <h3>Your data</h3>
@@ -20,6 +24,8 @@ export function dataSectionHtml() {
           ? 'Saved automatically a few seconds after each change, keeping the previous copy as well.'
           : kind === 'folder-paused'
           ? 'Your browser needs permission again after a restart. One tap reconnects it.'
+          : synced()
+          ? 'Your chats, flashcards, progress, documents\' text and settings sync automatically to your account; sign in on any device to continue. An Excel backup is optional, for keeping your own copy.'
           : 'Everything is in this browser only. Save an Excel backup now and then: it also opens in Excel, and you can restore from it after clearing browser data or on a new phone.'
       }</div></div>
     </div>
@@ -80,6 +86,12 @@ export async function dataAction(action, rerender, file) {
 export function renderBackupPill() {
   const pill = $('#backupPill');
   if (!pill) return;
+  if (synced()) {
+    // An account keeps the copy: no backup reminder.
+    pill.hidden = false;
+    pill.innerHTML = `<a class="backup-line" href="#/settings" title="${escapeHtml(syncedStatus().text)}"><i class="sync-dot ok"></i><span class="label">Synced to your account</span></a>`;
+    return;
+  }
   const st = backupStatus();
   if (localFiles.saving) {
     pill.hidden = false;

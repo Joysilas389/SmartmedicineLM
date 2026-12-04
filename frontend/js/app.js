@@ -313,6 +313,8 @@ async function boot() {
   await step('accounts', initAccount);
   await step('local files', initLocalFiles);
   document.addEventListener('localfiles:status', renderBackupPill);
+  // signing in or out changes whether the backup reminder is needed
+  for (const ev of ['account:ready', 'sync:applied', 'account:signedout']) document.addEventListener(ev, renderBackupPill);
   document.addEventListener('localfiles:restored', async (e) => {
     await Promise.all([loadChats(), loadDocuments(), reloadKnowledge()]);
     invalidateIndex();
