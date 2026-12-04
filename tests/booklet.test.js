@@ -108,3 +108,11 @@ test('drawing rules include the panel layout recipe', () => {
   assert.match(t, /PANELS/);
   assert.match(t, /0\.5 × font-size × number of characters/);
 });
+
+test('drawing rules demand real anatomy and forbid metaphor objects', () => {
+  const t = bi2(pb2({ total: 1, style: 'sketch' }));
+  assert.match(t, /REALISM \(non-negotiable\)/);
+  assert.match(t, /no scissors/);
+  assert.match(t, /Histology: real tissue architecture/);
+  assert.match(t, /Embryology: the correct stage/);
+});
