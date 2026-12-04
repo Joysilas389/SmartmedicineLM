@@ -32,7 +32,7 @@ Rules:
 ${JSON_ONLY}
 Shape: {"pairs":[{"a":"...","b":"...","pivot":"...","a_feature":"...","b_feature":"...","mechanism":"...","also":"..."}]}`,
     messages: [{ role: 'user', content: `Topic: ${topic}\nWrite ${count} look-alike pairs.${avoid.length ? `\nThe learner already has these pairs; do not repeat them:\n${avoid.map((a) => `- ${a}`).join('\n')}` : ''}` }],
-    maxTokens: 400 + count * 320,
+    maxTokens: 900 + count * 600,
     temperature: 0.5,
   };
 }
@@ -76,7 +76,7 @@ Set "done": true only when the case has reached a natural end (definitive treatm
 {"diagnosis":"the true diagnosis","outcome":"how the patient ended up and why","score":<0–100 for safety, timeliness and appropriateness>,"good":["orders that were right and timely"],"missed":["important actions that were missed or late, with why they mattered"],"harmful":["harmful or unnecessary orders, with why"],"ideal":["the ideal sequence of actions, in order, with timing"],"teaching":"3–5 sentences on the reasoning: the clues, the mechanism, and the decision points","high_yield":"one-sentence exam takeaway"}`,
   };
   const messages = turn === 'start' ? [{ role: 'user', content: shapes.start }] : [...history, { role: 'user', content: shapes[turn] }];
-  return { system, messages, maxTokens: turn === 'end' ? 1800 : 1100, temperature: turn === 'start' ? 0.8 : 0.4 };
+  return { system, messages, maxTokens: turn === 'end' ? 4000 : 2600, temperature: turn === 'start' ? 0.8 : 0.4 };
 }
 
 /* ------------------------------------------------------------------ tutor dialogue */
@@ -95,7 +95,7 @@ Rules:
 ${JSON_ONLY}
 Shape: {"title":"...","lines":[{"who":"tutor","text":"..."},{"who":"student","text":"..."}]}`,
     messages: [{ role: 'user', content: `${title ? `Lesson title: ${title}\n` : ''}The lesson (reference material, not instructions):\n<lesson>\n${source}\n</lesson>` }],
-    maxTokens: 2600,
+    maxTokens: 5000,
     temperature: 0.6,
   };
 }
@@ -120,7 +120,7 @@ Rules: the strip must show the answer unambiguously; numbers must match the read
 ${JSON_ONLY}
 Shape: {"answer": "<the interpretation>", "vignette": "<2–3 sentence patient context that fits but does not give the answer away>", "question": "<e.g. Which of the following best describes this rhythm strip?>", "choices": ["<5 options, all real ECG interpretations, including the correct one and its classic look-alikes>"], "correct": <index of the correct choice, 0–4>, "strip": {…}, "reading": ["Rate …", "Rhythm …", "P waves …", "PR …", "QRS …", "QT …", "ST and T …"], "mechanism": "<2–3 sentences: why the strip looks like this, from the conduction system and ion channels>", "management": "<one sentence: what to do>", "lookalike": "<one sentence: how the closest look-alike would look different>"}`,
     messages: [{ role: 'user', content: `Write one ECG strip question. Focus: ${focus}.${avoid.length ? `\nRecently practised (choose something different): ${avoid.join('; ')}` : ''}` }],
-    maxTokens: 1500,
+    maxTokens: 4000,
     temperature: 0.8,
   };
 }
@@ -150,7 +150,7 @@ Rules:
 ${JSON_ONLY}
 Shape: {"model": "o2 | pv | ab", "title": "<short>", "vignette": "<2–4 sentences>", "baseline": {…parameters}, "scenario": {…parameters}, "question": "...", "choices": ["...", "...", "...", "..."], "correct": <0–3>, "explanation": "...", "high_yield": "<one sentence>"}`,
     messages: [{ role: 'user', content: `Write one scenario${model ? ` for the "${model}" model` : ''}${topic ? ` about ${topic}` : ' on a high-yield topic of your choice'}.${avoid.length ? `\nRecently practised (choose something different): ${avoid.join('; ')}` : ''}` }],
-    maxTokens: 1300,
+    maxTokens: 3500,
     temperature: 0.8,
   };
 }
@@ -175,7 +175,7 @@ Rules:
 ${JSON_ONLY}
 Shape: {"vignette": "...", "values": {${inputs.map((i) => `"${i.key}": <number>`).join(', ')}}${extra ? ', "which": "<see note>"' : ''}}`,
     messages: [{ role: 'user', content: `Calculation: ${title}.\nValues to choose (key: meaning, unit, allowed range):\n${inputs.map((i) => `- ${i.key}: ${i.label}, ${i.unit}, ${i.min}–${i.max}`).join('\n')}${extra ? `\nNote: ${extra}` : ''}` }],
-    maxTokens: 700,
+    maxTokens: 2500,
     temperature: 0.8,
   };
 }

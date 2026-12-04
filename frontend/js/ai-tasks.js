@@ -124,7 +124,10 @@ export async function generateJson(task, body, { signal, accessCode } = {}) {
   }
   const raw = await res.text();
   const obj = parseJsonObject(raw);
-  if (!obj) throw new Error(/\[\[SM:TRUNCATED\]\]/.test(raw) ? 'The answer was cut off before it finished. Try again.' : 'The model returned something unreadable. Try again.');
+  if (!obj) {
+    const warn = raw.match(/⚠️ (.+)$/m);
+    throw new Error(warn ? warn[1] : /\[\[SM:(TRUNCATED|EMPTY)\]\]/.test(raw) ? 'This one was too long to finish even with extra room. Tap again for a fresh case.' : 'The model returned something unreadable. Tap again for a fresh case.');
+  }
   return obj;
 }
 

@@ -5,6 +5,7 @@
  * function's time-to-first-byte limit; the browser parses and validates it.
  */
 import { getProvider } from '../ai/providers/index.js';
+import { streamToString } from '../ai/providers/base.js';
 import { buildQuestionRequest } from '../ai/tasks/questions.js';
 import { DEMO_QUESTIONS } from '../ai/tasks/demo-questions.js';
 import { TOOL_TASKS } from '../ai/tasks/tools.js';
@@ -65,10 +66,39 @@ async function runTool(body) {
   if (request.error) return json({ error: request.error }, 400);
   const provider = getProvider(process.env, 'questions');
   if (provider.id === 'demo') return json({ error: 'Connect an AI model to use this (Settings → AI explains how).', code: 'DEMO' }, 503);
+  // Answers are buffered so a cut-off one can be retried with double the room before the
+  // learner sees anything; a space every few seconds keeps the connection alive meanwhile
+  // (leading whitespace does not disturb the JSON).
+  const run = (maxTokens) => provider.stream({ system: request.system, messages: request.messages, maxTokens, temperature: request.temperature }).then(streamToString);
+  let first;
   try {
-    const stream = await provider.stream({ system: request.system, messages: request.messages, maxTokens: request.maxTokens, temperature: request.temperature });
-    return new Response(stream, { headers: { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store', 'x-provider': provider.servedBy || provider.id } });
+    first = run(request.maxTokens);
+    await Promise.race([first, new Promise((r) => setTimeout(r, 50))]);
   } catch (err) {
     return json({ error: err.message || 'The model request failed.', code: err.code }, err.status || 502);
   }
+  const enc = new TextEncoder();
+  const out = new ReadableStream({
+    async start(controller) {
+      const ping = setInterval(() => controller.enqueue(enc.encode(' ')), 4000);
+      try {
+        let text = await first;
+        let room = request.maxTokens;
+        for (let attempt = 0; attempt < 2 && isCutOff(text); attempt++) {
+          room = Math.min(16000, room * 2);
+          text = await run(room);
+        }
+        controller.enqueue(enc.encode(text));
+      } catch (err) {
+        controller.enqueue(enc.encode(`\n\n⚠️ ${err.message || 'The model request failed.'}`));
+      } finally {
+        clearInterval(ping);
+        controller.close();
+      }
+    },
+  });
+  return new Response(out, { headers: { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store', 'x-provider': provider.servedBy || provider.id } });
 }
+
+/** Did the model run out of room (partway through, or before writing anything)? */
+export const isCutOff = (text) => /\[\[SM:(TRUNCATED|EMPTY)\]\]/.test(String(text || ''));
