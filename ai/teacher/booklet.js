@@ -1,0 +1,148 @@
+/**
+ * Illustrated notes ("booklet" mode): one self-contained, illustrated study page per question,
+ * in the tradition of shaded medical illustration with handwritten notebook annotations.
+ * Works for a single question (whatever the learner sends: a topic, a concept or a pasted
+ * vignette) or for a multi-question booklet written in batches.
+ *
+ * The browser renders the conventions below: ```svg illustrations (sanitised), ==highlights==,
+ * handwritten callouts ([!MARGIN], [!TRAP], [!SYNTHESIS]) and ```recall self-tests.
+ */
+
+const clampInt = (v, lo, hi, dflt) => {
+  const n = Math.round(Number(v));
+  return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : dflt;
+};
+const cleanLine = (s, max) => String(s ?? '').replace(/[\r\n"`<>]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max);
+
+export const BOOKLET_DEFAULTS = Object.freeze({ illustrate: true, handwritten: true, spellOut: true, noTables: true, audit: true });
+export const STYLES = ['sketch', 'netter'];
+
+/** Validates the booklet controls from the browser. Returns null for a plain single page. */
+export function prepareBooklet(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const total = clampInt(raw.total, 1, 150, 1);
+  const perBatch = clampInt(raw.perBatch, 1, 3, 2);
+  const start = clampInt(raw.start, 1, total, 1);
+  const end = clampInt(raw.end, start, Math.min(total, start + perBatch - 1), Math.min(total, start + perBatch - 1));
+  const opts = { ...BOOKLET_DEFAULTS };
+  for (const k of Object.keys(opts)) if (raw.options && k in raw.options) opts[k] = Boolean(raw.options[k]);
+  return {
+    style: STYLES.includes(raw.style) ? raw.style : 'sketch',
+    topic: cleanLine(raw.topic, 200),
+    total,
+    perBatch,
+    start,
+    end,
+    options: opts,
+    covered: (Array.isArray(raw.covered) ? raw.covered : []).slice(-150).map((t) => cleanLine(t, 120)).filter(Boolean),
+  };
+}
+
+/** How many questions this turn writes (the token budget scales with it). */
+export const questionsThisTurn = (b) => (b ? b.end - b.start + 1 : 1);
+
+const SVG_COMMON = `ILLUSTRATION (one per question): a hand-made scalable vector graphic in a fenced block with the language "svg".
+- Start with <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 560"> and put a <title> with a full-text caption first.
+- Depict the exact mechanism of this question (receptor binding, toxin action, cellular invasion, vascular leakage, granuloma formation, drug target blockade, anatomical relationship…), not a generic picture.
+- Labels: full words. Place them in clear space and join them to their structure with thin leader lines or curved arrows. Labels must never overlap each other, a shape, or the edge of the canvas; keep every label inside x 15–785 and y 20–545; use <tspan> to break long labels over two lines. At most about 12 labels. Number the steps of a process (1, 2, 3…) in small circles when there is a sequence.
+- Allowed elements only: svg, title, defs, linearGradient, radialGradient, stop, filter, feGaussianBlur, feOffset, feMerge, feMergeNode, feDropShadow, g, path, circle, ellipse, rect, line, polyline, polygon, text, tspan, marker. Use presentation attributes, not <style> or CSS classes. No <script>, <image>, <foreignObject>, links or external references.
+- Keep the source compact (roughly 3,000–7,000 characters): use paths and groups, not thousands of points.`;
+
+const SVG_STYLE = {
+  sketch: `ILLUSTRATION STYLE: a hand-drawn VISUAL SKETCH-NOTE, as if drawn with ink and coloured pencils on a notebook page (the page frame and spiral binding are added for you; do not draw them).
+- Background: none or a very light cream rect (#fffdf6). Ink outlines #2b2b3a, stroke-width 2–2.5, stroke-linecap and stroke-linejoin "round". Draw organic, slightly irregular paths for anatomy, cells and organisms (curves, not perfect circles and rectangles).
+- Coloured-pencil fills in soft pastels with fill-opacity 0.75–0.9: tissue pink #f4b6c2, blood red #d9534f, venous blue #8fb3de, lavender #b9a7e0, mucosa coral #f19c86, pus yellow #f7e08a, organism green #9fd3a8, sky #a9cbe8, peach #f9c79a. A light linearGradient on large shapes gives depth.
+- Handwriting everywhere: every <text> uses font-family="Caveat, cursive", fill="#2b2b3a". A title at the top centre, font-size 32, underlined by a hand-drawn path. Labels font-size 21–24, joined to their structure by curved arrows (a <marker> arrowhead).
+- Where it helps discrimination, finish with 2–3 colour-coded comparison boxes along the bottom (rounded rect with a pastel fill and ink border; a handwritten heading, font-size 26, and 2–3 short lines, font-size 21), e.g. the look-alike syndromes and their single discriminator.
+- Accent a key word with a highlighter-style rect behind it (#f7e08a or #a8e6b5, opacity 0.7) and mark a blocked step with a red ✕ (#d9534f).`,
+  netter: `ILLUSTRATION STYLE: shaded medical illustration in the tradition of Frank H. Netter.
+- Shading: define <linearGradient> and <radialGradient> in <defs> and use them for depth (soft highlights, darker edges). Warm anatomical palette: arterial red #b3261e, venous blue #3b5b9a, mucosal coral #e8846b, tissue pink #f2c4c0, exudate yellow #e9c46a, necrotic dark #5a3a2e, immune-cell purple #6a4c93, organism green #4f7d3a, background parchment #fbf6ec.
+- Labels: font-family="Source Sans 3, Arial, sans-serif", font-size 15–18, dark ink #2b2433, straight leader lines (stroke-width 1.2), usually in the left and right margins.`,
+};
+const HANDWRITTEN_RULES = `HANDWRITTEN NOTEBOOK LAYER (the page renders these in handwriting):
+- Highlighter on key clues inside the vignette and text: ==clue== (yellow), ==g:clue== (green, for the decisive finding), ==p:clue== (pink, for a red flag or trap clue). Use them sparingly: the 3–6 clues that matter.
+- > [!MARGIN] blue-ink margin note: one short line per highlighted clue, "clue → what it points to".
+- > [!TRAP] red-ink note for an exam trap or a correction of a common misconception.
+- > [!SYNTHESIS] handwritten bedside synthesis: 4–7 short lines that run the causal chain exposure → virulence or mechanism → presentation → complication (use → between steps).`;
+
+const PAGE_STRUCTURE = (opts) => `PAGE STRUCTURE. Every question is its own self-contained page that starts with a "##" heading and uses these "###" sections in this order. Never merge questions or share an explanation between them, and give the last question the same depth as the first.
+
+## Question N · <full diagnosis> · <full organism, drug or key entity>
+*<organ system or discipline>*
+
+### Clinical vignette
+A USMLE-style stem (age, sex, setting, history, examination with meaningful positives and negatives, key laboratory or imaging values), followed by the question and five answer options A–E as a numbered-free list ("- A. …"). Put each classic clue in **bold** (it is shown underlined, as in an annotated textbook). If the learner pasted their own question, use their stem and options exactly, adding only highlights.${opts.handwritten ? '\nThen a [!MARGIN] callout decoding the highlighted clues.' : ''}
+
+### Answer${opts.audit ? ' and accuracy audit' : ''}
+> [!ANSWER]
+> **<letter>. <full answer>**, with one sentence on why.
+${opts.audit ? '\nIf the source question, its stated answer or its explanation is wrong, ambiguous or outdated, add a > [!CORRECTION] callout that states the error, the correct fact and why. Never invent an error.' : ''}
+
+If one basic-science idea underpins the question (an adhesion protein, opsonisation, a receptor), explain it first in a > [!CONCEPT] callout ("Foundational concept: …") of 2–3 sentences.
+
+### First-principles mechanism
+Step by step from organism or molecule (structure, virulence factor, receptor, enzyme) → host cell or tissue → immune or physiological response → pathology → every clinical and laboratory finding in the vignette. Include one \`\`\`chain block.
+
+${opts.illustrate ? '### Illustration\nThe ```svg block (rules below), followed by one italic sentence telling the reader what to look at.\n' : ''}
+${opts.handwritten ? '### Bedside synthesis\nThe [!SYNTHESIS] callout.\n' : ''}
+### Clinical contrasts and pearls
+${opts.noTables ? 'A > [!DIFFERENTIATION] callout (no tables) with one bullet per key look-alike (2–4): "- **<name> (<its single discriminator>):** how the patient looks different, and the mechanism that explains the difference."' : 'Contrast the key differentials (a small table is acceptable).'} Cover host risk differences, transmission nuances and diagnostic pitfalls where relevant.${opts.handwritten ? ' Add one [!TRAP] callout.' : ''}
+
+### Therapy and prevention
+First-line treatment, its mechanism of action, key adverse effects or contraindications, why tempting alternatives fail, and prevention (vaccine, prophylaxis, infection control) where relevant.
+
+### Active recall check
+A fenced block with the language "recall" holding exactly three mechanism questions specific to this vignette (one "Why…", one "How…", one "What happens if…"), each followed by its concise answer:
+\`\`\`recall
+Q: Why …?
+A: …
+Q: How …?
+A: …
+Q: What happens if …?
+A: …
+\`\`\``;
+
+const SPELL_OUT = `NO ABBREVIATIONS: spell out every organism (Staphylococcus aureus, not S. aureus), structure, receptor, immune mediator, stain, test, syndrome and drug in full, in prose, labels, margin notes and recall questions alike (for example "cyclic adenosine monophosphate", "disseminated intravascular coagulation", "chest radiograph", "polymorphonuclear neutrophils"). Units of measurement (mg, mmol/L, mm³) may stay as symbols.`;
+
+export const ACCURACY_CHECKLIST = `ACCURACY FACTS to enforce whenever they arise (correct the source if it says otherwise):
+- Bullous impetigo: Staphylococcus aureus exfoliative toxin cleaves desmoglein-1 (superficial blisters); non-bullous impetigo is a different presentation.
+- Diphtheria toxin inhibits protein synthesis by adenosine diphosphate-ribosylation of elongation factor-2, not by raising cyclic adenosine monophosphate.
+- Conjugate vaccine carrier proteins include diphtheria toxoid, tetanus toxoid and meningococcal outer-membrane protein complex, not flagellin.
+- Both Gram-positive and Gram-negative bacteria make exotoxins; endotoxin (lipopolysaccharide) belongs to the Gram-negative outer membrane.
+- Rheumatoid arthritis is inflammatory; osteoarthritis is non-inflammatory.
+- Cystine stones form in acidic urine.
+- Sodium hypochlorite (bleach) kills Clostridioides difficile spores; alcohol hand sanitiser does not.
+- Absent human leukocyte antigen-DR expression means major histocompatibility complex class II deficiency, not human immunodeficiency virus infection; infants are diagnosed with human immunodeficiency virus by nucleic acid testing because maternal immunoglobulin G crosses the placenta.
+- Recovery from acute hepatitis B: immunoglobulin G antibody to core antigen together with surface antibody.
+- Cytomegalovirus retinitis typically occurs below 50 helper T lymphocytes per cubic millimetre.
+- Invasive aspergillosis: voriconazole (or isavuconazole) first line; amphotericin B is an alternative.`;
+
+/** Builds the booklet-mode instructions for this turn. */
+export function bookletInstructions(booklet, { continuing = false } = {}) {
+  const opts = booklet?.options || BOOKLET_DEFAULTS;
+  const parts = [
+    `MODE: ILLUSTRATED NOTES. You are writing pages of a publication-quality, illustrated study notebook for USMLE-style preparation. Teach from first principles for medical students, residents and international medical graduates, assuming no prior knowledge of the topic. Aim for conceptual understanding and long-term retention, not rote memorisation.`,
+    PAGE_STRUCTURE(opts),
+  ];
+  if (opts.illustrate) parts.push(SVG_COMMON, SVG_STYLE[booklet?.style || 'sketch'], 'The rule against raw HTML still holds everywhere else: SVG markup is allowed only inside ```svg fences.');
+  if (opts.handwritten) parts.push(HANDWRITTEN_RULES);
+  if (opts.spellOut) parts.push(SPELL_OUT);
+  if (opts.noTables) parts.push('No tables anywhere on these pages.');
+  if (opts.audit) parts.push(ACCURACY_CHECKLIST);
+  parts.push('Do not add a progress line, a preface, a table of contents or closing remarks: start directly with the first "## Question" heading and stop after the last page\'s recall block. Do not add a flashcards block or a concepts block.');
+
+  if (continuing) {
+    parts.push('Your previous output was cut off by the length limit. Continue exactly where it stopped, in the same format. Do not repeat finished parts. If it stopped inside a fenced block (svg, chain or recall), start that block again from its opening fence and write it completely.');
+  } else if (!booklet || booklet.total === 1) {
+    parts.push('Write ONE page (Question 1) about what the learner sent: if they pasted a question, annotate and teach that exact question; if they named a topic or concept, write the single best high-yield vignette that teaches it.');
+  } else {
+    const covered = booklet.covered.length
+      ? `\nQuestions already written (do not repeat their diagnosis or main teaching point):\n${booklet.covered.map((t, i) => `- ${t}`).join('\n')}`
+      : '';
+    parts.push(
+      `BOOKLET: "${booklet.topic || 'the learner\'s topic'}", ${booklet.total} questions in total. In this turn write questions ${booklet.start} to ${booklet.end} only (number them exactly so), each in full. Across the booklet, cover the topic's highest-yield organisms, mechanisms and presentations without repeating a teaching point, moving from foundational to integrative, and order the questions so they tell one connected clinical story (skin → throat → heart, for example).
+After the recall block of every page except question ${booklet.total}, add a > [!BRIDGE] callout: one sentence that leads from this page into the next question's topic ("What happens when that same toxin enters a newborn's bloodstream instead of staying on the face?").${covered}`,
+    );
+  }
+  return parts.join('\n\n');
+}

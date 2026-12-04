@@ -6,6 +6,7 @@
 import { examShort } from './exams.js';
 import { escapeHtml } from './ui.js';
 import { validateMermaid } from './validators.js';
+import { HIGHLIGHT_RE, HIGHLIGHT_COLORS, extractSvg, namespaceSvgIds, SVG_PURIFY, isExternalRef, parseRecall } from './booklet-pure.js';
 
 let mermaidReady = false;
 let diagramSeq = 0;
@@ -39,6 +40,24 @@ if (globalThis.window?.marked) {
       },
     },
   });
+  // Highlighter: ==clue== (yellow), ==g:clue== green, ==p:clue== pink, ==b:clue== blue.
+  window.marked.use({
+    extensions: [
+      {
+        name: 'highlight',
+        level: 'inline',
+        start: (src) => src.indexOf('=='),
+        tokenizer(src) {
+          const m = HIGHLIGHT_RE.exec(src);
+          if (!m) return undefined;
+          return { type: 'highlight', raw: m[0], color: HIGHLIGHT_COLORS[m[1] || 'y'], tokens: this.lexer.inlineTokens(m[2]) };
+        },
+        renderer(token) {
+          return `<mark class="hl hl-${token.color}">${this.parser.parseInline(token.tokens)}</mark>`;
+        },
+      },
+    ],
+  });
 }
 
 const CALLOUTS = {
@@ -49,6 +68,15 @@ const CALLOUTS = {
   NOTE: { cls: 'note', icon: 'bi-info-circle', title: 'Note' },
   CHECK: { cls: 'check', icon: 'bi-patch-check', title: 'Check the current guideline' },
   WARNING: { cls: 'clinical', icon: 'bi-exclamation-triangle', title: 'Caution' },
+  // Illustrated notes: handwritten notebook layer and page furniture.
+  MARGIN: { cls: 'margin hand', icon: 'bi-pen', title: 'Margin notes' },
+  TRAP: { cls: 'trap hand', icon: 'bi-exclamation-octagon', title: 'Exam trap' },
+  SYNTHESIS: { cls: 'synthesis hand', icon: 'bi-journal-text', title: 'Bedside synthesis' },
+  CORRECTION: { cls: 'correction', icon: 'bi-shield-exclamation', title: 'Accuracy correction' },
+  ANSWER: { cls: 'answer', icon: 'bi-check2-circle', title: 'Answer' },
+  CONCEPT: { cls: 'concept', icon: 'bi-lightbulb', title: 'Foundational concept' },
+  DIFFERENTIATION: { cls: 'differentiation', icon: 'bi-signpost-split', title: 'Clinical differentiation' },
+  BRIDGE: { cls: 'bridge', icon: 'bi-arrow-right-circle', title: 'Bridge to the next question' },
 };
 
 /**
@@ -56,7 +84,7 @@ const CALLOUTS = {
  * Returns { citedTags } for the citation validator.
  */
 const TRUNC_RE = /\n*(\[\[SM:TRUNCATED\]\]|> \[!NOTE\]\n> This answer reached the length limit\.[^\n]*)\s*$/;
-const SPECIAL_BLOCKS = ['mermaid', 'chain', 'flashcards', 'concepts'];
+const SPECIAL_BLOCKS = ['mermaid', 'chain', 'flashcards', 'concepts', 'svg', 'recall'];
 
 /**
  * Handles answers cut off by the model's output limit: removes the marker, and
@@ -82,7 +110,7 @@ export function prepareText(raw = '') {
   return { text, truncated, cutBlock };
 }
 
-export async function renderMessage(el, raw, { final = false, sources = [] } = {}) {
+export async function renderMessage(el, raw, { final = false, sources = [], booklet = false } = {}) {
   const { text, truncated, cutBlock } = prepareText(raw);
   const html = window.marked ? window.marked.parse(text || '') : escapeHtml(text).replace(/\n/g, '<br>');
   el.innerHTML = window.DOMPurify ? window.DOMPurify.sanitize(html, { USE_PROFILES: { html: true } }) : html;
@@ -95,6 +123,8 @@ export async function renderMessage(el, raw, { final = false, sources = [] } = {
     if (lang === 'concepts') pre.remove(); // machine-readable knowledge-graph block, not for display
     else if (lang === 'chain') pre.replaceWith(buildChain(code.textContent));
     else if (lang === 'flashcards') pre.replaceWith(final ? buildDeck(code.textContent) : pending('Building flashcards…'));
+    else if (lang === 'svg') pre.replaceWith(final ? buildIllustration(code.textContent) : pending('Illustrating…'));
+    else if (lang === 'recall') pre.replaceWith(final ? buildRecall(code.textContent) : pending('Writing the recall check…'));
     else if (lang === 'mermaid') {
       if (!final) pre.replaceWith(pending('Drawing diagram…'));
       else {
@@ -104,9 +134,10 @@ export async function renderMessage(el, raw, { final = false, sources = [] } = {
       }
     }
   }
+  if (booklet) paginate(el);
   const citedTags = enhanceCitations(el, sources);
   if (final && truncated && cutBlock !== 'concepts') {
-    const what = { mermaid: 'a diagram', chain: 'a causal chain', flashcards: 'the flashcards' }[cutBlock];
+    const what = { mermaid: 'a diagram', chain: 'a causal chain', flashcards: 'the flashcards', svg: 'an illustration', recall: 'the recall check' }[cutBlock];
     const box = document.createElement('div');
     box.className = 'callout callout-note truncated-note';
     box.innerHTML = `<div class="callout-title"><i class="bi bi-scissors"></i>Answer cut off</div>
@@ -426,5 +457,115 @@ export function extractConceptBlock(text = '') {
     return obj && typeof obj.concept === 'string' ? obj : null;
   } catch {
     return null;
+  }
+}
+
+
+/* ---- illustrated notes ---- */
+let svgSeq = 0;
+
+/** A model-drawn illustration, sanitised: shapes, gradients and text only, nothing external. */
+function buildIllustration(src) {
+  const host = document.createElement('div');
+  host.className = 'diagram netter';
+  const fail = (why) => {
+    host.innerHTML = `<div class="diagram-pending">${why}</div>`;
+    return host;
+  };
+  const raw = extractSvg(src);
+  if (!raw) return fail('This illustration could not be drawn.');
+  const prefix = `il${Date.now().toString(36)}${svgSeq++}`;
+  const clean = window.DOMPurify ? window.DOMPurify.sanitize(namespaceSvgIds(raw, prefix), SVG_PURIFY) : '';
+  const tmp = document.createElement('div');
+  tmp.innerHTML = clean;
+  const svg = tmp.querySelector('svg');
+  if (!svg) return fail('This illustration could not be drawn.');
+  for (const n of svg.querySelectorAll('*')) for (const a of [...n.attributes]) if (isExternalRef(a.value)) n.removeAttribute(a.name);
+  if (!svg.getAttribute('viewBox')) {
+    const w = parseFloat(svg.getAttribute('width')) || 800;
+    const h = parseFloat(svg.getAttribute('height')) || 520;
+    svg.setAttribute('viewBox', `0 0 ${w} ${h}`);
+  }
+  svg.removeAttribute('width');
+  svg.removeAttribute('height');
+  const caption = svg.querySelector('title')?.textContent.trim() || 'Illustration';
+  // Sketch-notes (handwritten labels) sit on a spiral notebook page, with a gentle pencil wobble.
+  const sketch = /caveat/i.test(raw);
+  if (sketch) {
+    host.classList.add('sketch');
+    const NS = 'http://www.w3.org/2000/svg';
+    const defs = document.createElementNS(NS, 'defs');
+    defs.innerHTML = `<filter id="${prefix}-pencil" x="-2%" y="-2%" width="104%" height="104%"><feTurbulence type="fractalNoise" baseFrequency="0.035" numOctaves="2" seed="7" result="n"/><feDisplacementMap in="SourceGraphic" in2="n" scale="1.8" xChannelSelector="R" yChannelSelector="G"/></filter>`;
+    const g = document.createElementNS(NS, 'g');
+    g.setAttribute('filter', `url(#${prefix}-pencil)`);
+    for (const child of [...svg.childNodes]) if (child.nodeName !== 'title' && child.nodeName !== 'defs') g.appendChild(child);
+    svg.appendChild(defs);
+    svg.appendChild(g);
+  }
+  svg.setAttribute('role', 'img');
+  svg.setAttribute('aria-label', caption);
+  host.innerHTML = `<div class="diagram-bar"><span><i class="bi bi-brush me-1"></i>${sketch ? 'Visual sketch-note' : 'Illustration'}</span>
+    <span><button class="btn-icon" type="button" data-diagram="expand" aria-label="Expand illustration"><i class="bi bi-arrows-fullscreen"></i></button></span></div>
+    <div class="diagram-body"></div><div class="diagram-hint netter-hint"><i class="bi bi-arrows"></i> Swipe to see the whole drawing, or tap <i class="bi bi-arrows-fullscreen"></i></div><div class="netter-caption"></div>`;
+  host.querySelector('.diagram-body').appendChild(svg);
+  host.querySelector('.netter-caption').textContent = caption;
+  host._source = raw;
+  return host;
+}
+
+/** Three mechanism questions with their answers hidden until tapped (shown when printed). */
+function buildRecall(src) {
+  const cards = parseRecall(src);
+  const box = document.createElement('div');
+  box.className = 'recall-box';
+  if (!cards.length) {
+    box.innerHTML = `<pre>${escapeHtml(src)}</pre>`;
+    return box;
+  }
+  box._cards = cards.map((c) => ({ q: c.q, a: c.a, type: 'Mechanism' }));
+  box.innerHTML = `<div class="recall-head"><span class="hand"><i class="bi bi-lightbulb me-1"></i>Active recall check</span>
+      <button class="btn btn-sm btn-outline-primary" data-action="save-cards" type="button"><i class="bi bi-plus-lg me-1"></i>Add to my deck</button></div>
+    <ol class="recall-qs">${cards.map((c) => `<li>${escapeHtml(c.q)}</li>`).join('')}</ol>
+    <details class="recall-answers"><summary>Answers</summary><ol>${cards.map((c) => `<li>${escapeHtml(c.a)}</li>`).join('')}</ol></details>`;
+  return box;
+}
+
+/** Splits a booklet answer into one page per "## Question N" heading. */
+export function paginate(root) {
+  const nodes = [...root.childNodes];
+  let page = null;
+  for (const n of nodes) {
+    if (n.nodeType === 1 && n.tagName === 'H2' && /^\s*Question\s+\d+/i.test(n.textContent)) {
+      page = document.createElement('section');
+      page.className = 'booklet-page';
+      root.insertBefore(page, n);
+      const m = n.textContent.match(/^\s*Question\s+(\d+)\s*[·:.\-–—]?\s*(.*)$/i);
+      const parts = (m?.[2] || '').split(/\s+·\s+/).filter(Boolean);
+      n.className = 'page-head';
+      n.innerHTML = `<span class="page-num">${m ? m[1] : ''}</span><span class="page-titles">${parts.map((p, i) => `<span class="${i ? 'page-sub-title' : 'page-title'}">${escapeHtml(p)}</span>`).join('')}</span>`;
+    }
+    if (page) page.appendChild(n);
+  }
+  // The vignette (and its margin notes) sits in a box, as in an annotated question book.
+  for (const h of root.querySelectorAll('.booklet-page > h3')) {
+    if (!/vignette/i.test(h.textContent)) continue;
+    const box = document.createElement('div');
+    box.className = 'vignette-box';
+    let n = h.nextSibling;
+    while (n && !(n.nodeType === 1 && (n.tagName === 'H3' || n.tagName === 'H2'))) {
+      const next = n.nextSibling;
+      box.appendChild(n);
+      n = next;
+    }
+    h.after(box);
+    // margin notes float at the top of the box, beside the stem they decode
+    const note = box.querySelector('.callout-margin');
+    if (note) box.prepend(note);
+  }
+  // Margin notes sit beside the vignette they decode: move each one up to just after its section heading.
+  for (const note of root.querySelectorAll('.booklet-page .callout-margin')) {
+    let prev = note.previousElementSibling;
+    while (prev && prev.tagName !== 'H3' && !prev.classList.contains('page-head')) prev = prev.previousElementSibling;
+    if (prev) prev.after(note);
   }
 }

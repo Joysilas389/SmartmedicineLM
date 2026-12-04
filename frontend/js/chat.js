@@ -15,6 +15,8 @@ import { search } from './retrieval.js';
 import { imageForModel, classifyFile } from './ingestion.js';
 import { uploadFiles } from './library.js';
 import { addCards } from './flashcards.js';
+import { openBookletSetup, bookletOpening, bookletBarHtml, printPages } from './booklet.js';
+import { questionHeadings, questionsDone, nextRange } from './booklet-pure.js';
 
 const els = {};
 const composer = { images: [], pinned: null, uploads: new Map(), imageKind: 'auto', imageTask: 'explain' };
@@ -32,9 +34,9 @@ const IMAGE_KIND_OPTIONS = [
 let lastRequest = null;
 
 const BRAND_SVG = document.querySelector('.brand-mark')?.innerHTML || '';
-const MODE_LABEL = { auto: 'Auto', learn: 'Learn', review: 'Review', recall: 'Active recall' };
+const MODE_LABEL = { auto: 'Auto', learn: 'Learn', review: 'Review', recall: 'Active recall', booklet: 'Illustrated' };
 const KNOW_LABEL = { hybrid: 'Hybrid', library: 'My library', general: 'General' };
-const TAG_LABEL = { learn: 'Learn', review: 'Review', recall: 'Active recall', concise: 'Direct answer', standard: 'Explain', image: 'Image', image_quiz: 'Image practice', image_eval: 'Image feedback', continue: 'Continued', offline: 'Offline · your material' };
+const TAG_LABEL = { learn: 'Learn', review: 'Review', recall: 'Active recall', concise: 'Direct answer', standard: 'Explain', image: 'Image', image_quiz: 'Image practice', image_eval: 'Image feedback', continue: 'Continued', offline: 'Offline · your material', booklet: 'Illustrated notes' };
 
 export function currentChat() {
   return state.chats.find((c) => c.id === state.currentChatId) || null;
@@ -102,6 +104,13 @@ export function initChat() {
 
   // composer controls
   $$('input[name="mode"]').forEach((r) => r.addEventListener('change', () => saveSettings({ mode: r.value })));
+  $('#bookletBtn')?.addEventListener('click', () => {
+    bootstrap.Dropdown.getInstance($('#modeBtn'))?.hide();
+    const typed = els.input.value.trim();
+    els.input.value = '';
+    autosize();
+    openBooklet(typed);
+  });
   $$('input[name="depth"]').forEach((r) => r.addEventListener('change', () => saveSettings({ depth: r.value })));
   $$('input[name="knowledge"]').forEach((r) => r.addEventListener('change', () => saveSettings({ knowledgeMode: r.value })));
   buildPolicyMenu();
@@ -384,10 +393,13 @@ export function updateTopbar() {
 }
 
 /** Used by Learn, the viewer and the library to start a prompt programmatically. */
-export async function composeAndSend(text, { pinned = null, images = [], newChat = true, docIds = null, imageTask = null, imageKind = null, explainBack = false } = {}) {
-  location.hash = '#/chat';
+export async function composeAndSend(text, { pinned = null, images = [], newChat = true, docIds = null, imageTask = null, imageKind = null, explainBack = false, booklet = null, bookletTurn = null } = {}) {
+  if (!newChat && state.currentChatId) location.hash = `#/chat/${state.currentChatId}`;
+  else location.hash = '#/chat';
   await new Promise((r) => setTimeout(r, 0));
   if (newChat) startNewChat({ focus: false });
+  composer.newBooklet = booklet;
+  composer.bookletTurn = bookletTurn;
   if (docIds) state.pendingScope = docIds;
   composer.pinned = pinned;
   composer.images.push(...images);
@@ -458,6 +470,12 @@ async function send() {
       archived: false,
       docIds: state.pendingScope,
     };
+    if (composer.newBooklet) {
+      const b = composer.newBooklet;
+      chat.booklet = { topic: b.topic.replace(/\s+/g, ' ').slice(0, 200), total: b.total, perBatch: b.perBatch, style: b.style || 'sketch', options: b.options };
+      if (b.total > 1) chat.title = `Booklet · ${chat.booklet.topic.length > 40 ? chat.booklet.topic.slice(0, 38).replace(/\s\S*$/, '') + '…' : chat.booklet.topic}`;
+      composer.bookletTurn = b.total > 1 ? nextRange(b.total, 0, b.perBatch) : true;
+    }
     state.pendingScope = null;
     state.chats.unshift(chat);
     await db.put('chats', chat);
@@ -486,6 +504,7 @@ async function send() {
     imageKind: images.length ? imageKind : undefined,
     imageTask: imageTask || undefined,
     explainBack: explainBack || undefined,
+    bookletTurn: composer.bookletTurn || undefined,
     context: pinned
       ? `${pinned.title}, p. ${pinned.page}`
       : images.length && (imageKind !== 'auto' || imageTask === 'quiz')
@@ -493,6 +512,8 @@ async function send() {
       : '',
     createdAt: Date.now(),
   };
+  composer.newBooklet = null;
+  composer.bookletTurn = null;
   await db.put('messages', userMsg);
   els.input.value = '';
   autosize();
@@ -543,11 +564,22 @@ async function runAssistant(chat, userMsg, images, pinned) {
   const lastAi = earlier.filter((m) => m.role === 'assistant').at(-1);
   const imageEval = !images.length && lastAi?.mode === 'image_quiz';
   const imageSource = imageEval ? earlier.filter((m) => m.role === 'user' && m.imageData?.length).at(-1) : null;
-  const history = earlier.map((m) => ({
+  // Illustrated notes / booklets: every page stands alone, so a new batch sends only the request
+  // (plus the titles already written); "Continue" sends the END of the answer that was cut off.
+  const continuing = /^(please )?(continue|carry on|keep going|go on)\b/i.test(userMsg.content.trim()) && userMsg.content.split(/\s+/).length <= 12;
+  const bookletMode = Boolean(userMsg.bookletTurn) || (s.mode === 'booklet' && !images.length);
+  const lastAiId = lastAi?.id;
+  const history = (bookletMode && !continuing ? [] : earlier).map((m) => ({
     role: m.role,
-    content: m.role === 'assistant' ? m.content.slice(0, 6000) : m.content,
+    content: m.role === 'assistant' ? (continuing && m.id === lastAiId ? `[…earlier part omitted…]\n${m.content.slice(-9000)}` : m.content.slice(0, 6000)) : m.content,
     ...(imageSource && m.id === imageSource.id ? { images: m.imageData } : {}),
   }));
+  let bookletControls = null;
+  if (bookletMode && chat.booklet && userMsg.bookletTurn && userMsg.bookletTurn !== true) {
+    const all = await chatMessages(chat.id);
+    const covered = all.filter((m) => m.role === 'assistant' && m.mode === 'booklet' && m.id !== aiMsg.id).flatMap((m) => questionHeadings(m.content).map((h) => h.title));
+    bookletControls = { ...chat.booklet, topic: chat.booklet.topic, start: userMsg.bookletTurn.start, end: userMsg.bookletTurn.end, covered };
+  } else if (bookletMode && chat.booklet) bookletControls = { ...chat.booklet, total: 1, start: 1, end: 1, covered: [] };
   // ---- prerequisite engine (spec §29) ----
   let prereq = null;
   try {
@@ -573,7 +605,8 @@ async function runAssistant(chat, userMsg, images, pinned) {
     messages: [...history, { role: 'user', content: userMsg.content, images: images.map(({ mediaType, data }) => ({ mediaType, data })) }],
     sources: sources.map(({ tag, docName, page, section, text }) => ({ tag, docName, page, section, text })),
     controls: {
-      mode: s.mode,
+      mode: bookletMode ? 'booklet' : s.mode,
+      booklet: bookletControls || undefined,
       depth: s.depth,
       knowledgeMode: s.knowledgeMode,
       exam: s.exam || 'step1',
@@ -596,7 +629,7 @@ async function runAssistant(chat, userMsg, images, pinned) {
   let renderTimer = null;
   const paint = async (final) => {
     const stick = nearBottom();
-    await renderMessage(body, text, { final, sources });
+    await renderMessage(body, text, { final, sources, booklet: aiMsg.mode === 'booklet' });
     if (stick) scrollToBottom();
   };
 
@@ -705,7 +738,8 @@ async function runAssistant(chat, userMsg, images, pinned) {
     return;
   }
 
-  const { citedTags } = await renderMessage(body, text, { final: true, sources });
+  const { citedTags } = await renderMessage(body, text, { final: true, sources, booklet: aiMsg.mode === 'booklet' });
+  if (aiMsg.mode === 'booklet') aiMsg.bookletTurn = userMsg.bookletTurn || true;
   const check = checkCitations(citedTags, sources);
   const used = sources.filter((s2) => check.valid.includes(s2.tag));
   aiMsg.sources = (used.length ? used : sources).map(({ tag, docId, docName, page, section, text: t }) => ({ tag, docId, docName, page, section, snippet: t.slice(0, 280) }));
@@ -732,10 +766,22 @@ async function runAssistant(chat, userMsg, images, pinned) {
     markDeckAdded(deckEl, n);
     if (n) toast(`${n} flashcard${n === 1 ? '' : 's'} added to your deck.`, 'success', 2500);
   }
+  if (aiMsg.mode === 'booklet' && state.settings.autoAddCards !== false) {
+    const boxes = [...node.querySelectorAll('.recall-box')].filter((b) => b._cards?.length);
+    let n = 0;
+    for (const b of boxes) {
+      const added = await addCards(b._cards, { chatId: chat.id, topic: chat.booklet?.topic || chat.title?.replace(/ — .*/, '') || '', source: 'lesson' });
+      n += added;
+      markDeckAdded(b, added);
+    }
+    if (boxes.length) aiMsg.cardsAdded = true;
+    if (n) toast(`${n} recall card${n === 1 ? '' : 's'} added to your deck.`, 'success', 2500);
+  }
   aiMsg.cost = estimateCost(JSON.stringify(payload.messages).length + SYSTEM_PROMPT_CHARS, text.length, state.settings.prices || undefined);
   renderCost(node, aiMsg);
   await db.put('messages', aiMsg);
   await updateChat(chat, {});
+  if (aiMsg.mode === 'booklet') await renderBookletBar(node, aiMsg);
   if (nearBottom()) scrollToBottom();
 }
 
@@ -763,6 +809,7 @@ async function appendMessage(m, { streaming = false } = {}) {
       <div class="msg-prereq"></div>
       <div class="prose">${streaming ? '<div class="thinking" aria-label="Thinking"><span></span><span></span><span></span></div>' : ''}</div>
       <div class="msg-sources"></div>
+      <div class="msg-booklet"></div>
       <div class="msg-check"></div>
       <div class="msg-actions">
         <button class="msg-act" data-action="reexplain" title="Explain this differently"><i class="bi bi-arrow-repeat"></i><span>Explain differently</span></button>
@@ -774,13 +821,13 @@ async function appendMessage(m, { streaming = false } = {}) {
     if (!streaming) {
       const body = el.querySelector('.prose');
       if (m.error && !m.content) body.innerHTML = `<div class="msg-error"><strong>Couldn't get a response.</strong> ${escapeHtml(m.error)}</div>`;
-      else await renderMessage(body, m.content, { final: true, sources: m.sources || [] });
+      else await renderMessage(body, m.content, { final: true, sources: m.sources || [], booklet: m.mode === 'booklet' });
       renderSources(el, m);
       renderPrereq(el, m);
       renderLessonCheck(el, m);
       renderCost(el, m);
       if (m.role === 'assistant' && !m.error) {
-        if (m.cardsAdded) markDeckAdded(el.querySelector('.fc-deck'));
+        if (m.cardsAdded) el.querySelectorAll('.fc-deck, .recall-box').forEach((d) => markDeckAdded(d));
         enableHighlighting(body, `msg:${m.id}`);
         addSectionDials(body);
         addSourcesToggle(el, m);
@@ -788,7 +835,53 @@ async function appendMessage(m, { streaming = false } = {}) {
     }
   }
   els.thread.appendChild(el);
+  if (!streaming && m.role === 'assistant' && m.mode === 'booklet' && !m.error) renderBookletBar(el, m);
   return el;
+}
+
+/* ---- illustrated notes & booklets ---- */
+/** Progress / Next / Print under a booklet answer. In a booklet chat only the newest answer carries the bar. */
+async function renderBookletBar(node, m) {
+  const box = node.querySelector('.msg-booklet');
+  if (!box) return;
+  const chat = state.chats.find((c) => c.id === m.chatId);
+  if (!chat?.booklet || chat.booklet.total <= 1) {
+    box.innerHTML = bookletBarHtml({ total: 1 });
+    return;
+  }
+  const all = (await chatMessages(chat.id)).filter((x) => x.role === 'assistant' && x.mode === 'booklet' && x.content);
+  if (all.at(-1)?.id !== m.id) {
+    box.innerHTML = '';
+    return;
+  }
+  els.thread.querySelectorAll('.msg-booklet').forEach((b) => b !== box && (b.innerHTML = ''));
+  const done = questionsDone(all.map((x) => x.content));
+  box.innerHTML = bookletBarHtml({ total: chat.booklet.total, done, perBatch: chat.booklet.perBatch, isLast: true, busy: Boolean(state.streaming) });
+}
+
+/** Starts a new illustrated page or booklet from the setup form. */
+export function startBooklet(cfg) {
+  composeAndSend(bookletOpening(cfg), { booklet: cfg });
+}
+
+async function bookletNext() {
+  const chat = currentChat();
+  if (!chat?.booklet || state.streaming) return;
+  const all = (await chatMessages(chat.id)).filter((x) => x.role === 'assistant' && x.mode === 'booklet' && x.content);
+  const range = nextRange(chat.booklet.total, questionsDone(all.map((x) => x.content)), chat.booklet.perBatch);
+  if (!range) return toast('This booklet is complete.', 'success');
+  composeAndSend(`Next: question${range.end > range.start ? `s ${range.start}–${range.end}` : ` ${range.start}`} of ${chat.booklet.total}.`, { newChat: false, bookletTurn: range });
+}
+
+function bookletPrint(msgEl) {
+  const chat = currentChat();
+  const whole = chat?.booklet?.total > 1;
+  const pages = [...(whole ? els.thread : msgEl).querySelectorAll('.booklet-page')];
+  printPages(pages, { title: whole ? `Study booklet: ${chat.booklet.topic}` : chat?.title || 'Illustrated notes', subtitle: whole ? `${chat.booklet.total} questions` : '' });
+}
+
+export function openBooklet(topic = '') {
+  openBookletSetup({ topic, onStart: startBooklet });
 }
 
 const DECISION_LABEL = { teach: 'teaching first', review: 'quick review' };
@@ -872,8 +965,13 @@ async function onThreadClick(e) {
     } catch {
       toast('Copying isn’t allowed in this browser.', 'warning');
     }
+  } else if (act.dataset.action === 'booklet-next') {
+    act.disabled = true;
+    bookletNext();
+  } else if (act.dataset.action === 'booklet-print') {
+    bookletPrint(act.closest('.msg'));
   } else if (act.dataset.action === 'save-cards') {
-    const deck = act.closest('.fc-deck');
+    const deck = act.closest('.fc-deck, .recall-box');
     const msg = await db.get('messages', act.closest('.msg').dataset.id);
     const n = await addCards(deck._cards || [], {
       chatId: state.currentChatId,
@@ -925,6 +1023,8 @@ async function onThreadClick(e) {
   } else if (act.dataset.action === 'continue') {
     if (state.streaming) return;
     act.disabled = true;
+    const cut = await db.get('messages', act.closest('.msg')?.dataset.id);
+    if (cut?.mode === 'booklet') composer.bookletTurn = cut.bookletTurn || true;
     els.input.value = 'Continue';
     autosize();
     send();
