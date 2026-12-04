@@ -29,10 +29,11 @@ const MAX_BODY_BYTES = 4_000_000;
 
 export default async function handler(req) {
   if (req.method !== 'POST') return json({ error: 'Use POST.' }, 405);
-  const denied = checkAccess(req);
-  if (denied) return denied;
   const auth = await requireUser(req);
   if (auth.denied) return auth.denied;
+  // The access code only protects deployments without accounts: a signed-in learner never needs it.
+  const denied = auth.user ? null : checkAccess(req);
+  if (denied) return denied;
 
   const len = Number(req.headers.get('content-length') || 0);
   if (len > MAX_BODY_BYTES) return json({ error: 'Request is too large. Attach fewer or smaller images.' }, 413);
