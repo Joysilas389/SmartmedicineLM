@@ -127,3 +127,67 @@ export async function generateJson(task, body, { signal, accessCode } = {}) {
   if (!obj) throw new Error(/\[\[SM:TRUNCATED\]\]/.test(raw) ? 'The answer was cut off before it finished. Try again.' : 'The model returned something unreadable. Try again.');
   return obj;
 }
+
+/** An ECG strip question from the model: 5 choices, the correct index, the strip description and the reading. */
+export function validateEcgCase(obj) {
+  if (!obj || typeof obj !== 'object' || !obj.strip || typeof obj.strip !== 'object') return null;
+  const choices = (Array.isArray(obj.choices) ? obj.choices : []).map((c) => str(c, 120)).filter(Boolean).slice(0, 6);
+  const correct = Math.round(num(obj.correct) ?? -1);
+  if (choices.length < 3 || correct < 0 || correct >= choices.length || new Set(choices.map((c) => c.toLowerCase())).size !== choices.length) return null;
+  return {
+    answer: str(obj.answer, 120) || choices[correct],
+    vignette: str(obj.vignette, 600),
+    question: str(obj.question, 200) || 'Which of the following best describes this rhythm strip?',
+    choices,
+    correct,
+    strip: obj.strip,
+    reading: (Array.isArray(obj.reading) ? obj.reading : []).map((r) => str(r, 200)).filter(Boolean).slice(0, 9),
+    mechanism: str(obj.mechanism, 700),
+    management: str(obj.management, 300),
+    lookalike: str(obj.lookalike, 300),
+  };
+}
+
+const PHYSIO_RANGES = {
+  o2: { pH: [6.9, 7.7], temp: [34, 42], bpg: [0.3, 2], coHb: [0, 0.5], hb: [5, 18] },
+  pv: { edv: [60, 220], ea: [0.8, 4], ees: [0.7, 4.5], stiffness: [0.018, 0.04], hr: [40, 150] },
+  ab: { severity: [0, 1], extraCO2: [-12, 15], extraHCO3: [0, 12] },
+};
+const AB_DISORDERS = ['normal', 'hagma', 'nagma', 'metalk', 'racAcute', 'racChronic', 'ralkAcute', 'ralkChronic'];
+
+/** Parameters clamped to the model's ranges; unknown keys dropped. */
+export function cleanPhysioParams(model, raw = {}) {
+  const out = {};
+  for (const [k, [lo, hi]] of Object.entries(PHYSIO_RANGES[model] || {})) {
+    const n = Number(raw?.[k]);
+    if (Number.isFinite(n)) out[k] = Math.min(hi, Math.max(lo, n));
+  }
+  if (model === 'o2' && raw?.fetal != null) out.fetal = raw.fetal === true || raw.fetal === 'true';
+  if (model === 'ab') {
+    out.disorder = AB_DISORDERS.includes(raw?.disorder) ? raw.disorder : 'normal';
+    if (out.disorder !== 'hagma') out.extraHCO3 = 0;
+  }
+  return out;
+}
+
+/** A physiology prediction scenario from the model. */
+export function validatePhysioScenario(obj) {
+  if (!obj || !PHYSIO_RANGES[obj.model]) return null;
+  const choices = (Array.isArray(obj.choices) ? obj.choices : []).map((c) => str(c, 200)).filter(Boolean).slice(0, 5);
+  const correct = Math.round(num(obj.correct) ?? -1);
+  if (choices.length < 3 || correct < 0 || correct >= choices.length) return null;
+  const scenario = cleanPhysioParams(obj.model, obj.scenario);
+  if (obj.model === 'ab' ? scenario.disorder === 'normal' && !scenario.extraCO2 : !Object.keys(scenario).length) return null;
+  return {
+    model: obj.model,
+    title: str(obj.title, 100),
+    vignette: str(obj.vignette, 800),
+    baseline: obj.model === 'ab' ? { disorder: 'normal', severity: 0, extraCO2: 0, extraHCO3: 0 } : cleanPhysioParams(obj.model, obj.baseline),
+    scenario,
+    question: str(obj.question, 300),
+    choices,
+    correct,
+    explanation: str(obj.explanation, 1200),
+    highYield: str(obj.high_yield, 300),
+  };
+}

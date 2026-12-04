@@ -100,4 +100,84 @@ Shape: {"title":"...","lines":[{"who":"tutor","text":"..."},{"who":"student","te
   };
 }
 
-export const TOOL_TASKS = { pairs: buildPairsRequest, sim: buildSimRequest, dialogue: buildDialogueRequest };
+/* ------------------------------------------------------------------ ECG strip cases */
+export function buildEcgRequest(body = {}) {
+  const exam = examOf(body.exam);
+  const focus = line(body.focus, 140) || 'any rhythm or ECG finding that examiners test';
+  const avoid = (Array.isArray(body.avoid) ? body.avoid : []).slice(-20).map((x) => line(x, 80)).filter(Boolean);
+  return {
+    system: `You write ECG rhythm-strip questions for ${EXAMS[exam].label}. The app draws a 10-second lead II strip (25 mm/s, 10 mm/mV) from YOUR description of the rhythm, so the description must be exact and physiologically consistent with the answer.
+${ACCURACY}
+Describe the strip with this structure (omit fields you do not need; defaults are a normal sinus rhythm at 75 per minute, PR 0.16 s, QRS 0.08 s, QT 0.38 s):
+"strip": {
+  "atrial": {"kind": "sinus | none | fibrillation | flutter", "rate": <atrial rate per minute; flutter about 300>, "variability": <0–0.3, sinus arrhythmia>, "p_amp": <mV, normal 0.15>},
+  "conduction": {"kind": "normal | ratio | wenckebach | mobitz2 | complete | irregular", "pr": <seconds>, "ratio": <atrial beats per QRS for 'ratio', e.g. 2 for 2:1>, "drop_every": <for mobitz2: every nth P not conducted>, "pr_step": <wenckebach PR increment, s>, "cycle": <wenckebach P waves per group, 3–6>, "ventricular_rate": <for 'complete' escape rate, or mean rate for fibrillation>},
+  "ventricle": {"qrs": <seconds>, "wide": <true if 0.12 s or more>, "r_amp": <mV>, "s_amp": <mV, negative>, "t_amp": <mV; negative for inverted; peaked hyperkalaemia about 0.85>, "t_width": <s; narrow peaked 0.028, normal 0.045, broad 0.06>, "qt": <seconds>, "st": <mV ST shift, + elevation, − depression>, "delta": <true for pre-excitation>, "u_amp": <mV>},
+  "rhythm": {"kind": "atrial_driven | vt | vf | torsades | asystole | junctional", "rate": <for vt, torsades or junctional>},
+  "ectopy": {"pvc_every": <n: every nth beat is a premature ventricular complex; 2 = bigeminy>}
+}
+Rules: the strip must show the answer unambiguously; numbers must match the reading you write (rate, PR, QRS, QT). Lead II faces the inferior wall. Use realistic values only.
+${JSON_ONLY}
+Shape: {"answer": "<the interpretation>", "vignette": "<2–3 sentence patient context that fits but does not give the answer away>", "question": "<e.g. Which of the following best describes this rhythm strip?>", "choices": ["<5 options, all real ECG interpretations, including the correct one and its classic look-alikes>"], "correct": <index of the correct choice, 0–4>, "strip": {…}, "reading": ["Rate …", "Rhythm …", "P waves …", "PR …", "QRS …", "QT …", "ST and T …"], "mechanism": "<2–3 sentences: why the strip looks like this, from the conduction system and ion channels>", "management": "<one sentence: what to do>", "lookalike": "<one sentence: how the closest look-alike would look different>"}`,
+    messages: [{ role: 'user', content: `Write one ECG strip question. Focus: ${focus}.${avoid.length ? `\nRecently practised (choose something different): ${avoid.join('; ')}` : ''}` }],
+    maxTokens: 1500,
+    temperature: 0.8,
+  };
+}
+
+/* ------------------------------------------------------------------ physiology scenarios */
+const PHYSIO_MODELS = {
+  o2: `"o2" (oxygen–haemoglobin dissociation curve). Parameters: pH (6.9–7.7, normal 7.4), temp (°C 34–42, normal 37), bpg (2,3-bisphosphoglycerate relative to normal, 0.3–2, normal 1), coHb (carboxyhaemoglobin fraction 0–0.5, normal 0), hb (haemoglobin g/dL 5–18, normal 15), fetal (true/false).`,
+  pv: `"pv" (left ventricular pressure–volume loop). Parameters: edv (end-diastolic volume mL 60–220, normal 120; preload), ea (arterial elastance 0.8–4, normal 1.6; afterload), ees (end-systolic elastance 0.7–4.5, normal 2.5; contractility), stiffness (diastolic stiffness 0.018–0.04, normal 0.028; 0.021 for a dilated remodelled ventricle, 0.038 for a stiff hypertrophied one), hr (heart rate 40–150, normal 70).`,
+  ab: `"ab" (acid–base). Parameters: disorder (normal | hagma | nagma | metalk | racAcute | racChronic | ralkAcute | ralkChronic), severity (0–1), extraCO2 (mmHg −12 to 15: breathing off the expected compensation, + = additional respiratory acidosis), extraHCO3 (0–12 mEq/L: a hidden metabolic alkalosis on top of hagma only). The app computes the blood gas itself.`,
+};
+
+export function buildPhysioRequest(body = {}) {
+  const exam = examOf(body.exam);
+  const model = PHYSIO_MODELS[body.model] ? body.model : null;
+  const topic = line(body.topic, 140);
+  const avoid = (Array.isArray(body.avoid) ? body.avoid : []).slice(-15).map((x) => line(x, 80)).filter(Boolean);
+  return {
+    system: `You write physiology prediction scenarios for ${EXAMS[exam].label}. The app has interactive models; you choose a real clinical situation, set the model's parameters for "baseline" (the healthy or starting state) and "scenario" (after the change), and ask the learner to predict what happens before the app animates the change.
+${ACCURACY}
+Models available:
+- ${model ? PHYSIO_MODELS[model] : Object.values(PHYSIO_MODELS).join('\n- ')}
+Rules:
+- Parameter values must represent the situation faithfully (direction and rough size), so the animation the learner sees matches your explanation.
+- For "ab", baseline is {"disorder": "normal"}; the question asks for the interpretation of the resulting gas, and your explanation gives the cause and why the compensation is or is not appropriate.
+- The question tests prediction ("What happens to …?"), with 4 options that are all plausible; exactly one correct.
+- The explanation reasons step by step from the mechanism (3–5 sentences).
+${JSON_ONLY}
+Shape: {"model": "o2 | pv | ab", "title": "<short>", "vignette": "<2–4 sentences>", "baseline": {…parameters}, "scenario": {…parameters}, "question": "...", "choices": ["...", "...", "...", "..."], "correct": <0–3>, "explanation": "...", "high_yield": "<one sentence>"}`,
+    messages: [{ role: 'user', content: `Write one scenario${model ? ` for the "${model}" model` : ''}${topic ? ` about ${topic}` : ' on a high-yield topic of your choice'}.${avoid.length ? `\nRecently practised (choose something different): ${avoid.join('; ')}` : ''}` }],
+    maxTokens: 1300,
+    temperature: 0.8,
+  };
+}
+
+/* ------------------------------------------------------------------ calculation cases */
+export function buildCalcRequest(body = {}) {
+  const exam = examOf(body.exam);
+  const title = line(body.title, 80);
+  const inputs = (Array.isArray(body.inputs) ? body.inputs : [])
+    .slice(0, 8)
+    .map((i) => ({ key: line(i?.key, 20).replace(/[^\w]/g, ''), label: line(i?.label, 60), unit: line(i?.unit, 20), min: Number(i?.min), max: Number(i?.max) }))
+    .filter((i) => i.key && Number.isFinite(i.min) && Number.isFinite(i.max));
+  if (!title || !inputs.length) return { error: 'Choose a calculation.' };
+  const extra = line(body.note, 200);
+  return {
+    system: `You write realistic clinical vignettes for calculation practice (${EXAMS[exam].label}). The app computes the answer from the values you choose, with the standard formula, so you must NOT compute or state the answer.
+${ACCURACY}
+Rules:
+- Write a 3–5 sentence vignette (age, sex, presentation, setting) in which the values appear naturally, as they would in a chart or laboratory report, with units.
+- Choose every value inside its allowed range AND clinically coherent with the story (for example a high anion gap in diabetic ketoacidosis, a low albumin in nephrotic syndrome or cirrhosis).
+- Do not name the formula, do not hint at the result, and include no other numbers that could be confused with the inputs.
+${JSON_ONLY}
+Shape: {"vignette": "...", "values": {${inputs.map((i) => `"${i.key}": <number>`).join(', ')}}${extra ? ', "which": "<see note>"' : ''}}`,
+    messages: [{ role: 'user', content: `Calculation: ${title}.\nValues to choose (key: meaning, unit, allowed range):\n${inputs.map((i) => `- ${i.key}: ${i.label}, ${i.unit}, ${i.min}–${i.max}`).join('\n')}${extra ? `\nNote: ${extra}` : ''}` }],
+    maxTokens: 700,
+    temperature: 0.8,
+  };
+}
+
+export const TOOL_TASKS = { pairs: buildPairsRequest, sim: buildSimRequest, dialogue: buildDialogueRequest, ecg: buildEcgRequest, physio: buildPhysioRequest, calc: buildCalcRequest };

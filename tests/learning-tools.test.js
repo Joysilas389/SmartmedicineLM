@@ -1,11 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { p50, saturation, o2Content, O2_DEFAULTS, pvState, pvLoop, PV_DEFAULTS, edpvr, bloodGas, readGas, hhPH } from '../frontend/js/physio-models.js';
-import { PATTERNS, renderStrip, ventricularRate, choicesFor, seeded } from '../frontend/js/ecg-gen.js';
+import { renderStrip, ventricularRate, normaliseSpec } from '../frontend/js/ecg-gen.js';
+import { CALCS, cleanValues, problemFrom, checkAnswer } from '../frontend/js/calc.js';
 import { splitSentences, parseErrors, matchErrors, gradeSpot } from '../frontend/js/spot-pure.js';
-import { parseJsonObject, validatePairs, pairToCard, validateSimState, validateDebrief, validateDialogue, vitalFlag } from '../frontend/js/ai-tasks.js';
+import { parseJsonObject, validatePairs, pairToCard, validateSimState, validateDebrief, validateDialogue, vitalFlag, validateEcgCase, validatePhysioScenario, cleanPhysioParams } from '../frontend/js/ai-tasks.js';
 import { lessonForDialogue } from '../frontend/js/dialogue-pure.js';
-import { buildPairsRequest, buildSimRequest, buildDialogueRequest, TOOL_TASKS } from '../ai/tasks/tools.js';
+import { buildPairsRequest, buildSimRequest, buildDialogueRequest, buildEcgRequest, buildPhysioRequest, buildCalcRequest, TOOL_TASKS } from '../ai/tasks/tools.js';
 import { buildTeachingRequest } from '../ai/teacher/controller.js';
 import { bookletInstructions, prepareBooklet, prepareRepair } from '../ai/teacher/booklet.js';
 
@@ -58,34 +59,78 @@ test('acid–base: compensation rules, anion gap, delta ratio and the reading', 
   assert.ok(bloodGas({ disorder: 'nagma', severity: 0.5 }).ag === 12);
 });
 
-/* ---------------- ECG ---------------- */
-test('ECG strips: rates, P waves and dropped beats match each pattern', () => {
-  const rate = (k) => ventricularRate(renderStrip(k, 3).beats);
-  assert.equal(rate('normal'), 75);
-  assert.equal(rate('sinusTachy'), 125);
-  assert.equal(rate('sinusBrady'), 45);
-  assert.equal(rate('avb3'), 40);
-  assert.equal(rate('vt'), 170);
-  assert.equal(renderStrip('afib', 3).p.length, 0, 'no P waves in atrial fibrillation');
-  const m1 = renderStrip('mobitz1', 3);
-  assert.ok(m1.p.length > m1.beats.length, 'Wenckebach drops beats');
-  const prs = m1.beats.slice(0, 3).map((b, i) => b.t0 - m1.p[i]);
-  assert.ok(prs[0] < prs[1] && prs[1] < prs[2], 'PR lengthens');
-  const m2 = renderStrip('mobitz2', 3);
-  const pr2 = m2.beats.slice(0, 2).map((b, i) => b.t0 - m2.p[i]);
-  assert.ok(Math.abs(pr2[0] - pr2[1]) < 1e-9, 'Mobitz II: constant PR');
-  // AFib RR is irregular
-  const af = renderStrip('afib', 5).beats.map((b) => b.t0);
+/* ---------------- ECG (drawn from the model's description) ---------------- */
+test('ECG engine: rates, P waves and conduction follow the description', () => {
+  const strip = (spec) => renderStrip(spec, 3);
+  const rate = (spec) => ventricularRate(strip(spec).beats);
+  assert.equal(rate({}), 75, 'default: normal sinus rhythm');
+  assert.equal(rate({ atrial: { rate: 125 } }), 125);
+  assert.equal(rate({ atrial: { kind: 'flutter', rate: 300 }, conduction: { kind: 'ratio', ratio: 2 } }), 150, 'flutter with 2:1 block');
+  assert.equal(rate({ atrial: { rate: 86 }, conduction: { kind: 'complete', ventricular_rate: 40 } }), 40, 'complete block: escape rate');
+  assert.equal(rate({ rhythm: { kind: 'vt', rate: 170 } }), 170);
+  assert.equal(strip({ atrial: { kind: 'fibrillation' }, conduction: { ventricular_rate: 140 } }).p.length, 0, 'no P waves in fibrillation');
+  const af = strip({ atrial: { kind: 'fibrillation' }, conduction: { ventricular_rate: 110 } }).beats.map((b) => b.t0);
   const rr = af.slice(1).map((t, i) => t - af[i]);
-  assert.ok(Math.max(...rr) - Math.min(...rr) > 0.15);
-  // every pattern samples cleanly
-  for (const k of Object.keys(PATTERNS)) {
-    const s = renderStrip(k, 2).samples;
-    assert.ok(s.every(Number.isFinite), k);
-  }
-  const c = choicesFor('mobitz1', seeded(4));
-  assert.equal(new Set(c).size, 5);
-  assert.ok(c.includes('mobitz1') && c.includes('mobitz2'), 'the look-alike is offered');
+  assert.ok(Math.max(...rr) - Math.min(...rr) > 0.15, 'irregularly irregular');
+  const w = strip({ conduction: { kind: 'wenckebach', pr: 0.16, pr_step: 0.08, cycle: 4 } });
+  const prs = w.beats.slice(0, 3).map((b, i) => b.t0 - w.p[i]);
+  assert.ok(prs[0] < prs[1] && prs[1] < prs[2] && w.p.length > w.beats.length, 'Wenckebach: PR lengthens, then a beat drops');
+  const m2 = strip({ conduction: { kind: 'mobitz2', pr: 0.18, drop_every: 3 } });
+  assert.ok(Math.abs(m2.beats[0].t0 - m2.p[0] - (m2.beats[1].t0 - m2.p[1])) < 1e-9 && m2.p.length > m2.beats.length, 'Mobitz II: fixed PR, dropped beats');
+  const big = strip({ ectopy: { pvc_every: 2 } });
+  assert.ok(big.beats.filter((b) => b.wide).length >= 5, 'bigeminy: every second beat is a wide premature complex');
+  const n = strip({});
+  assert.equal(n.p.length, n.beats.length, 'every sinus P has its QRS, even at the end of the strip');
+  for (const spec of [{ rhythm: { kind: 'vf' } }, { rhythm: { kind: 'torsades', rate: 220 } }, { rhythm: { kind: 'asystole' } }, { rhythm: { kind: 'junctional', rate: 50 } }, { ventricle: { st: 0.25 } }, { ventricle: { delta: true, qrs: 0.12 }, conduction: { pr: 0.1 } }])
+    assert.ok(strip(spec).samples.every(Number.isFinite), JSON.stringify(spec));
+  // unsafe or silly values are clamped, unknown kinds fall back
+  const s = normaliseSpec({ atrial: { kind: 'banana', rate: 9999 }, ventricle: { qrs: 5 }, conduction: { ratio: 99 } });
+  assert.equal(s.atrial.kind, 'sinus');
+  assert.equal(s.atrial.rate, 400);
+  assert.equal(s.ventricle.qrs, 0.24);
+  assert.equal(s.conduction.ratio, 8);
+});
+
+test('ECG cases from the model are validated', () => {
+  const ok = validateEcgCase({ answer: 'Atrial flutter 2:1', vignette: 'v', question: 'q', choices: ['Atrial flutter with 2:1 block', 'Sinus tachycardia', 'Atrial fibrillation', 'AVNRT', 'Ventricular tachycardia'], correct: 0, strip: { atrial: { kind: 'flutter' } }, reading: ['Rate 150'] });
+  assert.equal(ok.correct, 0);
+  assert.equal(validateEcgCase({ choices: ['a', 'b', 'c'], correct: 5, strip: {} }), null, 'correct index out of range');
+  assert.equal(validateEcgCase({ choices: ['a', 'a', 'b'], correct: 0, strip: {} }), null, 'duplicate choices');
+  assert.equal(validateEcgCase({ choices: ['a', 'b', 'c'], correct: 0 }), null, 'no strip');
+  const r = buildEcgRequest({ focus: 'heart blocks', avoid: ['Mobitz I'] });
+  assert.match(r.messages[0].content, /heart blocks/);
+  assert.match(r.system, /"conduction"/);
+});
+
+/* ---------------- physiology scenarios ---------------- */
+test('physiology scenarios: parameters clamped, answer-safe, and the request lists the models', () => {
+  const sc = validatePhysioScenario({ model: 'pv', title: 'Haemorrhage', baseline: { edv: 120 }, scenario: { edv: 40, hr: 300, nonsense: 1 }, question: 'q', choices: ['a', 'b', 'c', 'd'], correct: 2, explanation: 'e' });
+  assert.deepEqual(sc.scenario, { edv: 60, hr: 150 });
+  assert.equal(validatePhysioScenario({ model: 'xx', choices: ['a', 'b', 'c'], correct: 0 }), null);
+  assert.equal(validatePhysioScenario({ model: 'o2', scenario: {}, choices: ['a', 'b', 'c'], correct: 0 }), null, 'a scenario must change something');
+  assert.equal(cleanPhysioParams('ab', { disorder: 'racChronic', extraHCO3: 6 }).extraHCO3, 0, 'hidden alkalosis only with a high-gap acidosis');
+  const ab = validatePhysioScenario({ model: 'ab', scenario: { disorder: 'hagma', severity: 0.6 }, choices: ['a', 'b', 'c', 'd'], correct: 1 });
+  assert.equal(ab.baseline.disorder, 'normal');
+  assert.match(buildPhysioRequest({}).system, /"o2"[\s\S]*"pv"[\s\S]*"ab"/);
+  assert.doesNotMatch(buildPhysioRequest({ model: 'pv' }).system, /oxygen–haemoglobin/);
+});
+
+/* ---------------- calculation cases ---------------- */
+test('calculation cases: the model chooses values, the formula computes the answer', () => {
+  const v = cleanValues('aniongap', { na: '138', cl: 100, hco3: 12 });
+  const p = problemFrom('aniongap', v, 'A 24-year-old with type 1 diabetes…');
+  assert.equal(p.answer, 26);
+  assert.ok(checkAnswer(p, '26').correct);
+  assert.equal(p.vignette.startsWith('A 24-year-old'), true);
+  assert.equal(cleanValues('aniongap', { na: 138, cl: 100 }), null, 'a missing value is rejected');
+  assert.equal(cleanValues('calcium', { ca: 99, alb: 0 }).ca, 9.6, 'clamped to the allowed range');
+  assert.ok(cleanValues('nnt', { control: 20, treated: 30 }).treated < 20, 'treated rate kept below control');
+  assert.equal(problemFrom('twobytwo', cleanValues('twobytwo', { tp: 90, fn: 10, fp: 20, tn: 180, which: 'specificity' })).answer, 90);
+  for (const key of Object.keys(CALCS)) assert.ok(CALCS[key].inputs.length >= 2, `${key} declares its inputs`);
+  const r = buildCalcRequest({ title: 'Anion gap', inputs: CALCS.aniongap.inputs });
+  assert.match(r.system, /must NOT compute or state the answer/);
+  assert.match(r.messages[0].content, /na: Serum sodium, mEq\/L, 128–146/);
+  assert.ok(buildCalcRequest({ title: 'x', inputs: [] }).error);
 });
 
 /* ---------------- spot the error ---------------- */
@@ -144,7 +189,7 @@ test('generation tasks: input validation and budgets', () => {
   assert.match(a.messages[1].content, /ECG/);
   assert.ok(buildDialogueRequest({ text: 'short' }).error);
   assert.ok(buildDialogueRequest({ text: 'x'.repeat(400) }).maxTokens > 1000);
-  assert.deepEqual(Object.keys(TOOL_TASKS).sort(), ['dialogue', 'pairs', 'sim']);
+  assert.deepEqual(Object.keys(TOOL_TASKS).sort(), ['calc', 'dialogue', 'ecg', 'pairs', 'physio', 'sim']);
 });
 
 test('generation results: parsing and validation', () => {
