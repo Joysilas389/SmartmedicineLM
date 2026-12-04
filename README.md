@@ -56,7 +56,7 @@ Built from the *SmartMedicineLM Engineering Specification* (83 sections). This r
 
 - **Today**: one screen with the day's session in order — due flashcards (interleaved across decks), open mistakes to re-test, 10 mixed questions from weak areas, your weakest concepts to re-learn, and a calculation drill — with an estimated time and your exam countdown.
 - **Notebook**: *Mistakes* (missed questions not yet answered correctly, grouped by error type, with one-tap re-tests, plus lessons you rated "lost me"), *Highlights* by ink colour (each can become a fill-in-the-blank card), *Bookmarks* (saved passages with notes), and *Reports*.
-- **Practice**: worked calculations with fresh numbers every time (anion gap, Winter's formula, A–a gradient, corrected calcium, osmolality, creatinine clearance, 2×2 tables, NNT) with step-by-step solutions; and image-reading practice on your own library images.
+- **Practice**: calculation cases written by SmartMedicineLM (anion gap, Winter's formula, A–a gradient, corrected calcium, osmolality, creatinine clearance, 2×2 tables, NNT): the model writes the vignette and chooses coherent values, the formula computes the answer and the worked steps (random numbers only if no AI can be reached); and image-reading practice on your own library images.
 - **Search** across lessons, flashcards, questions, highlights, bookmarks, concepts and library documents.
 - **Practice exam scores** (Progress): enter NBME/UWSA results; after three, a line through your own scores relates app mastery to real results, shown with its error.
 - **Full-length blocks**: 40 questions, timed at exam pace.
