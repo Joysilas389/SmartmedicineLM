@@ -207,6 +207,11 @@ async function loadModelInfo() {
     text.textContent = m.configured ? m.model || m.name : 'Demo mode (no API key)';
     pill.title = m.configured ? `${m.name} · ${m.model}` : 'Add an API key in Vercel to connect a model';
     renderAiStatus();
+    const support = $('#supportLink');
+    if (support) {
+      support.hidden = !m.donate;
+      if (m.donate) support.href = m.donate;
+    }
   } catch {
     state.modelInfo = null;
     pill.classList.add('warn');

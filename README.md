@@ -135,6 +135,7 @@ Everything is **local-first**: chats, documents, flashcards, questions and progr
 | `WEB_SEARCH` | `off` to never search the web (default: on, with Claude) |
 | `WEB_SEARCH_MAX_USES` | Searches allowed per answer, 1–8 (default 4) |
 | `WEB_SEARCH_DOMAINS` | Comma-separated sites to search instead of the built-in reputable list |
+| `PAYSTACK_DONATE_URL` | Optional: your Paystack Payment Page link (`https://paystack.com/pay/...`). Shows a **Support SmartMedicineLM** button in the sidebar and Settings; hidden when unset |
 | `APP_ACCESS_CODE` | Optional password so strangers cannot spend your API credit |
 
 Without a key the app runs in demo mode and explains how to connect a model.
