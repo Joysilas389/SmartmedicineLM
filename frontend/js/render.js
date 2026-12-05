@@ -563,7 +563,8 @@ function addStepControls(host, svg) {
   if (steps.length < 2) return;
   const bar = document.createElement('div');
   bar.className = 'step-bar';
-  bar.innerHTML = `<button type="button" class="btn btn-sm btn-outline-primary" data-step-act="walk"><i class="bi bi-play-circle me-1"></i>Step through</button>
+  bar.innerHTML = `<button type="button" class="btn btn-sm btn-primary" data-step-act="play"><i class="bi bi-play-fill me-1"></i>Play</button>
+    <button type="button" class="btn btn-sm btn-outline-primary" data-step-act="walk"><i class="bi bi-skip-forward me-1"></i>Step through</button>
     <button type="button" class="btn btn-sm btn-outline-secondary" data-step-act="test"><i class="bi bi-eye-slash me-1"></i>Test me</button>
     <span class="step-nav" hidden><button type="button" class="btn-icon" data-step-act="prev" aria-label="Previous step"><i class="bi bi-chevron-left"></i></button>
       <span class="step-count" aria-live="polite"></span>
@@ -571,7 +572,67 @@ function addStepControls(host, svg) {
       <button type="button" class="btn btn-sm btn-link" data-step-act="all">Show all</button></span>
     <div class="step-caption" aria-live="polite" hidden></div>`;
   host.querySelector('.diagram-body').after(bar);
-  const st = { mode: null, shown: 0, asked: false };
+  const st = { mode: null, shown: 0, asked: false, timer: null };
+  const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const playBtn = bar.querySelector('[data-step-act="play"]');
+  // A newly revealed step draws itself in: its lines and outlines are traced, its shapes fade up.
+  const drawIn = (g) => {
+    if (still) return;
+    for (const el of g.querySelectorAll('path, line, polyline, polygon, circle, ellipse, rect')) {
+      const fill = el.getAttribute('fill') ?? el.closest('[fill]')?.getAttribute('fill');
+      const stroked = (el.getAttribute('stroke') ?? el.closest('[stroke]')?.getAttribute('stroke')) && (el.getAttribute('stroke') || el.closest('[stroke]')?.getAttribute('stroke')) !== 'none';
+      if (!stroked || typeof el.getTotalLength !== 'function') continue;
+      let len = 0;
+      try {
+        len = el.getTotalLength();
+      } catch {
+        continue;
+      }
+      if (!len || len > 4000) continue;
+      el.style.strokeDasharray = `${len}`;
+      el.style.strokeDashoffset = `${len}`;
+      // the arrowhead waits until its line has been drawn to it
+      const head = el.getAttribute('marker-end');
+      if (head) {
+        el.removeAttribute('marker-end');
+        setTimeout(() => el.setAttribute('marker-end', head), 850);
+      }
+      if (fill && fill !== 'none') el.style.fillOpacity = '0';
+      el.getBoundingClientRect(); // start from the hidden state
+      el.style.transition = 'stroke-dashoffset .9s ease, fill-opacity .6s ease .5s';
+      el.style.strokeDashoffset = '0';
+      el.style.fillOpacity = '';
+      setTimeout(() => {
+        el.style.strokeDasharray = '';
+        el.style.strokeDashoffset = '';
+        el.style.transition = '';
+      }, 1500);
+    }
+  };
+  const stopPlay = (label = 'Play') => {
+    clearInterval(st.timer);
+    st.timer = null;
+    playBtn.innerHTML = `<i class="bi bi-${label === 'Replay' ? 'arrow-counterclockwise' : 'play-fill'} me-1"></i>${label}`;
+  };
+  const play = () => {
+    if (st.timer) return stopPlay('Play'); // pause
+    if (st.mode !== 'walk' || st.shown >= steps.length) {
+      st.mode = 'walk';
+      st.shown = 1;
+      st.asked = false;
+      paint();
+      drawIn(steps[0].g);
+    }
+    playBtn.innerHTML = '<i class="bi bi-pause-fill me-1"></i>Pause';
+    st.timer = setInterval(() => {
+      if (!host.isConnected) return stopPlay();
+      if (st.shown >= steps.length) return stopPlay('Replay');
+      st.shown++;
+      paint();
+      drawIn(steps[st.shown - 1].g);
+      if (st.shown >= steps.length) stopPlay('Replay');
+    }, still ? 2200 : 2800);
+  };
   const nav = bar.querySelector('.step-nav');
   const cap = bar.querySelector('.step-caption');
   const paint = () => {
@@ -599,6 +660,8 @@ function addStepControls(host, svg) {
     const b = e.target.closest('[data-step-act]');
     if (!b) return;
     const act = b.dataset.stepAct;
+    if (act === 'play') return play();
+    if (st.timer) stopPlay('Play'); // any manual control takes over from the player
     if (act === 'walk' || act === 'test') start(act);
     else if (act === 'all') {
       st.mode = null;
@@ -616,6 +679,7 @@ function addStepControls(host, svg) {
         else st.shown++;
       }
       paint();
+      if (!st.asked) drawIn(steps[st.shown - 1].g);
     }
   });
 }

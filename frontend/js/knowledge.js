@@ -12,6 +12,7 @@ const mapQuizItems = (c) => mapItems(c, graph);
 
 const pct = (v) => (v == null ? '–' : `${Math.round(v * 100)}%`);
 let filter = { system: '', q: '' };
+let mode = 'map'; // Concept GPS first; the list is one tap away
 
 export async function renderKnowledge(id, params = {}) {
   await loadKnowledge();
@@ -28,13 +29,27 @@ function renderIndex() {
       <h2 class="page-title">Knowledge</h2>
       <p class="page-sub">The concept graph behind your lessons: ${graph.size} concepts and ${relations} links (prerequisites, causes, presentations, tests, treatments). Colours show your mastery. It grows as you learn: ${learned} concept${learned === 1 ? '' : 's'} added from your lessons and questions so far.</p>
     </div></div>
+    <div class="kn-view" role="tablist" aria-label="View">
+      <button type="button" role="tab" class="${mode === 'map' ? 'on' : ''}" aria-selected="${mode === 'map'}" data-kn-view="map"><i class="bi bi-map me-1"></i>Map</button>
+      <button type="button" role="tab" class="${mode === 'list' ? 'on' : ''}" aria-selected="${mode === 'list'}" data-kn-view="list"><i class="bi bi-list-ul me-1"></i>List</button>
+    </div>
     <div class="kn-tools">
       <div class="search-wrap flex-grow-1"><i class="bi bi-search"></i><input type="search" class="form-control form-control-sm" id="knSearch" placeholder="Search concepts" value="${escapeHtml(filter.q)}" aria-label="Search concepts"></div>
       <select class="form-select form-select-sm" id="knSystem" aria-label="System"><option value="">All systems</option>${SYSTEMS.map((s) => `<option ${filter.system === s ? 'selected' : ''}>${escapeHtml(s)}</option>`).join('')}</select>
     </div>
     <div class="legend small">${['strong', 'moderate', 'review', 'critical', 'unrated'].map((k) => `<span><i class="dot st-${k}"></i>${STATUS_LABEL[k]}</span>`).join('')}</div>
     <div id="knList"></div>`;
-  const draw = () => {
+  $$('[data-kn-view]').forEach((b) =>
+    b.addEventListener('click', () => {
+      mode = b.dataset.knView;
+      renderIndex();
+    })
+  );
+  const draw = async () => {
+    if (mode === 'map' && !filter.q.trim()) {
+      const { renderGps } = await import('./concept-gps.js');
+      return renderGps($('#knList'), { system: filter.system });
+    }
     const q = filter.q.trim().toLowerCase();
     const systems = filter.system ? [filter.system] : SYSTEMS;
     $('#knList').innerHTML = systems
