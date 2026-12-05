@@ -36,7 +36,7 @@ function ensure() {
     const { composeAndSend } = await import('./chat.js');
     const doc = state.documents.find((d) => d.id === docId);
     const opts = doc ? { pinned: { docId, page, title: doc.title }, docIds: [docId] } : {};
-    if (a === 'chat') composeAndSend(prompt(text), opts);
+    if (a === 'chat') composeAndSend(sheet._ctx?.ask || prompt(text), opts);
     if (a === 'quiz') composeAndSend(`Write 2 USMLE-style questions that test this: "${text}". Give each as a clinical vignette with options A–E and hold the answers until I reply.`, opts);
   });
   document.addEventListener('keydown', (e) => e.key === 'Escape' && !sheet.hidden && closeExplain());
@@ -49,9 +49,45 @@ export function closeExplain() {
 }
 
 /** Opens the panel and streams an explanation of `text`; docId/page (optional) give it the page as context. */
-export async function openExplain({ text, docId = null, page = null }) {
+/**
+ * Options beyond the selection: `ask` replaces the question, `title` the heading, `cached` shows a
+ * saved answer without asking again, `onDone(text)` receives the finished answer (to save it),
+ * `present(text, body)` draws the finished answer its own way, and `actions` adds buttons
+ * ({ label, icon, run(text) }) to the footer.
+ */
+export async function openExplain({ text, docId = null, page = null, ask = null, title = 'Explain', cached = null, onDone = null, present = null, actions = [] }) {
   const el = ensure();
-  el._ctx = { text, docId, page };
+  el._ctx = { text, docId, page, ask };
+  $('#xsTitle', el).innerHTML = `<i class="bi bi-lightbulb"></i> ${escapeHtml(title)}`;
+  const foot = $('.xs-foot', el);
+  foot.querySelectorAll('[data-extra]').forEach((b) => b.remove());
+  let finished = cached || '';
+  for (const act of actions) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'btn btn-sm btn-outline-primary';
+    b.dataset.extra = '1';
+    b.innerHTML = `<i class="bi ${act.icon || 'bi-plus'} me-1"></i>${escapeHtml(act.label)}`;
+    b.disabled = !cached;
+    b.addEventListener('click', () => act.run(finished, b));
+    foot.prepend(b);
+  }
+  const done = async (out, body) => {
+    finished = out;
+    if (present) await present(out, body);
+    foot.querySelectorAll('[data-extra]').forEach((b) => (b.disabled = false));
+  };
+  if (cached) {
+    $('.xs-quote', el).textContent = text.length > 280 ? `${text.slice(0, 280)}…` : text;
+    const body = $('.xs-body', el);
+    el.hidden = false;
+    if (present) await done(cached, body);
+    else {
+      await renderMessage(body, cached, { final: true });
+      await done(cached, body);
+    }
+    return;
+  }
   ac?.abort();
   ac = new AbortController();
   const signal = ac.signal;
@@ -72,7 +108,7 @@ export async function openExplain({ text, docId = null, page = null }) {
       method: 'POST',
       headers: { 'content-type': 'application/json', ...(s.accessCode ? { 'x-access-code': s.accessCode } : {}) },
       body: JSON.stringify({
-        messages: [{ role: 'user', content: prompt(text) }],
+        messages: [{ role: 'user', content: ask || prompt(text) }],
         sources,
         controls: { mode: s.mode, depth: 'standard', knowledgeMode: s.knowledgeMode, webMode: 'off', exam: s.exam || 'step1', level: s.level || 'auto', temperature: s.temperature, policy: s.policy },
       }),
@@ -99,6 +135,8 @@ export async function openExplain({ text, docId = null, page = null }) {
     }
     out += dec.decode();
     await renderMessage(body, out, { final: true, sources });
+    await done(out, body);
+    onDone?.(out);
   } catch (err) {
     if (err.name === 'AbortError') return;
     body.innerHTML = `<div class="msg-error small">${escapeHtml(err.message || 'Something went wrong.')}</div>`;

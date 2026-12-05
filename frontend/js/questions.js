@@ -19,6 +19,9 @@ import { addCards } from './flashcards.js';
 import { composeAndSend } from './chat.js';
 import { EXAMS, examKey, examShort, currentExam } from './exams.js';
 import { shareItems } from './flashcards.js';
+import { buzz } from './delight.js';
+
+const TRAP_LABEL = { differential_confusion: 'Look-alike', distractor_trap: 'Tempting trap', mechanism_gap: 'Mechanism gap', knowledge_gap: 'Fact gap', recognition_failure: 'Missed pattern', misread_clue: 'Misread clue', calculation_error: 'Calculation' };
 import { STATUS_FILTERS, EXCLUDES, DIFFICULTIES, ORDERS, TIMERS, SECONDS_PER_QUESTION, MAX_QUESTIONS, emptyCriteria, questionStates, matching, facetCounts, ordered, planTest, resolveIds, shortId, describe } from './test-builder.js';
 
 const FIRST_BATCH = 2; // start answering sooner
@@ -813,6 +816,9 @@ async function submit(q, reveal) {
 async function commitAttempt(q, a) {
   if (a.committed) return;
   a.committed = true;
+  if (block) block.streak = a.correct ? (block.streak || 0) + 1 : 0;
+  // exam mode reveals nothing until the end; every fifth right answer in a row feels different
+  if (block?.mode !== 'exam') buzz(a.correct ? (block.streak % 5 === 0 ? 'streak' : 'ok') : 'no', state.settings.haptics !== false);
   await db.put('attempts', {
     id: uid('att'),
     questionId: q.id,
@@ -876,9 +882,10 @@ async function renderReveal(host, q, a) {
         .filter((o) => !o.correct)
         .map(
           (o) => `<div class="distractor ${o.id === a.chosen ? 'picked' : ''}">
-            <div class="d-head"><span class="q-letter">${o.id}</span><b>${escapeHtml(o.text)}</b>${o.id === a.chosen ? '<span class="badge text-bg-danger ms-auto">Your answer</span>' : ''}</div>
+            <div class="d-head"><span class="q-letter">${o.id}</span><b>${escapeHtml(o.text)}</b>${o.trap ? `<span class="trap-chip">${TRAP_LABEL[o.trap] || ''}</span>` : ''}${o.id === a.chosen ? '<span class="badge text-bg-danger ms-auto">Your answer</span>' : ''}</div>
             <p>${escapeHtml(o.explanation)}</p>
             ${o.wouldBeRightIf ? `<p class="would"><i class="bi bi-arrow-repeat me-1"></i><b>Would be right if</b> ${escapeHtml(o.wouldBeRightIf)}.</p>` : ''}
+            <button type="button" class="btn btn-sm btn-link px-0 flip-case" data-flip="${o.id}"><i class="bi bi-shuffle me-1"></i>Show me the case where ${o.id} is right</button>
           </div>`
         )
         .join('')}</div>
@@ -912,6 +919,49 @@ async function renderReveal(host, q, a) {
     const steps = q.mechanism.split(/\s*(?:→|->|⟶)\s*/).filter(Boolean);
     await renderMessage($('#rvChain', host), steps.length > 1 ? '```chain\n' + steps.join('\n') + '\n```' : q.mechanism, { final: true });
   } else $('#rvChain', host).closest('.rv-section').remove();
+  // "Show me the case where B is right": the same patient, with the clues changed so B wins.
+  host.querySelectorAll('[data-flip]').forEach((b) =>
+    b.addEventListener('click', async () => {
+      const o = q.options.find((x) => x.id === b.dataset.flip);
+      const right = q.options.find((x) => x.correct);
+      if (!o || !right) return;
+      const { openExplain } = await import('./explain-sheet.js');
+      const { parseFlip, compareHtml } = await import('./flip-case.js');
+      openExplain({
+        title: `When ${o.id} would be right`,
+        text: `${o.id}. ${o.text}`,
+        cached: q.flips?.[o.id] || null, // saved: reopens instantly, no credits used
+        ask: `Here is a USMLE question. The correct answer is "${right.text}".\n\nQuestion: ${q.stem}\n\nRewrite the vignette as little as possible so that "${o.text}" becomes the correct answer instead. Reply in exactly this format:\n### Changes\n- <exact words from the original stem> → <the new words>\n(one line per change, 1 to 4 changes, copying the original words exactly)\n### Rewritten vignette\n<the full rewritten stem, with every changed clue in **bold**>\n### Why the answer changes\n<from first principles: why each new clue points to "${o.text}" and away from "${right.text}">\n**Discriminator:** <one short line: the single clue that separates the two>`,
+        onDone: async (out) => {
+          q.flips = { ...(q.flips || {}), [o.id]: out };
+          await db.put('questions', q);
+        },
+        present: async (out, body) => {
+          const f = parseFlip(out);
+          if (!f.changes.length || !f.rewritten) return; // not in the expected shape: keep the plain answer
+          body.innerHTML = compareHtml(q.stem, f, { from: right.text, to: o.text });
+          const rest = body.querySelector('.flip-rest');
+          if (rest) await renderMessage(rest, f.why + (f.discriminator ? `\n\n**Discriminator:** ${f.discriminator}` : ''), { final: true });
+        },
+        actions: [
+          {
+            label: 'Make it a flashcard',
+            icon: 'bi-collection',
+            run: async (out, btn) => {
+              const f = parseFlip(out);
+              const { addCards } = await import('./flashcards.js');
+              const n = await addCards(
+                [{ q: `${right.text} or ${o.text}: which single clue decides it?`, a: f.discriminator || f.changes.map((c) => `${c.from} → ${c.to}`).join('; ') }],
+                { concept: q.concept, system: q.system, source: 'question' },
+              );
+              toast(n ? 'Flashcard added.' : 'That flashcard is already in your deck.', 'success', 2000);
+              btn.disabled = true;
+            },
+          },
+        ],
+      });
+    })
+  );
   if (q.recall?.length) {
     const block = q.recall.map((r) => `Q: ${r.q.replace(/\n/g, ' ')}\nA: ${r.a.replace(/\n/g, ' ')}`).join('\n');
     await renderMessage($('#rvRecall', host), '```recall\n' + block + '\n```', { final: true });
