@@ -156,7 +156,23 @@ export function startAutoSync() {
  *   - data from another account is removed from the device first;
  *   - data created before signing in is added to the account if the learner agrees.
  */
+const FILES_OWNER = 'sm.filesOwner';
+const filesOwner = () => {
+  try {
+    return localStorage.getItem(FILES_OWNER);
+  } catch {
+    return null;
+  }
+};
+
 export async function adoptDevice(user, askToMerge) {
+  // PDFs kept on this device after signing out belong to whoever signed out. Anyone else signing
+  // in starts without them; the same learner gets them back, so their PDFs open straight away.
+  const keeper = filesOwner();
+  if (keeper && keeper !== user.id) await db.clear('files');
+  try {
+    localStorage.setItem(FILES_OWNER, user.id);
+  } catch { /* storage blocked */ }
   const owner = await meta('owner');
   if (owner === user.id) return;
   const hasData = await db.hasUserData();
@@ -173,6 +189,11 @@ export async function adoptDevice(user, askToMerge) {
   await setMeta('settingsAt', 0);
 }
 
-export async function forgetDevice() {
-  await db.wipe();
+/** Signing out: account data leaves this device; the learner's own PDF files stay for their return. */
+export async function forgetDevice({ keepFiles = true } = {}) {
+  if (keepFiles) return db.wipeKeepingFiles();
+  await db.wipe(); // account deleted: nothing of it stays on this device
+  try {
+    localStorage.removeItem(FILES_OWNER);
+  } catch { /* storage blocked */ }
 }

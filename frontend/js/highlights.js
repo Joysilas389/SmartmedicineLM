@@ -254,7 +254,12 @@ function onSelectionChange() {
 
 document.addEventListener('selectionchange', () => setTimeout(onSelectionChange, 0));
 document.addEventListener('scroll', () => !touchDevice() && hideBar(), true);
-window.addEventListener('resize', hideBar);
+// Close on real layout changes only: the address bar sliding on a phone changes just the height.
+let barWidth = innerWidth;
+window.addEventListener('resize', () => {
+  if (innerWidth !== barWidth) hideBar();
+  barWidth = innerWidth;
+});
 
 /** Everything highlighted, newest first (used by the Highlights view). */
 export async function allHighlights() {

@@ -395,7 +395,7 @@ export async function accountAction(action, rerender) {
     if (sync.pending && !(await confirmDialog('Sign out?', `${sync.pending} change${sync.pending === 1 ? " hasn't" : "s haven't"} reached the server yet and will be lost from this browser.`, 'Sign out anyway')))
       return;
     await fetch('/api/auth', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: action === 'signout_all' ? 'logout_all' : 'logout' }) });
-    await forgetDevice(); // your data is safe on the server; this browser is left clean
+    await forgetDevice(); // account data is safe on the server; only your own PDF files stay here
     remember(state.account.loginRequired ? 'out' : 'off');
     location.hash = '#/chat';
     location.reload();
@@ -407,7 +407,7 @@ export async function accountAction(action, rerender) {
     const res = await fetch('/api/auth', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: 'delete', password: pw }) });
     const j = await res.json().catch(() => ({}));
     if (!res.ok) return toast(j.error || 'Could not delete the account.', 'danger');
-    await forgetDevice();
+    await forgetDevice({ keepFiles: false });
     remember(state.account.loginRequired ? 'out' : 'off');
     location.hash = '#/chat';
     location.reload();

@@ -57,8 +57,14 @@ export function initViewer() {
     if (zoomedIn || selecting || Math.abs(dx) < 60 || Math.abs(dx) < Math.abs(dy) * 1.6 || Date.now() - t.t > 900) return;
     turn(dx < 0 ? 1 : -1);
   }, { passive: true });
+  // Redraw only when the width changes (rotating the phone). On phones the address bar slides in
+  // and out while you touch the page, which changes only the height; redrawing then would wipe
+  // the text you are selecting.
   let resizeTimer;
+  let lastWidth = innerWidth;
   window.addEventListener('resize', () => {
+    if (innerWidth === lastWidth) return;
+    lastWidth = innerWidth;
     clearTimeout(resizeTimer);
     resizeTimer = setTimeout(() => !$('#view-viewer').hidden && cur.pdf && renderPage(), 200);
   });
