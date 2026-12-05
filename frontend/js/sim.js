@@ -6,7 +6,7 @@
  */
 import { db } from './store.js';
 import { state } from './state.js';
-import { escapeHtml, toast, uid, confirmDialog } from './ui.js';
+import { escapeHtml, toast, uid, confirmDialog, skeleton } from './ui.js';
 import { recordEvidence } from './knowledge-store.js';
 import { generateJson, validateSimState, validateDebrief, vitalFlag } from './ai-tasks.js';
 
@@ -158,7 +158,7 @@ function debriefHtml(d) {
 function renderSim(host) {
   if (!sim) return startForm(host);
   if (!sim.start) {
-    host.innerHTML = `<p class="small text-body-secondary"><span class="spinner-border spinner-border-sm me-2"></span>Preparing the patient…</p>`;
+    host.innerHTML = skeleton('lines', 'Preparing the patient…');
     return;
   }
   const done = sim.debrief || sim.last?.done;

@@ -119,6 +119,7 @@ export async function renderMessage(el, raw, { final = false, sources = [], book
 
   enhanceCallouts(el);
   enhanceTables(el);
+  el._chainIdx = 0; // chains are counted afresh on every render
   for (const code of el.querySelectorAll('pre > code')) {
     const lang = (code.className.match(/language-([\w-]+)/) || [])[1];
     const pre = code.parentElement;
@@ -130,7 +131,15 @@ export async function renderMessage(el, raw, { final = false, sources = [], book
       el._spotErrors = parseErrors(code.textContent); // the planted answers: never displayed
       pre.remove();
     }
-    else if (lang === 'chain') pre.replaceWith(buildChain(code.textContent));
+    else if (lang === 'chain') {
+      // Steps already on screen stay put; new ones draw in, one arrow at a time, as the
+      // answer streams (re-renders must not replay the animation).
+      const seen = (el._chainSeen ||= []);
+      const k = (el._chainIdx = (el._chainIdx || 0) + 1) - 1;
+      const born = (seen[k] ||= []); // when each step first appeared
+      const built = buildChain(code.textContent, born);
+      pre.replaceWith(built);
+    }
     else if (lang === 'flashcards') pre.replaceWith(final ? buildDeck(code.textContent) : pending('Building flashcards…'));
     else if (lang === 'svg') pre.replaceWith(final ? buildIllustration(code.textContent) : pending('Illustrating…'));
     else if (lang === 'recall') pre.replaceWith(final ? buildRecall(code.textContent) : pending('Writing the recall check…'));
@@ -212,8 +221,10 @@ export function parseChain(src) {
  * follows from the one before; "Test me" hides the steps so the learner rebuilds the
  * chain from memory, revealing one step at a time.
  */
-function buildChain(src) {
+function buildChain(src, born = null) {
   const steps = parseChain(src);
+  const now = performance.now();
+  const first = born && born.length === 0 ? 0 : null; // a whole chain appearing at once draws in sequence
   const outer = document.createElement('div');
   outer.className = 'chain-wrap';
   const tools = document.createElement('div');
@@ -225,7 +236,15 @@ function buildChain(src) {
   wrap.setAttribute('aria-label', 'Causal chain');
   steps.forEach((step, i) => {
     const row = document.createElement('div');
-    row.className = 'chain-step';
+    if (born) {
+      if (born[i] == null) born[i] = now + (first != null ? i * 320 : 0);
+      const age = now - born[i]; // negative = still waiting its turn
+      if (age < 900) {
+        row.classList.add('grow');
+        row.style.setProperty('--delay', `${(-age / 1000).toFixed(3)}s`);
+      }
+    }
+    row.classList.add('chain-step');
     row.setAttribute('role', 'listitem');
     const node = escapeHtml(step.node)
       .replace(/^(↑+)/, '<span class="dir-up" aria-label="increased">$1</span>')
@@ -258,6 +277,7 @@ function buildChain(src) {
   });
   if (steps.length >= 3) outer.appendChild(tools);
   outer.appendChild(wrap);
+  outer._steps = steps.length;
   return outer;
 }
 

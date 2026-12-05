@@ -9,6 +9,8 @@ import { mountReviews } from './review-carousel.js';
 import { refreshInstallButtons } from './install.js';
 import { shareButtonsHtml, initShare, wireShare } from './social-share.js';
 import { USMLE_SUBJECTS } from './subjects.js';
+import { renderStrip, annotateStrip } from './ecg-gen.js';
+import { stripSvg } from './ecg-draw.js';
 
 const DEMO_Q = 'A 24-year-old with type 1 diabetes has polyuria, fruity breath and deep, rapid breathing. Why is she breathing like that?';
 const DEMO_A = [
@@ -54,6 +56,22 @@ export const CURTAIN_QA = [
   },
 ];
 
+/* Dense → clear: the same facts, first as a review book crams them, then as SmartMedicineLM teaches them. */
+export const DENSE = 'SIADH: ↑ADH (ectopic SCLC, CNS dz, drugs: SSRIs, carbamazepine, cyclophosphamide) → ↑H₂O reabs (V2, AQP2) → euvolemic hypoNa⁺, ↓Sosm, Uosm >100, UNa⁺ >40; Tx: fluid restrict, NaCl, demeclocycline/vaptans; rapid Na⁺ correction → ODS.';
+export const CLEAR = [
+  ['bi-droplet-half', 'ADH is the "save water" hormone: it tells the kidney to hold on to water.'],
+  ['bi-exclamation-diamond', 'In SIADH, too much ADH is released: often by a small-cell lung cancer, a brain problem or a drug.'],
+  ['bi-arrow-down-circle', 'The kidney keeps taking water back, so the blood gets diluted: sodium falls (hyponatraemia).'],
+  ['bi-cup-straw', 'The urine stays concentrated, because the kidney is still holding water back.'],
+  ['bi-shield-exclamation', 'Treat by limiting water. Raise sodium slowly, or the brain\'s myelin can be damaged (osmotic demyelination).'],
+];
+/* Flip cards: tap to test yourself (active recall in miniature). */
+export const FLIPS = [
+  { q: 'Why do ACE inhibitors cause a dry cough?', a: 'ACE also breaks down bradykinin. With ACE blocked, bradykinin builds up in the airways and irritates them.' },
+  { q: 'Why do people with cirrhosis bruise and bleed easily?', a: 'The liver makes most clotting factors; a scarred liver makes fewer. A swollen spleen also traps platelets.' },
+  { q: 'Why can a pulmonary embolism lower oxygen with a clear chest X-ray?', a: 'The clot blocks blood flow, so air and blood no longer meet in the right places (V/Q mismatch). The lung tissue itself still looks normal.' },
+];
+
 export function renderLanding(el, { onAuth, donate = null } = {}) {
   el.classList.add('landing');
   el.innerHTML = `
@@ -79,6 +97,7 @@ export function renderLanding(el, { onAuth, donate = null } = {}) {
           <button class="btn btn-primary btn-lg" type="button" data-auth="signup">Create free account <i class="bi bi-arrow-right ms-1"></i></button>
           <button class="btn btn-lg ld-ghost" type="button" data-auth="login">Sign in</button>
         </div>
+        <div class="ld-pulse" id="ldPulse" hidden aria-live="polite"></div>
         <div class="ld-meta reveal"><span><i class="bi bi-phone"></i> Android &amp; iPhone</span><span><i class="bi bi-laptop"></i> Computer</span><span><i class="bi bi-wifi-off"></i> Flashcards offline</span>
           <button class="ld-install" type="button" data-install><i class="bi bi-plus-square"></i> Add to Home Screen</button></div>
       </div>
@@ -125,9 +144,23 @@ export function renderLanding(el, { onAuth, donate = null } = {}) {
       </div>
     </section>
 
+    <section class="ld-dense" id="dense" aria-labelledby="denseTitle">
+      <div class="dense-sticky">
+        <div class="ld-section dense-inner">
+          <div class="ld-kicker">What SmartMedicineLM does</div>
+          <h2 id="denseTitle">From hyper-condensed <span class="dense-arrow">→</span> <span class="ld-grad">clear</span>.</h2>
+          <div class="dense-stage">
+            <p class="dense-block" aria-label="The same topic as a review book crams it">${DENSE}</p>
+            <ol class="clear-list" aria-label="The same topic as SmartMedicineLM teaches it">${CLEAR.map(([i, t], k) => `<li style="--k:${k}"><i class="bi ${i}"></i><span>${t}</span></li>`).join('')}</ol>
+          </div>
+          <p class="dense-hint"><i class="bi bi-mouse"></i> Keep scrolling: watch it untangle.</p>
+        </div>
+      </div>
+    </section>
+
     <section class="ld-section ld-how" id="how">
       <div class="ld-kicker reveal">How it works</div>
-      <h2 class="reveal">Understand first. Then commit it to memory.</h2>
+      <h2 class="reveal wipe">Understand first. Then commit it to memory.</h2>
       <ol class="ld-steps">
         <li class="reveal"><span class="ld-step-n">1</span><div><h3>Understand</h3><p>Ask anything or paste a vignette. Get a step-by-step lesson from first principles, illustrated notes and diagrams.</p></div></li>
         <li class="reveal"><span class="ld-step-n">2</span><div><h3>Connect</h3><p>See how concepts link across systems on your concept map, and where your understanding is weak.</p></div></li>
@@ -136,9 +169,25 @@ export function renderLanding(el, { onAuth, donate = null } = {}) {
       <svg class="ld-steps-line" viewBox="0 0 1000 60" preserveAspectRatio="none" aria-hidden="true"><path d="M0 40 L330 40 L350 40 L362 10 L374 54 L386 40 L660 40 L680 40 L692 10 L704 54 L716 40 L1000 40"/></svg>
     </section>
 
+    <section class="ld-section ld-ecgdemo" id="ecgdemo" aria-labelledby="ecgTitle">
+      <div class="ld-kicker reveal">See it, don't imagine it</div>
+      <h2 class="reveal wipe" id="ecgTitle">Tap the strip. Watch it <span class="ld-mark">explain itself</span>.</h2>
+      <button type="button" class="ecgdemo-card reveal" id="ecgDemo" aria-pressed="false" aria-label="Show the teaching labels on this ECG strip">
+        <span class="ecgdemo-svg" id="ecgDemoSvg"></span>
+        <span class="ecgdemo-cta"><i class="bi bi-hand-index-thumb"></i> <span id="ecgDemoText">Tap to label this strip</span></span>
+      </button>
+      <p class="qa-note reveal">Every ECG in Practice is drawn from its case, and after you answer, arrows point at the real waves: the app computes them from the strip itself.</p>
+    </section>
+
+    <section class="ld-section ld-flips" id="flips" aria-labelledby="flipTitle">
+      <div class="ld-kicker reveal">Active recall</div>
+      <h2 class="reveal wipe" id="flipTitle">Think of your answer, then <span class="ld-mark">flip</span>.</h2>
+      <div class="flip-row">${FLIPS.map((f, k) => `<button type="button" class="flip reveal" aria-pressed="false" style="--k:${k}"><span class="flip-in"><span class="flip-face front"><small>Question ${k + 1}</small><b>${f.q}</b><em><i class="bi bi-arrow-repeat"></i> Tap to flip</em></span><span class="flip-face back"><small>Answer</small><span>${f.a}</span><em><i class="bi bi-arrow-repeat"></i> Tap to flip back</em></span></span></button>`).join('')}</div>
+    </section>
+
     <section class="ld-section ld-inside" id="inside">
       <div class="ld-kicker reveal">What's inside</div>
-      <h2 class="reveal">Everything you need to revise for the USMLE</h2>
+      <h2 class="reveal wipe">Everything you need to revise for the USMLE</h2>
       <div class="ld-grid">
         ${[
           ['bi-mortarboard', 'Tutor-style lessons', 'Explained at your level, from zero to exam-ready.'],
@@ -155,7 +204,7 @@ export function renderLanding(el, { onAuth, donate = null } = {}) {
 
     <section class="ld-section ld-subjects" id="subjects">
       <div class="ld-kicker reveal">Built for every step</div>
-      <h2 class="reveal">Study for Step 1, Step 2 CK and Step 3</h2>
+      <h2 class="reveal wipe">Study for Step 1, Step 2 CK and Step 3</h2>
       <div class="ld-exams">
         <article class="ld-exam reveal"><b>Step 1</b><p>Mechanisms and the basic sciences behind disease, organised by subject and organ system.</p></article>
         <article class="ld-exam reveal"><b>Step 2 CK</b><p>Clinical reasoning: diagnosis, next best step and management, with the science that explains it.</p></article>
@@ -176,7 +225,7 @@ export function renderLanding(el, { onAuth, donate = null } = {}) {
 
     <section class="ld-section ld-reviews" id="reviews">
       <div class="ld-kicker reveal">From learners</div>
-      <h2 class="reveal">What students say</h2>
+      <h2 class="reveal wipe">What students say</h2>
       <div id="ldReviews"></div>
     </section>
 
@@ -259,9 +308,40 @@ export function renderLanding(el, { onAuth, donate = null } = {}) {
 
   initShare(el);
   wireShare();
-  mountMonitor(el.querySelector('#ldMonitor'));
+  const monitor = mountMonitor(el.querySelector('#ldMonitor'));
+  // The heartbeat follows the reader: as the monitor scrolls up the screen it quickens, and
+  // once it passes the middle it slips into atrial fibrillation (a teaching moment in motion);
+  // scrolling back brings it home to a normal rhythm.
+  if (!still && monitor?.setRate) {
+    const mon = el.querySelector('#ldMonitor');
+    let ticking = false;
+    const steer = () => {
+      ticking = false;
+      const r = mon.getBoundingClientRect();
+      const view = el.clientHeight || window.innerHeight;
+      const p = Math.min(1, Math.max(0, (view - r.top) / (view + r.height)));
+      monitor.setRate(72 + Math.round(p * 38));
+      monitor.setAF(p > 0.55 && r.bottom > 0);
+    };
+    el.addEventListener('scroll', () => {
+      if (!ticking) {
+        ticking = true;
+        requestAnimationFrame(steer);
+      }
+    }, { passive: true });
+  }
   playDemo(el.querySelector('#ldDemo'), still);
   playCurtains(el.querySelector('#qaStage'), still);
+  mountDense(el, still);
+  mountEcgDemo(el.querySelector('#ecgDemo'), still);
+  el.querySelectorAll('.flip').forEach((f) =>
+    f.addEventListener('click', () => {
+      const on = !f.classList.contains('flipped');
+      f.classList.toggle('flipped', on);
+      f.setAttribute('aria-pressed', String(on));
+    }),
+  );
+  showPulse(el.querySelector('#ldPulse'), still);
   refreshInstallButtons();
   fetch('/api/reviews', { cache: 'no-store' })
     .then((r) => (r.ok ? r.json() : { reviews: [] }))
@@ -390,4 +470,74 @@ function playCurtains(stage, still) {
   new MutationObserver(sync).observe(stage, { attributes: true, attributeFilter: ['class'] });
   show(0);
   cycle();
+}
+
+/* ---- dense → clear: scroll-linked untangling ---- */
+function mountDense(el, still) {
+  const sec = el.querySelector('#dense');
+  if (!sec) return;
+  const set = (p) => sec.style.setProperty('--p', p.toFixed(3));
+  if (still) return set(1);
+  let ticking = false;
+  const update = () => {
+    ticking = false;
+    const r = sec.getBoundingClientRect();
+    const run = Math.max(1, r.height - el.clientHeight);
+    set(Math.min(1, Math.max(0, -r.top / run)));
+  };
+  el.addEventListener('scroll', () => {
+    if (!ticking) {
+      ticking = true;
+      requestAnimationFrame(update);
+    }
+  }, { passive: true });
+  update();
+}
+
+/* ---- tap the strip: teaching labels draw onto a real AF strip ---- */
+function mountEcgDemo(btn, still) {
+  if (!btn) return;
+  const strip = renderStrip({ atrial: { kind: 'fibrillation' }, conduction: { ventricular_rate: 105 } }, 11);
+  const ann = annotateStrip(strip);
+  const svgHost = btn.querySelector('#ecgDemoSvg');
+  const text = btn.querySelector('#ecgDemoText');
+  let on = false;
+  const draw = () => {
+    svgHost.innerHTML = stripSvg(strip.samples, on ? ann : null, { animate: on && !still });
+    text.textContent = on ? 'Atrial fibrillation. Tap again to clear the labels' : 'Tap to label this strip';
+    btn.setAttribute('aria-pressed', String(on));
+  };
+  btn.addEventListener('click', () => {
+    on = !on;
+    draw();
+  });
+  draw();
+}
+
+/* ---- a real activity counter (shown only once the numbers mean something) ---- */
+function showPulse(box, still) {
+  if (!box) return;
+  fetch('/api/pulse', { cache: 'no-store' })
+    .then((r) => (r.ok ? r.json() : null))
+    .catch(() => null)
+    .then((j) => {
+      const w = j?.week;
+      if (!w || w.questions + w.lessons < 30) return; // honest: no counter until there is real activity
+      const items = [
+        ['questions', w.questions, 'questions answered'],
+        ['lessons', w.lessons, 'lessons taught'],
+        ['learners', w.learners, w.learners === 1 ? 'learner' : 'learners'],
+      ].filter(([, n]) => n > 0);
+      box.innerHTML = `<span class="pulse-dot"></span><span>This week:</span> ${items.map(([k, n, l]) => `<b data-n="${n}">${still ? n.toLocaleString() : '0'}</b> ${l}`).join(' · ')}`;
+      box.hidden = false;
+      if (still) return;
+      const t0 = performance.now();
+      const tick = (now) => {
+        const f = Math.min(1, (now - t0) / 1400);
+        const ease = 1 - (1 - f) ** 3;
+        box.querySelectorAll('b[data-n]').forEach((b) => (b.textContent = Math.round(Number(b.dataset.n) * ease).toLocaleString()));
+        if (f < 1) requestAnimationFrame(tick);
+      };
+      requestAnimationFrame(tick);
+    });
 }

@@ -2,6 +2,7 @@
  * Today (one-screen daily session), Search (everything at once), Practice (worked
  * calculations and image reading) and Import (study-group share links).
  */
+import { studyStreak, streakChip } from './delight.js';
 import { db } from './store.js';
 import { state } from './state.js';
 import { $, $$, escapeHtml, toast, uid } from './ui.js';
@@ -47,10 +48,11 @@ export async function renderToday() {
   const calcKey = calcOfToday();
   const minutes = Math.round(Math.min(due.length, 60) * 0.4 + (mistakes.length ? Math.min(mistakes.length, 10) * 1.5 : 0) + 15 + (weak.length ? 15 : 0) + 5);
   const hour = new Date().getHours();
+  const streak = await studyStreak();
 
   $('#todayPage').innerHTML = `
     <div class="page-head"><div>
-      <h2 class="page-title">${hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening'}</h2>
+      <h2 class="page-title">${hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening'} ${streakChip(streak)}</h2>
       <p class="page-sub">${daysLeft != null && daysLeft >= 0 ? `<b>${daysLeft} day${daysLeft === 1 ? '' : 's'}</b> to ${escapeHtml(plan.exam || examLabel())}. ` : ''}Today's session is about <b>${minutes} minutes</b>. Work top to bottom.${scores[0] ? ` Last practice exam: <b>${escapeHtml(String(scores[0].score))}</b> (${escapeHtml(scores[0].form || scores[0].exam)}).` : ''}</p>
     </div></div>
     <div class="today-list">

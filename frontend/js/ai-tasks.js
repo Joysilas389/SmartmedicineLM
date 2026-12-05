@@ -131,6 +131,27 @@ export async function generateJson(task, body, { signal, accessCode } = {}) {
   return obj;
 }
 
+/*
+ * Prefetch: while a learner reads an explanation, the next case is already being written, so
+ * "Next" opens instantly. One waiting case per task; it is used only if the learner asks for
+ * the same kind of case (same task, topic and exam), otherwise it is simply dropped.
+ */
+const prefetched = new Map();
+const keyOf = (task, body) => `${task}|${JSON.stringify({ ...body, avoid: undefined })}`;
+export function prefetchJson(task, body, opts = {}) {
+  const key = keyOf(task, body);
+  const p = generateJson(task, body, opts);
+  p.catch(() => {}); // a failed prefetch is ignored; the learner's own request will retry
+  prefetched.set(task, { key, p, at: Date.now() });
+}
+/** The prefetched case for this request, if one is waiting (and fresh), else a new request. */
+export function generateJsonPrefetched(task, body, opts = {}) {
+  const hit = prefetched.get(task);
+  prefetched.delete(task);
+  if (hit && hit.key === keyOf(task, body) && Date.now() - hit.at < 15 * 60 * 1000) return hit.p.catch(() => generateJson(task, body, opts));
+  return generateJson(task, body, opts);
+}
+
 /** An ECG strip question from the model: 5 choices, the correct index, the strip description and the reading. */
 export function validateEcgCase(obj) {
   if (!obj || typeof obj !== 'object' || !obj.strip || typeof obj.strip !== 'object') return null;

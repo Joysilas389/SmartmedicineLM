@@ -4,6 +4,7 @@
  * Highlights are stored as character positions within the text of their container, so they
  * survive reloads, sync between devices and appear in the Excel workbook.
  */
+import { say, canSpeak } from './speak.js';
 import { db } from './store.js';
 import { uid, toast } from './ui.js';
 
@@ -129,12 +130,16 @@ function ensureBar() {
   bar.innerHTML = `<span class="hl-label"><i class="bi bi-highlighter"></i><span class="hl-label-new">Highlight</span><span class="hl-label-edit">Change or erase</span></span>${INKS.map((i) => `<button type="button" class="hl-ink" data-ink="${i.key}" style="--ink:${i.color}" aria-label="Highlight ${i.label}"></button>`).join('')}
     <span class="hl-sep"></span>
     <button type="button" class="hl-ink hl-eraser" data-ink="erase" aria-label="Erase highlight"><i class="bi bi-eraser"></i></button>
-    <button type="button" class="hl-ink hl-eraser" data-ink="bookmark" aria-label="Bookmark this passage"><i class="bi bi-bookmark-plus"></i></button>`;
+    <button type="button" class="hl-ink hl-eraser" data-ink="bookmark" aria-label="Bookmark this passage"><i class="bi bi-bookmark-plus"></i></button>${canSpeak() ? '<button type="button" class="hl-ink hl-eraser" data-ink="speak" aria-label="Say it out loud"><i class="bi bi-volume-up"></i></button>' : ''}`;
   document.body.appendChild(bar);
   bar.addEventListener('mousedown', (e) => e.preventDefault()); // keep the selection alive
   bar.addEventListener('click', async (e) => {
     const b = e.target.closest('[data-ink]');
     if (!b || !pending) return;
+    if (b.dataset.ink === 'speak') {
+      say(pending.text); // hear how the selected term is pronounced; the selection stays
+      return;
+    }
     const { root, target, start, end, text } = pending;
     hideBar();
     getSelection().removeAllRanges();

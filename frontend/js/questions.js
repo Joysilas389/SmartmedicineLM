@@ -4,6 +4,7 @@
  * why every distractor is wrong → what would make each distractor right → mechanism →
  * error classification → knowledge gap / prerequisites → flashcard → spaced repetition.
  */
+import { studyStreak, isPersonalBest, confetti, summaryCard } from './delight.js';
 import { state } from './state.js';
 import { db } from './store.js';
 import { $, $$, escapeHtml, uid, toast, confirmDialog, formatDate } from './ui.js';
@@ -392,7 +393,7 @@ async function generateInto(request, total) {
 function renderGenerating(n, total) {
   const pct = Math.round((Math.min(n, total) / total) * 100);
   page().innerHTML = `<div class="generating">
-    <div class="spinner-border text-primary" role="status"></div>
+    <div class="sk-qcard" aria-hidden="true"><span class="sk sk-line" style="width:40%"></span><span class="sk sk-line" style="width:96%"></span><span class="sk sk-line" style="width:90%"></span><span class="sk sk-line" style="width:70%"></span>${'<span class="sk sk-option"></span>'.repeat(5)}</div>
     <h3>Writing your questions…</h3>
     <p class="text-body-secondary">Question ${Math.min(n + 1, total)} of ${total}. The block starts as soon as the first ones are ready.</p>
     <div class="progress" role="progressbar" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100"><div class="progress-bar" style="width:${Math.max(6, pct)}%"></div></div>
@@ -851,6 +852,7 @@ function renderResults() {
       <div><b>${correct} of ${qs.length} correct</b><div class="small text-body-secondary">${block.mode === 'exam' ? 'Timed block' : 'Tutor block'}${time != null ? ` · ${time} min` : ''}</div>
       ${unclassified ? `<div class="small mt-1"><i class="bi bi-search me-1"></i>${unclassified} miss${unclassified === 1 ? '' : 'es'} still to analyse: open ${unclassified === 1 ? 'it' : 'them'} below.</div>` : ''}</div>
     </div>
+    <div id="qSummary"></div>
     <h3 class="section-title">By concept</h3>
     <div class="concept-scores">${[...byConcept.entries()]
       .map(([c, e]) => `<div class="cs-row"><span class="text-truncate">${escapeHtml(c)}</span><span class="cs-bar"><span style="width:${(e.ok / e.n) * 100}%"></span></span><b>${e.ok}/${e.n}</b></div>`)
@@ -872,6 +874,26 @@ function renderResults() {
       <button class="btn btn-light" data-r="home">New block</button>
     </div>
     <div id="qReveal" class="mt-3"></div>`;
+
+  // end-of-session summary: what moved, the streak, and a personal-best celebration
+  (async () => {
+    const [streak, earlier] = await Promise.all([studyStreak(), db.all('blocks')]);
+    const best = isPersonalBest(block.score, qs.length, earlier.filter((x) => x.id !== block.id));
+    const strong = [...byConcept.entries()].filter(([, e]) => e.ok === e.n).map(([c]) => c);
+    const host = $('#qSummary', page());
+    if (!host) return;
+    host.innerHTML = summaryCard({
+      title: best ? `${Math.round(block.score * 100)}%: your best block yet.` : correct === qs.length ? 'A perfect block.' : 'Session complete.',
+      lines: [
+        `${qs.length} question${qs.length === 1 ? '' : 's'} answered, ${correct} correct.`,
+        strong.length ? `Solid on: ${strong.slice(0, 3).map(escapeHtml).join(', ')}${strong.length > 3 ? ` and ${strong.length - 3} more` : ''}.` : '',
+        missed.length ? `${missed.length} miss${missed.length === 1 ? '' : 'es'} became flashcards, so they come back at the right time.` : '',
+      ].filter(Boolean),
+      streak,
+      best,
+    });
+    if (best || (correct === qs.length && qs.length >= 5)) confetti();
+  })().catch(() => {});
 
   $$('[data-r]', page()).forEach((b) =>
     b.addEventListener('click', async () => {

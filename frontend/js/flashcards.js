@@ -3,6 +3,7 @@
  * default, SM-2 selectable). Every card is linked to a knowledge-graph concept and every
  * review feeds the learner model's recall score.
  */
+import { studyStreak, summaryCard, confetti } from './delight.js';
 import { db } from './store.js';
 import { state, saveSettings } from './state.js';
 import { $, escapeHtml, uid, toast, confirmDialog } from './ui.js';
@@ -146,14 +147,17 @@ export async function renderFlashcards() {
   );
 }
 
-function renderReview() {
+async function renderReview() {
   const page = $('#flashcardsPage');
   const card = session.queue[0];
   if (!card) {
     const n = session.done;
     session = null;
-    toast(`Review complete: ${n} card${n === 1 ? '' : 's'}.`, 'success');
-    renderFlashcards();
+    await renderFlashcards();
+    // end-of-session summary above the decks, with the streak
+    const streak = await studyStreak();
+    page.insertAdjacentHTML('afterbegin', summaryCard({ title: `Review complete: ${n} card${n === 1 ? '' : 's'}.`, lines: ['Each card is now scheduled for the moment you are about to forget it.'], streak }));
+    if (n >= 20) confetti();
     return;
   }
   page.innerHTML = `

@@ -108,20 +108,20 @@ export function openFeedback(preset = {}) {
     }
     const btn = $('#fbSend');
     btn.disabled = true;
+    const payload = { kind, rating, message: $('#fbMsg').value, publicOk, displayName: $('#fbName').value, exam: $('#fbExam').value, page: document.body.dataset.view || '' };
+    // Instant: thank them and close at once; the message is sent in the background. If it
+    // fails, the form comes back with their words still in it and the reason shown.
+    modal.hide();
+    toast(publicOk ? 'Thank you! Your review will appear once it has been read.' : 'Thank you! Your feedback was sent.', 'success');
     try {
-      const res = await fetch('/api/feedback', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ kind, rating, message: $('#fbMsg').value, publicOk, displayName: $('#fbName').value, exam: $('#fbExam').value, page: document.body.dataset.view || '' }),
-      });
+      const res = await fetch('/api/feedback', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(payload) });
       const j = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(j.error || 'Could not send feedback.');
-      modal.hide();
-      toast(publicOk ? 'Thank you! Your review will appear once it has been read.' : 'Thank you! Your feedback was sent.', 'success');
     } catch (ex) {
-      err.textContent = ex.message;
+      err.textContent = `${ex.message || 'Could not send feedback.'} Your message is still here; try again.`;
       err.hidden = false;
       btn.disabled = false;
+      modal.show();
     }
   });
   modal = bootstrap.Modal.getOrCreateInstance(el);

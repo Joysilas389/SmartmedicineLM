@@ -254,6 +254,58 @@
 @keyframes ld-wipe-bar { 0% { transform: scaleX(0); transform-origin: left; } 48% { transform: scaleX(1); transform-origin: left; } 52% { transform: scaleX(1); transform-origin: right; } 100% { transform: scaleX(0); transform-origin: right; } }
 @keyframes ld-wipe-text { 0%, 49% { color: transparent; } 50%, 100% { color: inherit; } }
 
+/* the monitor reacts to the page: faster as you scroll, atrial fibrillation at "The problem" */
+.mon-screen { position: relative; }
+.mon-tag { position: absolute; left: 50%; top: 8px; transform: translate(-50%, -6px); opacity: 0; padding: 4px 10px; border-radius: 999px; background: rgba(255, 92, 122, .16); border: 1px solid rgba(255, 92, 122, .55); color: #ff9cb0; font: 700 11px system-ui, sans-serif; white-space: nowrap; transition: opacity .4s ease, transform .4s ease; pointer-events: none; }
+.mon.af .mon-tag { opacity: 1; transform: translate(-50%, 0); }
+.mon.af .v.ecg b { color: #ff9cb0; }
+
+/* ---- dense → clear (scroll-linked; --p goes 0 → 1 while the section is pinned) ---- */
+.ld-dense { position: relative; height: 230vh; --p: 0; }
+.dense-sticky { position: sticky; top: 0; height: 100vh; display: flex; align-items: center; overflow: hidden; }
+.dense-inner { width: 100%; padding-top: 40px; padding-bottom: 40px; }
+.dense-arrow { display: inline-block; color: var(--sm-eosin); transform: translateX(calc((1 - var(--p)) * -12px)); }
+.dense-stage { position: relative; min-height: 360px; max-width: 760px; }
+.dense-block { position: absolute; inset: 0 0 auto 0; margin: 0; padding: 18px 20px; border-radius: 16px; background: #fffdf3; border: 1px solid #eadfb8; color: #3a3424 !important;
+  font: 600 13px/1.25 Georgia, 'Times New Roman', serif; letter-spacing: calc(-0.02em + var(--p) * 0.12em);
+  opacity: calc(1 - var(--p) * 1.6); filter: blur(calc(var(--p) * 6px)); transform: scale(calc(1 - var(--p) * 0.08)) translateY(calc(var(--p) * -30px)); box-shadow: 0 18px 40px -28px rgba(80, 60, 10, .5); }
+.clear-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; position: relative; }
+.clear-list li { display: flex; gap: 12px; align-items: flex-start; padding: 12px 14px; border-radius: 14px; background: var(--sm-paper); border: 1px solid var(--sm-rule); box-shadow: 0 12px 30px -24px rgba(74, 63, 143, .6);
+  --show: clamp(0, calc((var(--p) - 0.18 - var(--k) * 0.13) * 6), 1); opacity: var(--show); transform: translateY(calc((1 - var(--show)) * 24px)) scale(calc(0.96 + var(--show) * 0.04)); }
+.clear-list li i { flex: 0 0 auto; width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center; background: color-mix(in srgb, var(--sm-hema) 12%, transparent); color: var(--sm-hema); font-size: 1.05rem; }
+.clear-list li span { color: var(--ld-ink); line-height: 1.45; }
+.clear-list li + li::before { content: ''; position: absolute; }
+.dense-hint { margin-top: 18px; color: var(--sm-muted); font-size: .9rem; opacity: calc(1 - var(--p) * 2); }
+@media (max-width: 600px) { .ld-dense { height: 260vh; } .dense-stage { min-height: 520px; } .clear-list li { padding: 10px 12px; font-size: .94rem; } }
+
+/* ---- tap the strip ---- */
+.ecgdemo-card { display: block; width: 100%; max-width: 980px; padding: 0; border: 1px solid #f0c7c7; border-radius: 18px; background: #fff8f7; overflow: hidden; text-align: left; cursor: pointer; box-shadow: 0 24px 50px -36px rgba(179, 38, 30, .5); }
+.ecgdemo-svg { display: block; overflow-x: auto; }
+.ecgdemo-svg .ecg-svg { min-width: 760px; }
+.ecgdemo-svg .ecg-svg.annotated { min-width: 900px; }
+.ecgdemo-cta { display: flex; align-items: center; gap: 8px; padding: 10px 14px; font-weight: 700; color: var(--sm-hema); border-top: 1px solid #f3d6d6; background: #fff; }
+.ecgdemo-card[aria-pressed="false"] .ecgdemo-cta i { animation: ld-bob 1.2s ease-in-out infinite; }
+
+/* ---- flip cards ---- */
+.flip-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px; }
+.flip { border: 0; padding: 0; background: none; perspective: 1000px; min-height: 220px; text-align: left; color: inherit; }
+.flip-in { position: relative; display: block; width: 100%; height: 100%; min-height: 220px; transform-style: preserve-3d; transition: transform .7s cubic-bezier(.2, .8, .2, 1); }
+.flip.flipped .flip-in { transform: rotateY(180deg); }
+.flip-face { position: absolute; inset: 0; display: flex; flex-direction: column; gap: 10px; padding: 20px; border-radius: 20px; backface-visibility: hidden; -webkit-backface-visibility: hidden; border: 1px solid var(--sm-rule); }
+.flip-face.front { background: linear-gradient(160deg, var(--sm-paper), color-mix(in srgb, var(--sm-hema) 8%, var(--sm-paper))); }
+.flip-face.back { background: linear-gradient(160deg, #2c2470, #4a3f8f); color: #fff; transform: rotateY(180deg); }
+.flip-face small { font-size: .72rem; font-weight: 800; text-transform: uppercase; letter-spacing: .1em; color: var(--sm-eosin); }
+.flip-face.back small { color: #ffd54a; }
+.flip-face b { font-size: 1.12rem; line-height: 1.3; }
+.flip-face em { margin-top: auto; font-style: normal; font-size: .82rem; color: var(--sm-muted); }
+.flip-face.back em { color: rgba(255,255,255,.7); }
+.flip:hover:not(.flipped) .flip-in { transform: rotateY(-8deg); }
+
+/* ---- live weekly counter ---- */
+.ld-pulse { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 14px 0 0; padding: 7px 12px; border-radius: 999px; background: color-mix(in srgb, #2fbf71 10%, var(--sm-paper)); border: 1px solid color-mix(in srgb, #2fbf71 35%, transparent); font-size: .88rem; color: var(--ld-ink); }
+.ld-pulse b { font-variant-numeric: tabular-nums; }
+.pulse-dot { width: 8px; height: 8px; border-radius: 50%; background: #2fbf71; animation: ld-ping 1.6s ease-out infinite; }
+
 /* ---- sign-in pop-up over the home page ---- */
 .auth-modal { position: fixed; inset: 0; z-index: 20; display: flex; align-items: center; justify-content: center; padding: 16px; overflow-y: auto; }
 .auth-modal[hidden] { display: none; }
@@ -303,6 +355,11 @@
   .qa-curtain { display: none; }
   .qa-answer, .qa-why li { opacity: 1 !important; transform: none !important; }
   .qa-think { display: none; }
+  .ld-dense { height: auto; }
+  .dense-sticky { position: static; height: auto; }
+  .dense-block { display: none; }
+  .clear-list li { opacity: 1 !important; transform: none !important; }
+  .flip-in { transition: none; }
 }
 
 /* ---- exams, subjects, share, disclaimer ---- */

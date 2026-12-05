@@ -4,7 +4,7 @@
  * Drawn on a canvas at the device's real pixel ratio, so lines stay razor sharp on any phone.
  * Pauses when off screen or in a background tab; a still frame for reduced motion.
  */
-import { ecgAt, plethAt, respAt, beatClock, rateFor } from './monitor-pure.js';
+import { ecgAt, respAt, createRhythm } from './monitor-pure.js';
 
 const CH = [
   { key: 'ecg', label: 'II', color: '#39e58c', unit: 'HR', top: 0.05, h: 0.38, gain: 0.82 },
@@ -14,7 +14,7 @@ const CH = [
 
 export function mountMonitor(host) {
   host.innerHTML = `<div class="mon" role="img" aria-label="Animated patient monitor showing a normal heart rhythm, oxygen saturation and breathing">
-    <div class="mon-screen"><canvas></canvas></div>
+    <div class="mon-screen"><canvas></canvas><div class="mon-tag" aria-live="polite"><i class="bi bi-activity"></i> Atrial fibrillation · irregularly irregular</div></div>
     <div class="mon-vitals" aria-hidden="true">
       <div class="v ecg"><small>HR</small><b data-v="hr">72</b><i>bpm</i></div>
       <div class="v pleth"><small>SpO₂</small><b data-v="spo2">98</b><i>%</i></div>
@@ -63,12 +63,10 @@ export function mountMonitor(host) {
     }
   }
 
+  const rhythm = createRhythm();
   const value = (key, t) => {
-    if (key === 'ecg') {
-      const b = beatClock(t);
-      return ecgAt(b.phase);
-    }
-    if (key === 'pleth') return plethAt(beatClock(t).phase);
+    if (key === 'ecg') return rhythm.sample(t).ecg;
+    if (key === 'pleth') return rhythm.sample(t).pleth;
     return respAt(t);
   };
   const yFor = (c, v) => {
@@ -108,14 +106,15 @@ export function mountMonitor(host) {
   }
 
   function vitals(t) {
-    const b = beatClock(t);
+    const b = rhythm.sample(t);
     if (b.beat === lastBeat) return;
     lastBeat = b.beat;
     const set = (k, v) => {
       const el = host.querySelector(`[data-v="${k}"]`);
       if (el && el.textContent !== String(v)) el.textContent = v;
     };
-    set('hr', rateFor(b.beat));
+    set('hr', b.hr);
+    host.querySelector('.mon')?.classList.toggle('af', b.af);
     set('spo2', 97 + ((b.beat >> 3) % 3 === 0 ? 2 : 1));
     if (b.beat % 6 === 0) set('rr', 14 + (b.beat % 3));
     host.querySelector('.v.ecg')?.classList.remove('blip');
@@ -167,10 +166,14 @@ export function mountMonitor(host) {
     t0 = performance.now();
     raf = requestAnimationFrame(frame);
   }
-  return () => {
+  const stop = () => {
     cancelAnimationFrame(raf);
     ro.disconnect();
   };
+  // the page can steer the rhythm: a target heart rate, and atrial fibrillation on or off
+  stop.setRate = (r) => rhythm.setRate(r);
+  stop.setAF = (on) => rhythm.setAF(on);
+  return stop;
 }
 
 /** A thin pulse line for the review carousel: a beat is triggered on demand (each slide change). */
