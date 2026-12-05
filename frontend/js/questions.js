@@ -20,6 +20,7 @@ import { composeAndSend } from './chat.js';
 import { EXAMS, examKey, examShort, currentExam } from './exams.js';
 import { shareItems } from './flashcards.js';
 import { buzz } from './delight.js';
+import { rushThreshold } from './fingerprint.js';
 
 const TRAP_LABEL = { differential_confusion: 'Look-alike', distractor_trap: 'Tempting trap', mechanism_gap: 'Mechanism gap', knowledge_gap: 'Fact gap', recognition_failure: 'Missed pattern', misread_clue: 'Misread clue', calculation_error: 'Calculation' };
 import { STATUS_FILTERS, EXCLUDES, DIFFICULTIES, ORDERS, TIMERS, SECONDS_PER_QUESTION, MAX_QUESTIONS, emptyCriteria, questionStates, matching, facetCounts, ordered, planTest, resolveIds, shortId, describe } from './test-builder.js';
@@ -53,6 +54,11 @@ export async function startBankBlock(ids, label = 'Question bank review', mode =
 export async function renderQuestions(params = {}) {
   await loadKnowledge();
   clearInterval(timer);
+  if (params.preset && ['mistakes', 'weak', 'fresh', 'exam'].includes(params.preset)) {
+    view = { name: 'home' };
+    await renderHome();
+    return applyPreset(params.preset);
+  }
   if (params.concept || params.system || params.source || params.count) {
     // Links from other pages ("Quiz me", study plan, mistake re-tests) pre-fill the builder.
     crit = { ...emptyCriteria(), exam: crit.exam };
@@ -623,6 +629,7 @@ async function loadBank(ids) {
 async function beginSession() {
   block.timer ||= block.mode === 'exam' ? 'down' : 'none'; // older blocks and quick re-tests
   block.startedAt ||= Date.now();
+  if (state.settings.slowNudge && block.rush === undefined) block.rush = rushThreshold(await db.all('attempts')); // seconds that count as rushed for this learner
   if (block.timer === 'down' && !block.endsAt) block.endsAt = Date.now() + block.planned * SECONDS_PER_QUESTION * 1000;
   await db.put('blocks', block);
   view = { name: 'session', index: 0 };
@@ -787,6 +794,14 @@ async function sessionAction(action, q) {
     await saveBlock();
   }
   if (action === 'submit') {
+    // Slow-down nudge (from the mistake fingerprint): a much faster answer than usual gets one gentle check.
+    const a = block.answers[q.id];
+    const secs = (Date.now() - (a?.shownAt || Date.now())) / 1000;
+    if (state.settings.slowNudge && block.rush && secs < block.rush && !a.nudged) {
+      a.nudged = true;
+      toast(`That was quick: ${Math.round(secs)} seconds. Reread the last line of the stem, then tap Submit again.`, 'warning', 5000);
+      return;
+    }
     await submit(q, true);
   }
   if (action === 'finish' || action === 'end') {
@@ -829,6 +844,7 @@ async function commitAttempt(q, a) {
     correct: Boolean(a.correct),
     confidence: a.confidence || 'unsure',
     seconds: a.seconds || null,
+    suggestedError: a.suggestedError || null,
     at: Date.now(),
   });
   await recordEvidence(q.concept, { kind: 'question', correct: Boolean(a.correct), confidence: a.confidence || 'unsure' }, q.system);
