@@ -3,7 +3,8 @@ import { state, saveSettings } from './state.js';
 import { db } from './store.js';
 import { $, $$, escapeHtml, toast } from './ui.js';
 import { graph, records, loadKnowledge } from './knowledge-store.js';
-import { mastery, status, systemSummary, bottlenecks, errorBreakdown, ERROR_TYPES, STATUS_LABEL, DIMENSIONS } from './learner-model.js';
+import { mastery, status, systemSummary, bottlenecks, STATUS_LABEL, DIMENSIONS } from './learner-model.js';
+import { fingerprint, PATTERNS } from './fingerprint.js';
 import { SYSTEMS } from './graph-seed.js';
 import { forecast } from './srs.js';
 import { buildPlan, PHASE_LABEL } from './study-plan.js';
@@ -33,8 +34,7 @@ export async function renderProgress() {
   const groups = { strong: [], moderate: [], review: [], critical: [] };
   for (const c of rated) groups[status(records.get(c.id))]?.push(c);
   const bn = bottlenecks(graph, records, 5);
-  const errs = Object.entries(errorBreakdown(records)).sort((a, b) => b[1] - a[1]);
-  const errTotal = errs.reduce((a, [, n]) => a + n, 0);
+  const fp = fingerprint(attempts);
   const fc = forecast(cards, 7);
   const qWeek = attempts.filter((a) => a.at >= week);
   const empty = !rated.length;
@@ -115,15 +115,7 @@ export async function renderProgress() {
     }
 
     <div class="dash-2col mt-4">
-      <section><h3 class="section-title">Error analysis</h3>
-        ${
-          errTotal
-            ? `<div class="err-bars">${errs
-                .map(([k, n]) => `<div class="eb-row"><span>${ERROR_TYPES[k].label}</span><span class="eb-bar"><span style="width:${(n / errs[0][1]) * 100}%"></span></span><b>${n}</b></div>`)
-                .join('')}</div>
-              <div class="note-box mt-2 small"><i class="bi bi-lightbulb me-1"></i>${errorAdvice(errs[0][0])}</div>`
-            : '<p class="small text-body-secondary">Classify your missed questions and your most common error types will appear here.</p>'
-        }</section>
+      <section><h3 class="section-title">Your mistake fingerprint</h3>${fingerprintHtml(fp)}</section>
       <section><h3 class="section-title">Review forecast</h3>
         <div class="forecast">${fc
           .map((n, i) => `<div class="fc-col"><span class="fc-bar" style="height:${Math.max(4, (n / Math.max(1, ...fc)) * 100)}%"></span><b>${n}</b><small>${i === 0 ? 'Today' : new Date(Date.now() + i * 86400000).toLocaleDateString(undefined, { weekday: 'short' })}</small></div>`)
@@ -137,23 +129,57 @@ export async function renderProgress() {
     <div id="planBox"></div>`;
 
   $$('[data-teach]', $('#progressPage')).forEach((b) => b.addEventListener('click', () => composeAndSend(`Teach me ${b.dataset.teach} from absolute zero.`)));
+  $$('[data-fix]', $('#progressPage')).forEach((b) => b.addEventListener('click', () => runFix(b.dataset.fix, attempts)));
   renderPlan(fc);
   renderScores(overall);
 }
 
-function errorAdvice(type) {
-  return (
-    {
-      knowledge_gap: 'Most misses are things you had not learned yet. Prioritise first-pass lessons before doing more questions on those systems.',
-      mechanism_gap: 'You often know facts without the mechanism. Use "Teach me … from absolute zero" and redraw the causal chain from memory before each block.',
-      recognition_failure: 'You know the material but miss it in vignettes. Do more tutor-mode questions and read the "Clues in the stem" after each one.',
-      misread_clue: 'Details in the stem are slipping past. Read the last sentence first, then the stem, and underline age, timing and labs.',
-      differential_confusion: 'Similar conditions are getting mixed up. Study the "would be right if" notes: they are exactly the differences you need.',
-      calculation_error: 'Your reasoning is right but the arithmetic is not. Write out formulas (anion gap, A–a gradient, clearance) step by step.',
-      distractor_trap: 'Tempting options are pulling you away. Commit to an answer before reading the options, then check it against them.',
-      recall_failure: 'You learned it but could not retrieve it. Keep up daily flashcards; they target exactly this.',
-    }[type] || ''
-  );
+function fingerprintHtml(fp) {
+  if (fp.misses < 3)
+    return '<p class="small text-body-secondary">Answer a few more questions. After a handful of misses, this shows how you tend to go wrong (mixing up look-alikes, missing the mechanism, rushing…) and what fixes each.</p>';
+  if (!fp.rows.length)
+    return `<p class="small text-body-secondary">You have ${fp.misses} missed questions but none analysed yet. After a miss, tap the reason in "What went wrong?" and your fingerprint appears here.</p>`;
+  const top = PATTERNS[fp.top];
+  const t = fp.trend;
+  const trend = t ? `<p class="fp-trend ${t.after < t.before ? 'good' : 'bad'}"><i class="bi ${t.after < t.before ? 'bi-arrow-down-right' : 'bi-arrow-up-right'}"></i>${escapeHtml(PATTERNS[t.key].label)}: ${t.before}% of misses last month, ${t.after}% this month.</p>` : '';
+  return `<div class="fp">
+      <div class="fp-top"><small>Your biggest leak</small><b>${escapeHtml(top.label)}</b><span>${fp.rows[0].pct}% of your misses</span></div>
+      ${trend}
+      <div class="fp-rows">${fp.rows
+        .map(
+          (r) => `<div class="fp-row"><div class="fp-row-h"><span>${escapeHtml(PATTERNS[r.key].label)}</span><b>${r.pct}%</b></div>
+            <span class="fp-bar"><span style="width:${r.pct}%"></span></span>
+            <button type="button" class="btn btn-link btn-sm p-0" data-fix="${r.key}">${escapeHtml(PATTERNS[r.key].fixLabel)} <i class="bi bi-arrow-right-short"></i></button></div>`,
+        )
+        .join('')}</div>
+      <div class="note-box small mt-2"><i class="bi bi-lightbulb me-1"></i>${escapeHtml(top.advice)}</div>
+      ${fp.rushed ? `<p class="fp-rush"><i class="bi bi-stopwatch me-1"></i>${fp.rushed} miss${fp.rushed === 1 ? '' : 'es'} (${fp.rushedPct}%) came much faster than your usual answers. <button type="button" class="btn btn-link btn-sm p-0 align-baseline" data-fix="rushing">${state.settings.slowNudge ? 'Slow-down nudges are on' : 'Turn on slow-down nudges'}</button></p>` : ''}
+      ${fp.overconfident ? `<p class="small text-body-secondary mt-2 mb-0"><i class="bi bi-exclamation-diamond me-1"></i>${fp.overconfident} miss${fp.overconfident === 1 ? ' was' : 'es were'} answered as "sure". Those are worth a second look: confident mistakes stick.</p>` : ''}
+      ${fp.unclassified ? `<p class="small text-body-secondary mt-1 mb-0">Based on ${fp.classified} of ${fp.misses} misses; analyse the rest in your tests to sharpen it.</p>` : ''}
+    </div>`;
+}
+
+/** The one-tap fix for a pattern. */
+async function runFix(key, attempts) {
+  const fix = PATTERNS[key]?.fix;
+  if (fix === 'pairs') {
+    location.hash = '#/flashcards';
+    const { openPairs } = await import('./pairs.js');
+    return openPairs({});
+  }
+  if (fix === 'mistakes') return void (location.hash = '#/questions?preset=mistakes');
+  if (fix === 'cards') return void (location.hash = '#/flashcards');
+  if (fix === 'learn') {
+    // the concept missed most often for a mechanism reason
+    const tally = new Map();
+    for (const a of attempts) if (!a.correct && (a.errorType || a.suggestedError) === 'mechanism_gap' && a.concept) tally.set(a.concept, (tally.get(a.concept) || 0) + 1);
+    const concept = [...tally.entries()].sort((x, y) => y[1] - x[1])[0]?.[0];
+    return composeAndSend(concept ? `Teach me the mechanism of ${concept} from absolute zero, step by step, so I understand why each finding happens.` : 'Teach me how to reason from mechanism in USMLE questions, with one worked example.');
+  }
+  if (fix === 'nudge') {
+    saveSettings({ slowNudge: true });
+    toast('Slow-down nudges are on. When you answer much faster than usual, you get one gentle check before submitting.', 'success', 5000);
+  }
 }
 
 function renderPlan(fc) {

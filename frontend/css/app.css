@@ -1258,3 +1258,20 @@ mark.flip-new, span.flip-new { background: #c9efd3; color: #10391d; border-radiu
 .flip-changes li { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 /* night mode: colours fade in instead of switching */
 html.theme-fade, html.theme-fade body, html.theme-fade .card, html.theme-fade .view, html.theme-fade .topbar { transition: background-color 1.2s ease, color 1.2s ease, border-color 1.2s ease; }
+
+/* ---------- Progress: mistake fingerprint ---------- */
+.fp-top { display: grid; gap: 2px; padding: 12px 14px; border-radius: 14px; background: var(--sm-eosin-soft); margin-bottom: 10px; }
+.fp-top small { font-size: .74rem; letter-spacing: .05em; text-transform: uppercase; color: var(--sm-muted); }
+.fp-top b { font-size: 1.15rem; color: var(--sm-eosin); }
+.fp-top span { font-size: .88rem; }
+.fp-trend { font-size: .88rem; display: flex; gap: 6px; align-items: baseline; margin: 0 0 10px; }
+.fp-trend.good { color: var(--sm-green); }
+.fp-trend.bad { color: var(--sm-eosin); }
+.fp-rows { display: grid; gap: 10px; }
+.fp-row-h { display: flex; justify-content: space-between; gap: 10px; font-size: .9rem; }
+.fp-row-h b { font-variant-numeric: tabular-nums; }
+.fp-bar { display: block; height: 8px; border-radius: 6px; background: var(--sm-panel); overflow: hidden; margin: 4px 0 2px; }
+.fp-bar > span { display: block; height: 100%; border-radius: 6px; background: linear-gradient(90deg, var(--sm-eosin), var(--sm-amber)); }
+.fp-row .btn-link { font-size: .82rem; text-decoration: none; }
+
+.fp-rush { font-size: .86rem; margin: 10px 0 0; }
