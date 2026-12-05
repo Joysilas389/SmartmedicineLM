@@ -33,3 +33,11 @@ test('real Unicode ligatures are expanded and clean text is untouched', () => {
   assert.ok(hasBrokenLetters(`o${F}`));
   assert.ok(hasBrokenLetters('ﬁ'));
 });
+
+test('NUL symbols and a dropped "Th" ligature are repaired (textbook PDFs)', async () => {
+  const { repairAll } = await import('../frontend/js/ligatures.js');
+  const page = 'In\u0000ectious diseases are caused by a variety o\u0000 organisms. Trough the innate system we deter pathogens. Our de\u0000enses drive in\u0000ammation, a speci\u0000c sign.';
+  const [out] = repairAll([page]);
+  assert.equal(out, 'Infectious diseases are caused by a variety of organisms. Through the innate system we deter pathogens. Our defenses drive inflammation, a specific sign.');
+  assert.equal(repairAll(['Ten patients came. Trough levels were low.'])[0], 'Ten patients came. Trough levels were low.', 'clean documents are left alone');
+});

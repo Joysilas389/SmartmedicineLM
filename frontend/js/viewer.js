@@ -3,7 +3,7 @@ import { examShort } from './exams.js';
 import { enableHighlighting } from './highlights.js';
 import { state } from './state.js';
 import { db } from './store.js';
-import { $, $$, escapeHtml, toast, debounce } from './ui.js';
+import { $, $$, escapeHtml, toast, debounce, confirmDialog } from './ui.js';
 import { pageText, searchInDocument } from './retrieval.js';
 import { imageForModel } from './ingestion.js';
 import { composeAndSend } from './chat.js';
@@ -127,9 +127,8 @@ export async function openViewer(docId, page = 1) {
     cur.total = doc.pageCount || 1;
     cur.page = clamp(page, 1, cur.total);
     $('#thumbs').innerHTML = '';
+    cur.missingOriginal = missingOriginal;
     await renderTextPage();
-    if (missingOriginal)
-      stage.insertAdjacentHTML('afterbegin', `<div class="note-box small mb-2"><i class="bi bi-phone me-1"></i>Showing the extracted text. The original PDF is on the device it was uploaded from; upload it here too to see the pages.</div>`);
     return;
   }
 
@@ -250,9 +249,30 @@ async function renderPage() {
 
 async function renderTextPage() {
   const text = await pageText(cur.doc.id, cur.page);
-  $('#stageInner').innerHTML = `<div class="page-text position-static w-100" style="max-width:720px">${escapeHtml(text || 'No text on this page.')}</div>`;
+  const attach = cur.missingOriginal
+    ? `<div class="attach-pdf"><i class="bi bi-file-earmark-pdf"></i><div><b>See the real pages</b><p>This PDF was added on another device, so only its text came across. Open the same file on this device once and it will show exactly as printed, with swipe and highlight.</p>
+        <label class="btn btn-sm btn-primary mb-0"><i class="bi bi-folder2-open me-1"></i>Open the PDF on this device<input type="file" id="attachPdf" accept=".pdf,application/pdf" hidden></label></div></div>`
+    : '';
+  $('#stageInner').innerHTML = `<div class="text-page-wrap">${attach}<div class="page-text text-page">${escapeHtml(text || 'No text on this page.')}</div></div>`;
+  $('#attachPdf')?.addEventListener('change', (e) => attachOriginal(e.target.files[0]));
   enableHighlighting($('#stageInner .page-text'), `doc:${cur.doc.id}:${cur.page}`);
   updatePager();
+}
+
+/** Keeps the real PDF on this device for a document that synced without it, then shows its pages. */
+async function attachOriginal(file) {
+  if (!file || !cur.doc) return;
+  const head = new Uint8Array(await file.slice(0, 5).arrayBuffer());
+  if (String.fromCharCode(...head) !== '%PDF-') return toast('That file is not a PDF.', 'warning');
+  const doc = cur.doc;
+  const pages = await pdfjsLib.getDocument({ data: new Uint8Array(await file.arrayBuffer()), isEvalSupported: false }).promise.then((p) => p.numPages).catch(() => 0);
+  if (!pages) return toast('That PDF could not be opened.', 'warning');
+  if (doc.pageCount && pages !== doc.pageCount && !(await confirmDialog('Different page count', `This file has ${pages} pages but “${doc.title}” has ${doc.pageCount}. Use it anyway?`, 'Use it'))) return;
+  await db.put('files', { id: doc.id, blob: file });
+  cur.missingOriginal = false;
+  cache.delete(doc.id);
+  toast('Saved on this device. Showing the real pages.', 'success');
+  openViewer(doc.id, cur.page);
 }
 
 function buildThumbs() {

@@ -1171,3 +1171,9 @@ button, a, .btn, [role="button"], input[type="checkbox"], input[type="radio"], l
 /* the wordmark: SmartMedicine in violet, LM in red */
 .wm { color: var(--sm-hema); }
 .wm .brand-lm, .wm .lm, .wm .text-eosin { color: var(--sm-eosin); }
+/* text view of a document (when the original file is not on this device) */
+.text-page-wrap { width: 100%; max-width: 760px; margin: 0 auto; display: grid; gap: 12px; }
+.text-page { position: static !important; inset: auto; border-radius: 12px; }
+.attach-pdf { display: flex; gap: 12px; align-items: flex-start; padding: 14px 16px; border-radius: 14px; background: var(--sm-hema-soft); border: 1px solid color-mix(in srgb, var(--sm-hema) 30%, transparent); }
+.attach-pdf > i { font-size: 1.6rem; color: var(--sm-hema); flex: 0 0 auto; }
+.attach-pdf p { font-size: .88rem; margin: 2px 0 10px; color: var(--sm-ink); }

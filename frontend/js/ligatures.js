@@ -10,7 +10,7 @@
 
 const REAL = { 'ﬀ': 'ff', 'ﬁ': 'fi', 'ﬂ': 'fl', 'ﬃ': 'ffi', 'ﬄ': 'ffl', 'ﬅ': 'st', 'ﬆ': 'st' };
 // Symbols that are not real letters: control characters, the private-use area, U+FFFD.
-export const BROKEN = /[\u0001-\u0008\u000B\u000C\u000E-\u001F-�]/;
+export const BROKEN = /[\u0000-\u0008\u0080-\u009F\u000B\u000C\u000E-\u001F-�]/;
 const BROKEN_G = new RegExp(BROKEN.source, 'g');
 const CANDIDATES = ['f', 'fi', 'fl', 'ff', 'ffi', 'ffl'];
 const PRIOR = { f: 0.4, fi: 0.3, fl: 0.2, ff: 0, ffi: -0.2, ffl: -0.3 };
@@ -134,7 +134,19 @@ export function repairText(text, map = new Map()) {
 /** Convenience: learn from and repair a whole document's texts at once. */
 export function repairAll(texts) {
   const map = learnLigatures(texts);
-  return texts.map((t) => repairText(t, map));
+  const lossy = texts.some((t) => hasBrokenLetters(t));
+  return texts.map((t) => (lossy ? repairTh(repairText(t, map)) : repairText(t, map)));
+}
+
+/*
+ * Some fonts draw "Th" as one glyph that extraction drops completely ("Trough the", "Tis is").
+ * Only applied to documents that already show lost letters, and only to capitalised words
+ * that are not English otherwise.
+ */
+const TH = { Trough: 'Through', Tis: 'This', Tese: 'These', Tose: 'Those', Tey: 'They', Tere: 'There', Tus: 'Thus', Teir: 'Their', Tat: 'That', Ten: null };
+export function repairTh(text) {
+  if (!text) return text;
+  return text.replace(/\b(Trough|Tis|Tese|Tose|Tey|Tere|Tus|Teir|Tat)\b(?=\s+[a-z])/g, (w) => TH[w] || w);
 }
 
 export const hasBrokenLetters = (t) => BROKEN.test(t || '') || /[ﬀ-ﬆ]/.test(t || '');
