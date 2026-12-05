@@ -218,3 +218,130 @@ export function ventricularRate(beats) {
   const rr = (beats.at(-1).t0 - beats[0].t0) / (beats.length - 1);
   return Math.round(60 / rr);
 }
+
+/* ------------------------------------------------------------------ annotations */
+/*
+ * Teaching marks for a drawn strip, computed from the beats the engine actually drew (never
+ * from the model's words), so every arrow points at a real wave. Plain language first, the
+ * term second. Returns { pointers: [{ t, mv, label }], spans: [{ t1, t2, label }], count }.
+ */
+const s2 = (x) => `${x.toFixed(2)} s`;
+const boxes = (sec) => {
+  const b = sec / 0.2;
+  return Math.abs(b - Math.round(b)) < 0.15 ? `${Math.round(b)} large box${Math.round(b) === 1 ? '' : 'es'}` : `about ${b.toFixed(1)} large boxes`;
+};
+export function annotateStrip(r) {
+  const { samples, beats, p, spec } = r;
+  const at = (t) => samples[Math.max(0, Math.min(samples.length - 1, Math.round(t * HZ)))] || 0;
+  const pointers = [];
+  const spans = [];
+  const kind = spec.rhythm.kind;
+  const A = spec.atrial;
+  const C = spec.conduction;
+  const V = spec.ventricle;
+  const rPeak = (b) => b.t0 + 0.038 * (b.qrs / 0.08);
+  pointers.push({ t: 0.09, mv: 1, label: 'Calibration: 1 mV = 10 small boxes tall' });
+
+  if (kind === 'asystole') {
+    pointers.push({ t: 5, mv: at(5), label: 'Flat line: no electrical activity at all (asystole)' });
+    return { pointers, spans, count: 0 };
+  }
+  if (kind === 'vf') {
+    pointers.push({ t: 4.5, mv: at(4.5), label: 'Chaotic wiggles, no real beats: ventricles quiver (VF)' });
+    return { pointers, spans, count: 0 };
+  }
+
+  const pvc = new Set(beats.filter((b) => b.wide && b.qrs >= 0.14 && !V.wide && kind === 'atrial_driven').map((b) => b.t0));
+  const normal = beats.filter((b) => !pvc.has(b.t0));
+  const mid = normal[Math.min(1, normal.length - 1)] || beats[0];
+
+  // rhythm: the gaps between beats (measured R peak to R peak)
+  if (beats.length >= 3) {
+    const gaps = beats.slice(1).map((b, i) => ({ a: beats[i], b, d: b.t0 - beats[i].t0 }));
+    const clean = gaps.filter((g) => !pvc.has(g.a.t0) && !pvc.has(g.b.t0));
+    const ds = clean.map((g) => g.d);
+    const mean = ds.reduce((x, y) => x + y, 0) / (ds.length || 1);
+    const spread = ds.length ? (Math.max(...ds) - Math.min(...ds)) / mean : 0;
+    const blocked = kind === 'atrial_driven' && ['ratio', 'mobitz2', 'wenckebach'].includes(C.kind) && A.kind === 'sinus';
+    const chaotic = kind === 'atrial_driven' && (A.kind === 'fibrillation' || C.kind === 'irregular');
+    if (chaotic && spread > 0.15) {
+      const lo = clean.reduce((m, g) => (g.d < m.d ? g : m));
+      const hi = clean.reduce((m, g) => (g.d > m.d ? g : m));
+      spans.push({ t1: rPeak(lo.a), t2: rPeak(lo.b), label: `Short gap ${s2(lo.d)}` });
+      spans.push({ t1: rPeak(hi.a), t2: rPeak(hi.b), label: `Long gap ${s2(hi.d)}: no two gaps match = irregularly irregular` });
+    } else if (blocked && spread > 0.15) {
+      const lo = clean.reduce((m, g) => (g.d < m.d ? g : m));
+      const hi = clean.reduce((m, g) => (g.d > m.d ? g : m));
+      spans.push({ t1: rPeak(lo.a), t2: rPeak(lo.b), label: `Usual gap ${s2(lo.d)}` });
+      spans.push({ t1: rPeak(hi.a), t2: rPeak(hi.b), label: `Pause ${s2(hi.d)}: a beat is missing here` });
+    } else if (clean.length) {
+      const g = clean[Math.min(1, clean.length - 1)];
+      spans.push({ t1: rPeak(g.a), t2: rPeak(g.b), label: `Beat to beat ${s2(g.d)} = ${boxes(g.d)} → 300 ÷ ${(g.d / 0.2).toFixed(1).replace(/\.0$/, '')} ≈ ${Math.round(60 / g.d)}/min` });
+    }
+  }
+
+  // atrial activity
+  if (kind === 'atrial_driven') {
+    if (A.kind === 'fibrillation') {
+      const gaps = beats.slice(1).map((b, i) => [beats[i], b]);
+      const [x, y] = gaps.reduce((m, g) => (g[1].t0 - g[0].t0 > m[1].t0 - m[0].t0 ? g : m), gaps[0] || [beats[0], beats[0]]);
+      const t = x.t0 + (y.t0 - x.t0) * 0.62;
+      pointers.push({ t, mv: at(t), label: 'No P waves, only a wavy trembling baseline: atria quiver (fibrillation)' });
+    } else if (A.kind === 'flutter') {
+      const t = (beats[1] ? (beats[0].t0 + beats[1].t0) / 2 : 1.5);
+      pointers.push({ t, mv: at(t), label: 'Sawtooth "flutter" waves: atria fire about 300 times a minute' });
+    } else if (A.kind === 'sinus' && p.length) {
+      // which P waves were followed by a QRS?
+      const conducted = (pc) => beats.find((b) => b.t0 > pc && b.t0 - pc < 0.55);
+      if (C.kind === 'complete') {
+        pointers.push({ t: p[0], mv: at(p[0]), label: 'P waves keep their own steady beat…' });
+        const far = p.find((pc) => !conducted(pc)) ?? p[Math.min(3, p.length - 1)];
+        pointers.push({ t: far, mv: at(far), label: '…unrelated to the QRS: no signal gets through (complete block)' });
+      } else {
+        const first = p.find((pc) => conducted(pc));
+        if (first != null) {
+          const b = conducted(first);
+          pointers.push({ t: first, mv: at(first), label: 'P wave: the top chambers (atria) fire' });
+          spans.push({ t1: first - 0.05, t2: b.t0, label: `PR ${s2(b.t0 - first + 0.05)}: atria → ventricles delay${b.t0 - first + 0.05 > 0.2 ? ' (long)' : ''}` });
+        }
+        const dropped = p.find((pc) => !conducted(pc) && pc < beats.at(-1)?.t0);
+        if (dropped != null && ['ratio', 'mobitz2', 'wenckebach'].includes(C.kind)) {
+          pointers.push({ t: dropped, mv: at(dropped), label: 'A P wave with no QRS after it: that beat was blocked (dropped)' });
+        }
+      }
+    }
+  } else if (kind === 'vt' || kind === 'torsades') {
+    const b = beats[Math.min(2, beats.length - 1)];
+    if (b) pointers.push({ t: rPeak(b), mv: at(rPeak(b)), label: kind === 'vt' ? 'Fast, wide, identical beats starting in the ventricles (VT)' : 'Wide beats twisting up and down around the line (torsades)' });
+  } else if (kind === 'junctional') {
+    const b = beats[1] || beats[0];
+    if (b) pointers.push({ t: b.t0 - 0.12, mv: at(b.t0 - 0.12), label: 'No P wave before the QRS: the beat starts in the AV junction' });
+  }
+
+  // the ventricular complex
+  if (mid && kind !== 'vt' && kind !== 'torsades') {
+    if (V.delta) pointers.push({ t: mid.t0 + 0.02, mv: at(mid.t0 + 0.02), label: 'Delta wave: a slurred start, the impulse sneaks down an extra pathway' });
+    spans.push({ t1: mid.t0, t2: mid.t0 + mid.qrs, label: `QRS ${s2(mid.qrs)}: ${mid.qrs >= 0.12 ? 'wide = slow spread through the ventricles' : 'narrow = normal fast wiring'}` });
+    spans.push({ t1: mid.t0, t2: mid.t0 + mid.qt, label: `QT ${s2(mid.qt)}` });
+    if (Math.abs(V.st) >= 0.08) {
+      const t = mid.t0 + mid.qrs + 0.05;
+      pointers.push({ t, mv: at(t), label: `ST segment ${V.st > 0 ? 'raised' : 'pushed down'} ${Math.round(Math.abs(V.st) * 10)} mm` });
+    }
+    if (V.tAmp >= 0.7) {
+      const t = mid.t0 + mid.qt - 0.1;
+      pointers.push({ t, mv: at(t), label: 'Tall, narrow, peaked T wave' });
+    } else if (V.tAmp < -0.1) {
+      const t = mid.t0 + mid.qt - 0.1;
+      pointers.push({ t, mv: at(t), label: 'Upside-down (inverted) T wave' });
+    }
+    if (V.uAmp >= 0.1) {
+      const t = mid.t0 + mid.qt + 0.07;
+      pointers.push({ t, mv: at(t), label: 'U wave after the T' });
+    }
+  }
+  if (pvc.size) {
+    const b = beats.find((x) => pvc.has(x.t0));
+    pointers.push({ t: rPeak(b), mv: at(rPeak(b)), label: 'Early, wide, odd-shaped beat: it started in the ventricle (PVC)' });
+  }
+  return { pointers, spans, count: beats.length };
+}

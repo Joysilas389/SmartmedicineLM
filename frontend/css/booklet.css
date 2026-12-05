@@ -336,6 +336,30 @@ button.story-node:hover, button.story-node:focus-visible { border-color: var(--s
 .ecg-choice.wrong { border-color: var(--sm-red, #b3261e); background: var(--sm-eosin-soft, #fbe9ef); }
 .ecg-choice.dim { opacity: .55; }
 .ecg-read li { margin-bottom: 3px; }
+/* teaching marks on the strip (computed from the drawn beats) */
+.ecg-svg.annotated { min-width: 900px; }
+.eg-paper { fill: #fff8f7; }
+.eg-ann { font: 600 13px var(--bs-body-font-family, system-ui); fill: #2d3a9e; paint-order: stroke; stroke: #fff; stroke-width: 4px; stroke-linejoin: round; }
+.eg-ann-span { fill: #0b6e60; font-size: 12px; }
+.eg-lead-line { stroke: #2d3a9e; stroke-width: 1.6; fill: none; }
+.eg-ah { fill: #2d3a9e; }
+.eg-ring { fill: none; stroke: #2d3a9e; stroke-width: 1.6; }
+.eg-guide { stroke: #0b6e60; stroke-width: 1; stroke-dasharray: 3 3; opacity: .7; }
+.eg-span { stroke: #0b6e60; stroke-width: 1.8; fill: none; }
+.ecg-primer { border: 1px solid var(--sm-rule, #e4e2ee); border-radius: 10px; padding: 10px 12px; margin: 12px 0; background: var(--bs-tertiary-bg, #f7f7fb); }
+.ecg-primer summary { font-weight: 600; cursor: pointer; }
+.ecg-primer p { margin: 8px 0; }
+.nb-wrap { max-width: 560px; margin: 6px 0 8px; }
+.nb-svg { width: 100%; height: auto; display: block; }
+.nb-t { font: 700 15px var(--bs-body-font-family, system-ui); fill: #2d3a9e; }
+.nb-s { font: 500 12px var(--bs-body-font-family, system-ui); fill: #2d3a9e; paint-order: stroke; stroke: #fff; stroke-width: 4px; }
+.ecg-steps { display: grid; gap: 8px; }
+.ecg-step { display: flex; gap: 10px; border: 1px solid var(--sm-rule, #e4e2ee); border-radius: 10px; padding: 10px 12px; background: var(--bs-body-bg, #fff); }
+.ecg-step-n { flex: 0 0 26px; height: 26px; border-radius: 50%; background: #2d3a9e; color: #fff; font-weight: 700; display: grid; place-items: center; font-size: .85rem; }
+.ecg-k { font-weight: 600; color: #2d3a9e; }
+[data-bs-theme="dark"] .ecg-k, [data-bs-theme="dark"] .ecg-step-n { color: #b9c2ff; }
+[data-bs-theme="dark"] .ecg-step-n { background: #3a46a8; color: #fff; }
+
 
 /* ---- case simulator ---- */
 .sim-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; margin-bottom: 10px; }
