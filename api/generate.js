@@ -11,6 +11,8 @@ import { DEMO_QUESTIONS } from '../ai/tasks/demo-questions.js';
 import { TOOL_TASKS } from '../ai/tasks/tools.js';
 import { json, checkAccess } from './_http.js';
 import { requireUser } from './_auth.js';
+import { spendOne } from './_limits.js';
+import { getDb } from './_db.js';
 
 export const config = { runtime: 'edge' };
 
@@ -30,6 +32,10 @@ export default async function handler(req) {
     body = await req.json();
   } catch {
     return json({ error: 'Request body must be valid JSON.' }, 400);
+  }
+  if (auth.user && (TOOL_TASKS[body?.task] || body?.task === 'questions')) {
+    const over = await spendOne(getDb(), auth.user).catch(() => null);
+    if (over) return json(over, 429);
   }
   if (TOOL_TASKS[body?.task]) return runTool(body);
   if (body?.task !== 'questions') return json({ error: 'Unknown task.' }, 400);

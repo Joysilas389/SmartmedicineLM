@@ -3,6 +3,7 @@
  * GET  /api/auth  → { enabled, user }
  */
 import { json } from './_http.js';
+import { loadAccess, signupRefusal } from './_limits.js';
 import { getDb, ensureSchema } from './_db.js';
 import { authEnabled, loginRequired, hashPassword, verifyPassword, signSession, cookieFor, currentUser, sameOrigin } from './_auth.js';
 import { isOwner } from './_feedback.js';
@@ -33,7 +34,8 @@ export default async function handler(req) {
 
   if (req.method === 'GET') {
     const user = await currentUser(req).catch(() => null);
-    return json({ enabled: true, loginRequired: loginRequired(), signupCode: Boolean(process.env.SIGNUP_CODE), user: publicUser(user) });
+    const access = await loadAccess(db);
+    return json({ enabled: true, loginRequired: loginRequired(), signupCode: Boolean(access.signupCode), signupsOpen: access.signupsOpen, user: publicUser(user) });
   }
   if (req.method !== 'POST') return json({ error: 'Use GET or POST.' }, 405);
   if (!sameOrigin(req)) return json({ error: 'Cross-site request refused.' }, 403);
@@ -59,8 +61,8 @@ export default async function handler(req) {
   }
 
   if (action === 'signup') {
-    if (process.env.SIGNUP_CODE && body.signupCode !== process.env.SIGNUP_CODE)
-      return json({ error: 'That sign-up code is not right. Ask the owner of this site for it.', field: 'signupCode' }, 403);
+    const refused = await signupRefusal(db, body.signupCode);
+    if (refused) return json({ error: refused.error, field: refused.field }, refused.status);
     if (!EMAIL_RE.test(email)) return json({ error: 'Enter a valid email address.', field: 'email' }, 400);
     if (password.length < 8) return json({ error: 'Use a password of at least 8 characters.', field: 'password' }, 400);
     if (password.length > 200) return json({ error: 'That password is too long.', field: 'password' }, 400);
