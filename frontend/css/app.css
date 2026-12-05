@@ -1222,3 +1222,7 @@ button, a, .btn, [role="button"], input[type="checkbox"], input[type="radio"], l
   .learn-custom > .form-control { grid-column: 1 / -1; width: 100%; border-radius: var(--bs-border-radius) !important; }
   .learn-custom > .btn { border-radius: var(--bs-border-radius) !important; margin-left: 0 !important; white-space: nowrap; }
 }
+.ai-draw { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 10px; padding: 12px 14px; border: 1px solid var(--sm-rule); border-radius: 14px; background: var(--sm-paper); cursor: pointer; }
+.ai-draw > span { display: grid; gap: 2px; min-width: 0; }
+.ai-draw small { color: var(--sm-muted); font-size: .82rem; }
+.ai-draw .form-check-input { flex: 0 0 auto; margin: 0; }
