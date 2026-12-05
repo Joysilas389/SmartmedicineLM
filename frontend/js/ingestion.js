@@ -8,6 +8,7 @@
  */
 import { db } from './store.js';
 import { uid } from './ui.js';
+import { repairAll, hasBrokenLetters } from './ligatures.js';
 
 if (window.pdfjsLib) {
   pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
@@ -81,6 +82,14 @@ export async function ingestFile(file, onProgress = () => {}) {
     } else if (v.kind === 'docx') chunks = chunkPlainText(await extractDocx(file), doc);
     else chunks = chunkPlainText(await file.text(), doc);
 
+    // PDFs often lose "f", "fi", "fl" and "ff" to joined-letter glyphs: put the letters back.
+    if (chunks.some((c) => hasBrokenLetters(c.text) || hasBrokenLetters(c.section))) {
+      const fixed = repairAll(chunks.flatMap((c) => [c.text, c.section || '']));
+      chunks.forEach((c, i) => {
+        c.text = fixed[2 * i];
+        if (c.section) c.section = fixed[2 * i + 1];
+      });
+    }
     if (chunks.length) await db.putMany('chunks', chunks);
     doc.chunkCount = chunks.length;
     doc.topics = detectTopics(chunks, doc.pageCount);
@@ -311,4 +320,32 @@ export async function imageForModel(blob) {
   const canvas = await drawScaled(blob, 1568);
   const dataUrl = canvas.toDataURL('image/jpeg', 0.86);
   return { mediaType: 'image/jpeg', data: dataUrl.split(',')[1], preview: await imageThumb(blob, 240) };
+}
+
+/**
+ * Documents uploaded before the repair existed: put the lost letters back once per device,
+ * one document at a time, in the background. Repaired text syncs like any other change.
+ */
+export async function repairStoredText() {
+  try {
+    if ((await db.get('meta', 'ligatures-v1'))?.value) return 0;
+    let fixedDocs = 0;
+    for (const d of await db.all('documents')) {
+      const chunks = await db.byIndex('chunks', 'docId', d.id);
+      if (!chunks.some((c) => hasBrokenLetters(c.text) || hasBrokenLetters(c.section))) continue;
+      const fixed = repairAll(chunks.flatMap((c) => [c.text, c.section || '']));
+      chunks.forEach((c, i) => {
+        c.text = fixed[2 * i];
+        if (c.section) c.section = fixed[2 * i + 1];
+      });
+      await db.putMany('chunks', chunks);
+      fixedDocs++;
+      await new Promise((r) => setTimeout(r, 30)); // stay out of the way of the page
+    }
+    await db.put('meta', { id: 'ligatures-v1', value: Date.now() });
+    return fixedDocs;
+  } catch (err) {
+    console.warn('Text repair skipped:', err);
+    return 0;
+  }
 }
