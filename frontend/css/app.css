@@ -1226,3 +1226,21 @@ button, a, .btn, [role="button"], input[type="checkbox"], input[type="radio"], l
 .ai-draw > span { display: grid; gap: 2px; min-width: 0; }
 .ai-draw small { color: var(--sm-muted); font-size: .82rem; }
 .ai-draw .form-check-input { flex: 0 0 auto; margin: 0; }
+
+/* ---------- Batch 1: memory forecast, trap labels, night mode ---------- */
+.mem-forecast { display: flex; gap: 12px; align-items: flex-start; padding: 12px 14px; margin-bottom: 12px; border-radius: 14px; background: var(--sm-anchor-soft); border: 1px solid color-mix(in srgb, var(--sm-anchor) 25%, transparent); }
+.mem-forecast > i { font-size: 1.4rem; color: var(--sm-anchor); flex: 0 0 auto; }
+.mem-forecast p { margin: 2px 0 0; font-size: .92rem; }
+.trap-chip { margin-left: 8px; padding: 1px 8px; border-radius: 999px; font-size: .72rem; font-weight: 600; background: var(--sm-amber-soft); color: var(--sm-amber); white-space: nowrap; }
+.flip-case { font-size: .85rem; text-decoration: none; }
+
+/* Night: warm, dim and low in blue light for late study */
+html.night {
+  --sm-paper: #17120d; --sm-panel: #1f1812; --sm-ink: #eadbc4; --sm-muted: #ad9c84; --sm-rule: #352a1f;
+  --sm-hema: #d9a86c; --sm-hema-soft: #33261a; --sm-eosin: #e59a7a; --sm-eosin-soft: #36221a;
+  --sm-anchor: #c9a97a; --sm-anchor-soft: #2b2218; --sm-amber: #e8b45c; --sm-amber-soft: #33270f;
+  --sm-green: #a9c27f; --sm-green-soft: #232a16;
+  --bs-primary-rgb: 217, 168, 108; --bs-link-color-rgb: 217, 168, 108; --bs-link-hover-color: #e8c08c;
+}
+html.night .btn-primary { --bs-btn-bg: #d9a86c; --bs-btn-border-color: #d9a86c; --bs-btn-hover-bg: #e8c08c; --bs-btn-hover-border-color: #e8c08c; --bs-btn-active-bg: #c99558; --bs-btn-color: #17120d; --bs-btn-hover-color: #17120d; }
+html.night .diagram svg, html.night .pdf-page canvas, html.night .netter-body svg { filter: brightness(.82) sepia(.18); }

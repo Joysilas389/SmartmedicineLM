@@ -36,7 +36,7 @@ function ensure() {
     const { composeAndSend } = await import('./chat.js');
     const doc = state.documents.find((d) => d.id === docId);
     const opts = doc ? { pinned: { docId, page, title: doc.title }, docIds: [docId] } : {};
-    if (a === 'chat') composeAndSend(prompt(text), opts);
+    if (a === 'chat') composeAndSend(sheet._ctx?.ask || prompt(text), opts);
     if (a === 'quiz') composeAndSend(`Write 2 USMLE-style questions that test this: "${text}". Give each as a clinical vignette with options A–E and hold the answers until I reply.`, opts);
   });
   document.addEventListener('keydown', (e) => e.key === 'Escape' && !sheet.hidden && closeExplain());
@@ -49,9 +49,10 @@ export function closeExplain() {
 }
 
 /** Opens the panel and streams an explanation of `text`; docId/page (optional) give it the page as context. */
-export async function openExplain({ text, docId = null, page = null }) {
+export async function openExplain({ text, docId = null, page = null, ask = null, title = 'Explain' }) {
   const el = ensure();
-  el._ctx = { text, docId, page };
+  el._ctx = { text, docId, page, ask };
+  $('#xsTitle', el).innerHTML = `<i class="bi bi-lightbulb"></i> ${escapeHtml(title)}`;
   ac?.abort();
   ac = new AbortController();
   const signal = ac.signal;
@@ -72,7 +73,7 @@ export async function openExplain({ text, docId = null, page = null }) {
       method: 'POST',
       headers: { 'content-type': 'application/json', ...(s.accessCode ? { 'x-access-code': s.accessCode } : {}) },
       body: JSON.stringify({
-        messages: [{ role: 'user', content: prompt(text) }],
+        messages: [{ role: 'user', content: ask || prompt(text) }],
         sources,
         controls: { mode: s.mode, depth: 'standard', knowledgeMode: s.knowledgeMode, webMode: 'off', exam: s.exam || 'step1', level: s.level || 'auto', temperature: s.temperature, policy: s.policy },
       }),

@@ -102,3 +102,13 @@ export function summaryCard({ title, lines = [], streak, best = false, cta = { h
     <a class="btn btn-sm btn-light ss-cta" href="${cta.href}"><i class="bi bi-diagram-3 me-1"></i>${cta.label}</a>
   </div>`;
 }
+
+/** A short buzz on phones that support it (Android): right and wrong feel different. */
+export function buzz(kind = 'ok', on = true) {
+  if (!on || typeof navigator === 'undefined' || typeof navigator.vibrate !== 'function') return false;
+  try {
+    return navigator.vibrate(kind === 'ok' ? 15 : [35, 60, 35]);
+  } catch {
+    return false;
+  }
+}

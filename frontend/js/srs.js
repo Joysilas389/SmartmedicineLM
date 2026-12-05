@@ -146,3 +146,22 @@ export function forecast(cards, days = 7, now = Date.now()) {
   }
   return out;
 }
+
+/**
+ * Memory forecast: of the cards due now, how many will probably be forgotten if they wait
+ * `days` more days, and which decks they come from. Uses each card's own retrievability curve.
+ */
+export function memoryForecast(cards, { days = 3, now = Date.now() } = {}) {
+  const due = cards.filter((c) => c.due <= now && c.state !== 'new' && c.lastReview != null);
+  const later = now + days * DAY;
+  let slip = 0;
+  const byDeck = new Map();
+  for (const c of due) {
+    const r = retrievability(c, later);
+    const lost = r == null ? 0.5 : 1 - r;
+    slip += lost;
+    if (c.deck) byDeck.set(c.deck, (byDeck.get(c.deck) || 0) + lost);
+  }
+  const decks = [...byDeck.entries()].sort((a, b) => b[1] - a[1]).slice(0, 2).map(([d]) => d);
+  return { due: due.length, slip: Math.round(slip), decks, by: new Date(later) };
+}

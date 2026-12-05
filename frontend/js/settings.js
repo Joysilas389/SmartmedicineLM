@@ -13,12 +13,19 @@ import { db } from './store.js';
 import { $, escapeHtml, toast, confirmDialog } from './ui.js';
 import { invalidateIndex } from './retrieval.js';
 
+/** Night hours for "Night after 10 pm": 22:00 to 06:00 on this device's clock. */
+export const isNightHour = (d = new Date()) => d.getHours() >= 22 || d.getHours() < 6;
+
 export function applyTheme() {
   const t = state.settings.theme;
-  const dark = t === 'dark' || (t === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches);
+  const night = t === 'night' || (t === 'night-auto' && isNightHour());
+  const dark = night || t === 'dark' || ((t === 'auto' || t === 'night-auto') && matchMedia('(prefers-color-scheme: dark)').matches);
   document.documentElement.setAttribute('data-bs-theme', dark ? 'dark' : 'light');
-  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', dark ? '#16141f' : '#fbfbfd');
+  document.documentElement.classList.toggle('night', night);
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', night ? '#17120d' : dark ? '#16141f' : '#fbfbfd');
 }
+// "Night after 10 pm" switches by itself as the evening goes on.
+if (typeof document !== 'undefined') setInterval(() => state.settings?.theme === 'night-auto' && applyTheme(), 5 * 60 * 1000);
 
 const row = (id, label, hint, control) => `
   <div class="setting-row">
@@ -120,7 +127,8 @@ export function renderSettings() {
     <section class="settings-section">
       <h3>Appearance</h3>
       ${row('setGroupChats', 'Group chats by subject', 'Files chat history into collapsible subjects (Cardiovascular, Renal…) so the list stays short. Use "Move to subject…" in a chat\'s menu to change where one is filed.', toggle('setGroupChats', s.chatGrouping !== 'flat'))}
-      ${row('setTheme', 'Theme', '', select('setTheme', s.theme, [['auto', 'Match device'], ['light', 'Light'], ['dark', 'Dark']]))}
+      ${row('setTheme', 'Theme', 'Night is warm and dim, easier on the eyes late at night.', select('setTheme', s.theme, [['auto', 'Match device'], ['light', 'Light'], ['dark', 'Dark'], ['night', 'Night'], ['night-auto', 'Night after 10 pm']]))}
+      ${row('setHaptics', 'Vibrate on answers', 'A short buzz for right, a double buzz for wrong (Android phones).', toggle('setHaptics', s.haptics !== false))}
     </section>
 
     <section class="settings-section" data-install-hide>
@@ -225,6 +233,7 @@ export function renderSettings() {
   });
   on('setTheme', 'change', (e) => {
     saveSettings({ theme: e.target.value });
+  on('setHaptics', 'change', (e) => saveSettings({ haptics: e.target.checked }));
     applyTheme();
   });
   POLICY_TOGGLES.forEach((p) =>

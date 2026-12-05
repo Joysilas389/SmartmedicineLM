@@ -3,11 +3,11 @@
  * default, SM-2 selectable). Every card is linked to a knowledge-graph concept and every
  * review feeds the learner model's recall score.
  */
-import { studyStreak, summaryCard, confetti } from './delight.js';
+import { studyStreak, summaryCard, confetti, buzz } from './delight.js';
 import { db } from './store.js';
 import { state, saveSettings } from './state.js';
 import { $, escapeHtml, uid, toast, confirmDialog } from './ui.js';
-import { getScheduler, GRADES, retrievability, migrateCard } from './srs.js';
+import { getScheduler, GRADES, retrievability, migrateCard, memoryForecast } from './srs.js';
 import { resolveConcept, recordEvidence, syncReviewDates } from './knowledge-store.js';
 import { graph } from './knowledge-store.js';
 import { classifyCard, groupCards, CATEGORIES } from './card-taxonomy.js';
@@ -55,7 +55,7 @@ export async function addCards(cards, { chatId = null, topic = '', concept = '',
 export async function updateDueBadge() {
   const due = (await db.all('flashcards')).filter((c) => c.due <= Date.now()).length;
   const b = $('#dueBadge');
-  b.textContent = due;
+  b.textContent = due > 9 ? '9+' : due; // a big number feels like pressure; the Study page has the detail
   b.classList.toggle('d-none', !due);
 }
 
@@ -66,6 +66,17 @@ export async function startReview(deck = null) {
   deckFilter = deck;
   await renderFlashcards();
   document.getElementById('startReview')?.click();
+}
+
+/** "Review these today, or you'll probably forget about N of them by Friday." */
+function forecastCard(cards) {
+  const f = memoryForecast(cards, { days: 3 });
+  if (!f.due) return '';
+  const day = f.by.toLocaleDateString([], { weekday: 'long' });
+  const topics = f.decks.length ? ` mostly in ${f.decks.map((d) => `<b>${escapeHtml(d)}</b>`).join(' and ')}` : '';
+  return `<div class="mem-forecast"><i class="bi bi-cloud-haze2"></i><div>
+    <b>Memory forecast</b>
+    <p>${f.due} card${f.due === 1 ? ' is' : 's are'} fading${topics}. ${f.slip ? `Leave them until ${day} and you'll probably forget about ${f.slip}.` : `Review them today to keep them solid.`}</p></div></div>`;
 }
 
 export async function renderFlashcards() {
@@ -87,6 +98,7 @@ export async function renderFlashcards() {
     </div>
     <div class="d-flex gap-2 flex-wrap">${shownDue.length ? `<button class="btn btn-primary" id="startReview" type="button"><i class="bi bi-play-fill me-1"></i>Review ${shownDue.length} due${activeDeck ? ' in this deck' : ''}</button>` : ''}
       <button class="btn btn-outline-primary" id="pairsBtn" type="button" title="Cards for the pairs that questions use as distractors for each other"><i class="bi bi-intersect me-1"></i>Look-alike pairs</button></div></div>
+    ${forecastCard(cards)}
     <div class="stat-row">
       <div class="stat"><b>${cards.length}</b><span>cards</span></div>
       <div class="stat"><b>${due.length}</b><span>due now</span></div>
@@ -196,6 +208,7 @@ async function renderReview() {
       const grade = Number(b.dataset.grade);
       const now = Date.now();
       const next = scheduler().next(migrateCard(card), grade, now);
+      buzz(grade >= 3 ? 'ok' : 'no', state.settings.haptics !== false);
       await db.put('flashcards', next);
       await db.put('reviews', { id: uid('rev'), cardId: card.id, conceptId: card.conceptId || null, grade, at: now, interval: next.interval, stability: next.stability ?? null });
       if (card.conceptId || card.topic) recordEvidence(card.conceptId ? { id: card.conceptId, name: card.topic, system: '' } : card.topic, { kind: 'card', grade }).catch(() => {});

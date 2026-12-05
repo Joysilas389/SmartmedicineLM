@@ -19,6 +19,9 @@ import { addCards } from './flashcards.js';
 import { composeAndSend } from './chat.js';
 import { EXAMS, examKey, examShort, currentExam } from './exams.js';
 import { shareItems } from './flashcards.js';
+import { buzz } from './delight.js';
+
+const TRAP_LABEL = { differential_confusion: 'Look-alike', distractor_trap: 'Tempting trap', mechanism_gap: 'Mechanism gap', knowledge_gap: 'Fact gap', recognition_failure: 'Missed pattern', misread_clue: 'Misread clue', calculation_error: 'Calculation' };
 import { STATUS_FILTERS, EXCLUDES, DIFFICULTIES, ORDERS, TIMERS, SECONDS_PER_QUESTION, MAX_QUESTIONS, emptyCriteria, questionStates, matching, facetCounts, ordered, planTest, resolveIds, shortId, describe } from './test-builder.js';
 
 const FIRST_BATCH = 2; // start answering sooner
@@ -813,6 +816,7 @@ async function submit(q, reveal) {
 async function commitAttempt(q, a) {
   if (a.committed) return;
   a.committed = true;
+  if (block?.mode !== 'exam') buzz(a.correct ? 'ok' : 'no', state.settings.haptics !== false); // exam mode reveals nothing until the end
   await db.put('attempts', {
     id: uid('att'),
     questionId: q.id,
@@ -876,9 +880,10 @@ async function renderReveal(host, q, a) {
         .filter((o) => !o.correct)
         .map(
           (o) => `<div class="distractor ${o.id === a.chosen ? 'picked' : ''}">
-            <div class="d-head"><span class="q-letter">${o.id}</span><b>${escapeHtml(o.text)}</b>${o.id === a.chosen ? '<span class="badge text-bg-danger ms-auto">Your answer</span>' : ''}</div>
+            <div class="d-head"><span class="q-letter">${o.id}</span><b>${escapeHtml(o.text)}</b>${o.trap ? `<span class="trap-chip">${TRAP_LABEL[o.trap] || ''}</span>` : ''}${o.id === a.chosen ? '<span class="badge text-bg-danger ms-auto">Your answer</span>' : ''}</div>
             <p>${escapeHtml(o.explanation)}</p>
             ${o.wouldBeRightIf ? `<p class="would"><i class="bi bi-arrow-repeat me-1"></i><b>Would be right if</b> ${escapeHtml(o.wouldBeRightIf)}.</p>` : ''}
+            <button type="button" class="btn btn-sm btn-link px-0 flip-case" data-flip="${o.id}"><i class="bi bi-shuffle me-1"></i>Show me the case where ${o.id} is right</button>
           </div>`
         )
         .join('')}</div>
@@ -912,6 +917,20 @@ async function renderReveal(host, q, a) {
     const steps = q.mechanism.split(/\s*(?:→|->|⟶)\s*/).filter(Boolean);
     await renderMessage($('#rvChain', host), steps.length > 1 ? '```chain\n' + steps.join('\n') + '\n```' : q.mechanism, { final: true });
   } else $('#rvChain', host).closest('.rv-section').remove();
+  // "Show me the case where B is right": the same patient, with the clues changed so B wins.
+  host.querySelectorAll('[data-flip]').forEach((b) =>
+    b.addEventListener('click', async () => {
+      const o = q.options.find((x) => x.id === b.dataset.flip);
+      const right = q.options.find((x) => x.correct);
+      if (!o || !right) return;
+      const { openExplain } = await import('./explain-sheet.js');
+      openExplain({
+        title: `When ${o.id} would be right`,
+        text: `${o.id}. ${o.text}`,
+        ask: `Here is a USMLE question. The correct answer is "${right.text}".\n\nQuestion: ${q.stem}\n\nRewrite the vignette as little as possible so that "${o.text}" becomes the correct answer instead. Then:\n1. Show the rewritten vignette with every changed clue in **bold**.\n2. Explain, from first principles, why each changed clue now points to "${o.text}" and away from "${right.text}".\n3. End with one line: the single discriminator between the two.`,
+      });
+    })
+  );
   if (q.recall?.length) {
     const block = q.recall.map((r) => `Q: ${r.q.replace(/\n/g, ' ')}\nA: ${r.a.replace(/\n/g, ' ')}`).join('\n');
     await renderMessage($('#rvRecall', host), '```recall\n' + block + '\n```', { final: true });
