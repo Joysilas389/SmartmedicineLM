@@ -54,6 +54,17 @@ export async function ingestFile(file, onProgress = () => {}) {
   if (!v.ok) throw new Error(v.error);
   if (!(await sniff(file, v.kind))) throw new Error(`${file.name} doesn't look like a valid ${v.kind.toUpperCase()} file.`);
 
+  // The same PDF already synced from another device without its file: attach it here, so
+  // this device shows the real pages instead of a duplicate document.
+  if (v.kind === 'pdf') {
+    for (const d of await db.all('documents')) {
+      if (d.fileType === 'pdf' && d.fileName === file.name && d.size === file.size && !(await db.get('files', d.id))) {
+        await db.put('files', { id: d.id, blob: file });
+        onProgress(d, 1);
+        return d;
+      }
+    }
+  }
   const doc = {
     id: uid('doc'),
     title: file.name.replace(/\.[^.]+$/, ''),
@@ -328,7 +339,7 @@ export async function imageForModel(blob) {
  */
 export async function repairStoredText() {
   try {
-    if ((await db.get('meta', 'ligatures-v1'))?.value) return 0;
+    if ((await db.get('meta', 'ligatures-v2'))?.value) return 0;
     let fixedDocs = 0;
     for (const d of await db.all('documents')) {
       const chunks = await db.byIndex('chunks', 'docId', d.id);
@@ -342,7 +353,7 @@ export async function repairStoredText() {
       fixedDocs++;
       await new Promise((r) => setTimeout(r, 30)); // stay out of the way of the page
     }
-    await db.put('meta', { id: 'ligatures-v1', value: Date.now() });
+    await db.put('meta', { id: 'ligatures-v2', value: Date.now() });
     return fixedDocs;
   } catch (err) {
     console.warn('Text repair skipped:', err);

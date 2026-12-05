@@ -6,6 +6,7 @@
  * with provenance) stays the same whichever signals are available.
  */
 import { db } from './store.js';
+import { repairAll, hasBrokenLetters } from './ligatures.js';
 import { vectorSearch } from './embeddings.js';
 import { distinctiveCoverage, isRelevant } from './retrieval-pure.js';
 
@@ -185,7 +186,9 @@ export async function search(query, { docIds = null, k = 6, pinned = null, minSc
 
 export async function pageText(docId, page) {
   const chunks = (await db.byIndex('chunks', 'docId', docId)).filter((c) => c.page === page).sort((a, b) => a.order - b.order);
-  return chunks.map((c) => c.text).join('\n\n');
+  const texts = chunks.map((c) => c.text);
+  // Text synced from a device that has not repaired it yet: fix lost letters as it is shown.
+  return (texts.some(hasBrokenLetters) ? repairAll(texts) : texts).join('\n\n');
 }
 
 /** Full-text search inside one document (viewer search box). */

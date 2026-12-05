@@ -138,9 +138,10 @@ async function routeView() {
     }
     case 'viewer':
       showView('viewer', 'library');
-      setTitle('Document');
+      setTitle(TITLES.library);
       await openViewer(a, Number(b) || 1);
-      setTitle(state.documents.find((d) => d.id === a)?.title || 'Document');
+      // The document's name is shown once, next to the back arrow; the top bar says where you are.
+      document.title = `${state.documents.find((d) => d.id === a)?.title || 'Document'} · SmartMedicineLM`;
       break;
     case 'library':
       showView('library');
