@@ -25,7 +25,7 @@ let deckFilter = null;
  */
 export async function addCards(cards, { chatId = null, topic = '', concept = '', system = '', source = 'lesson' } = {}) {
   const now = Date.now();
-  const existing = new Set((await db.all('flashcards')).map((c) => c.q.trim().toLowerCase()));
+  const existing = new Set((await db.all('flashcards')).map((c) => String(c.q || '').trim().toLowerCase()));
   const node = resolveConcept(concept || topic, system);
   const fresh = cards
     .filter((c) => c.q && c.a && !existing.has(c.q.trim().toLowerCase()))
@@ -73,10 +73,13 @@ function forecastCard(cards) {
   const f = memoryForecast(cards, { days: 3 });
   if (!f.due) return '';
   const day = f.by.toLocaleDateString([], { weekday: 'long' });
-  const topics = f.decks.length ? ` mostly in ${f.decks.map((d) => `<b>${escapeHtml(d)}</b>`).join(' and ')}` : '';
+  const n = Math.min(20, f.fading.length);
+  const mins = Math.max(2, Math.round(n * 0.25)); // about 15 seconds a card
+  const rusty = f.decks[0] ? `<b>${escapeHtml(f.decks[0])}</b> is getting rusty. ` : '';
   return `<div class="mem-forecast"><i class="bi bi-cloud-haze2"></i><div>
     <b>Memory forecast</b>
-    <p>${f.due} card${f.due === 1 ? ' is' : 's are'} fading${topics}. ${f.slip ? `Leave them until ${day} and you'll probably forget about ${f.slip}.` : `Review them today to keep them solid.`}</p></div></div>`;
+    <p>${rusty}${f.due} card${f.due === 1 ? ' is' : 's are'} fading. ${f.slip ? `Leave them until ${day} and you'll probably forget about ${f.slip}.` : `Review them today to keep them solid.`}</p>
+    <button class="btn btn-sm btn-primary mt-2" id="reviewFading" type="button"><i class="bi bi-lightning-charge me-1"></i>Review the ${n} weakest (${mins} min)</button></div></div>`;
 }
 
 export async function renderFlashcards() {
@@ -145,6 +148,10 @@ export async function renderFlashcards() {
     })
   );
   $('#pairsBtn')?.addEventListener('click', () => openPairs({ onAdded: () => renderFlashcards() }));
+  $('#reviewFading')?.addEventListener('click', () => {
+    session = { queue: memoryForecast(cards, { days: 3 }).fading.slice(0, 20), shown: false, done: 0, deck: null, fading: true };
+    renderReview();
+  });
   $('#startReview')?.addEventListener('click', () => {
     session = { queue: (activeDeck ? shownDue : interleave(shownDue)).slice(0, 50), shown: false, done: 0, deck: activeDeck };
     renderReview();
@@ -164,11 +171,19 @@ async function renderReview() {
   const card = session.queue[0];
   if (!card) {
     const n = session.done;
+    const fading = session.fading;
     session = null;
     await renderFlashcards();
     // end-of-session summary above the decks, with the streak
     const streak = await studyStreak();
-    page.insertAdjacentHTML('afterbegin', summaryCard({ title: `Review complete: ${n} card${n === 1 ? '' : 's'}.`, lines: ['Each card is now scheduled for the moment you are about to forget it.'], streak }));
+    page.insertAdjacentHTML(
+      'afterbegin',
+      summaryCard(
+        fading
+          ? { title: `Saved ${n} card${n === 1 ? '' : 's'} from fading.`, lines: ['They were the ones slipping fastest. Each is now scheduled for just before you would forget it.'], streak }
+          : { title: `Review complete: ${n} card${n === 1 ? '' : 's'}.`, lines: ['Each card is now scheduled for the moment you are about to forget it.'], streak },
+      ),
+    );
     if (n >= 20) confetti();
     return;
   }

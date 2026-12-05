@@ -16,16 +16,36 @@ import { invalidateIndex } from './retrieval.js';
 /** Night hours for "Night after 10 pm": 22:00 to 06:00 on this device's clock. */
 export const isNightHour = (d = new Date()) => d.getHours() >= 22 || d.getHours() < 6;
 
-export function applyTheme() {
+export function applyTheme({ fade = false } = {}) {
   const t = state.settings.theme;
+  const html = document.documentElement;
+  if (fade && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    html.classList.add('theme-fade');
+    clearTimeout(applyTheme.t);
+    applyTheme.t = setTimeout(() => html.classList.remove('theme-fade'), 1500);
+  }
   const night = t === 'night' || (t === 'night-auto' && isNightHour());
   const dark = night || t === 'dark' || ((t === 'auto' || t === 'night-auto') && matchMedia('(prefers-color-scheme: dark)').matches);
   document.documentElement.setAttribute('data-bs-theme', dark ? 'dark' : 'light');
   document.documentElement.classList.toggle('night', night);
   document.querySelector('meta[name="theme-color"]')?.setAttribute('content', night ? '#17120d' : dark ? '#16141f' : '#fbfbfd');
+  const moon = document.getElementById('nightToggle');
+  if (moon) {
+    moon.setAttribute('aria-pressed', String(night));
+    moon.title = night ? 'Leave night mode' : 'Night mode';
+    moon.innerHTML = `<i class="bi ${night ? 'bi-sun' : 'bi-moon-stars'}"></i>`;
+  }
+}
+
+/** The moon button in the top bar: night mode on, or back to the theme you had. */
+export function toggleNight() {
+  const s = state.settings;
+  const night = document.documentElement.classList.contains('night');
+  saveSettings(night ? { theme: s.themeBeforeNight && !s.themeBeforeNight.startsWith('night') ? s.themeBeforeNight : 'auto' } : { theme: 'night', themeBeforeNight: s.theme });
+  applyTheme({ fade: true });
 }
 // "Night after 10 pm" switches by itself as the evening goes on.
-if (typeof document !== 'undefined') setInterval(() => state.settings?.theme === 'night-auto' && applyTheme(), 5 * 60 * 1000);
+if (typeof document !== 'undefined') setInterval(() => state.settings?.theme === 'night-auto' && applyTheme({ fade: true }), 5 * 60 * 1000);
 
 const row = (id, label, hint, control) => `
   <div class="setting-row">

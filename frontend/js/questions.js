@@ -816,7 +816,9 @@ async function submit(q, reveal) {
 async function commitAttempt(q, a) {
   if (a.committed) return;
   a.committed = true;
-  if (block?.mode !== 'exam') buzz(a.correct ? 'ok' : 'no', state.settings.haptics !== false); // exam mode reveals nothing until the end
+  if (block) block.streak = a.correct ? (block.streak || 0) + 1 : 0;
+  // exam mode reveals nothing until the end; every fifth right answer in a row feels different
+  if (block?.mode !== 'exam') buzz(a.correct ? (block.streak % 5 === 0 ? 'streak' : 'ok') : 'no', state.settings.haptics !== false);
   await db.put('attempts', {
     id: uid('att'),
     questionId: q.id,
@@ -924,10 +926,39 @@ async function renderReveal(host, q, a) {
       const right = q.options.find((x) => x.correct);
       if (!o || !right) return;
       const { openExplain } = await import('./explain-sheet.js');
+      const { parseFlip, compareHtml } = await import('./flip-case.js');
       openExplain({
         title: `When ${o.id} would be right`,
         text: `${o.id}. ${o.text}`,
-        ask: `Here is a USMLE question. The correct answer is "${right.text}".\n\nQuestion: ${q.stem}\n\nRewrite the vignette as little as possible so that "${o.text}" becomes the correct answer instead. Then:\n1. Show the rewritten vignette with every changed clue in **bold**.\n2. Explain, from first principles, why each changed clue now points to "${o.text}" and away from "${right.text}".\n3. End with one line: the single discriminator between the two.`,
+        cached: q.flips?.[o.id] || null, // saved: reopens instantly, no credits used
+        ask: `Here is a USMLE question. The correct answer is "${right.text}".\n\nQuestion: ${q.stem}\n\nRewrite the vignette as little as possible so that "${o.text}" becomes the correct answer instead. Reply in exactly this format:\n### Changes\n- <exact words from the original stem> → <the new words>\n(one line per change, 1 to 4 changes, copying the original words exactly)\n### Rewritten vignette\n<the full rewritten stem, with every changed clue in **bold**>\n### Why the answer changes\n<from first principles: why each new clue points to "${o.text}" and away from "${right.text}">\n**Discriminator:** <one short line: the single clue that separates the two>`,
+        onDone: async (out) => {
+          q.flips = { ...(q.flips || {}), [o.id]: out };
+          await db.put('questions', q);
+        },
+        present: async (out, body) => {
+          const f = parseFlip(out);
+          if (!f.changes.length || !f.rewritten) return; // not in the expected shape: keep the plain answer
+          body.innerHTML = compareHtml(q.stem, f, { from: right.text, to: o.text });
+          const rest = body.querySelector('.flip-rest');
+          if (rest) await renderMessage(rest, f.why + (f.discriminator ? `\n\n**Discriminator:** ${f.discriminator}` : ''), { final: true });
+        },
+        actions: [
+          {
+            label: 'Make it a flashcard',
+            icon: 'bi-collection',
+            run: async (out, btn) => {
+              const f = parseFlip(out);
+              const { addCards } = await import('./flashcards.js');
+              const n = await addCards(
+                [{ q: `${right.text} or ${o.text}: which single clue decides it?`, a: f.discriminator || f.changes.map((c) => `${c.from} → ${c.to}`).join('; ') }],
+                { concept: q.concept, system: q.system, source: 'question' },
+              );
+              toast(n ? 'Flashcard added.' : 'That flashcard is already in your deck.', 'success', 2000);
+              btn.disabled = true;
+            },
+          },
+        ],
       });
     })
   );

@@ -163,5 +163,7 @@ export function memoryForecast(cards, { days = 3, now = Date.now() } = {}) {
     if (c.deck) byDeck.set(c.deck, (byDeck.get(c.deck) || 0) + lost);
   }
   const decks = [...byDeck.entries()].sort((a, b) => b[1] - a[1]).slice(0, 2).map(([d]) => d);
-  return { due: due.length, slip: Math.round(slip), decks, by: new Date(later) };
+  // weakest first: the cards that will slip soonest are the ones worth five minutes today
+  const fading = due.slice().sort((a, b) => (retrievability(a, later) ?? 0.5) - (retrievability(b, later) ?? 0.5));
+  return { due: due.length, slip: Math.round(slip), decks, by: new Date(later), fading };
 }

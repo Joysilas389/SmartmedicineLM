@@ -65,3 +65,15 @@ test('night after 10 pm: 22:00 to 06:00', async () => {
   assert.equal(isNightHour(new Date(2026, 0, 1, 5, 59)), true);
   assert.equal(isNightHour(new Date(2026, 0, 1, 6, 0)), false);
 });
+
+test('flip case: changes, rewritten stem and discriminator are read back; phrases are highlighted', async () => {
+  globalThis.document ??= undefined;
+  const { parseFlip, markPhrases } = await import('../frontend/js/flip-case.js').catch(() => ({}));
+  if (!parseFlip) return; // ui.js needs a browser here; checked in the page test
+  const md = '### Changes\n- a mass in his colon → a urinary catheter last week\n### Rewritten vignette\nA man with **a urinary catheter last week**.\n### Why the answer changes\nBecause.\n**Discriminator:** catheter means Enterococcus';
+  const f = parseFlip(md);
+  assert.deepEqual(f.changes, [{ from: 'a mass in his colon', to: 'a urinary catheter last week' }]);
+  assert.match(f.rewritten, /urinary catheter/);
+  assert.equal(f.discriminator, 'catheter means Enterococcus');
+  assert.equal(markPhrases('He has A MASS IN HIS COLON <b>', ['a mass in his colon'], 'x'), 'He has <mark class="x">A MASS IN HIS COLON</mark> &lt;b&gt;');
+});

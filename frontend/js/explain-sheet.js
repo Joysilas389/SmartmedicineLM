@@ -49,10 +49,45 @@ export function closeExplain() {
 }
 
 /** Opens the panel and streams an explanation of `text`; docId/page (optional) give it the page as context. */
-export async function openExplain({ text, docId = null, page = null, ask = null, title = 'Explain' }) {
+/**
+ * Options beyond the selection: `ask` replaces the question, `title` the heading, `cached` shows a
+ * saved answer without asking again, `onDone(text)` receives the finished answer (to save it),
+ * `present(text, body)` draws the finished answer its own way, and `actions` adds buttons
+ * ({ label, icon, run(text) }) to the footer.
+ */
+export async function openExplain({ text, docId = null, page = null, ask = null, title = 'Explain', cached = null, onDone = null, present = null, actions = [] }) {
   const el = ensure();
   el._ctx = { text, docId, page, ask };
   $('#xsTitle', el).innerHTML = `<i class="bi bi-lightbulb"></i> ${escapeHtml(title)}`;
+  const foot = $('.xs-foot', el);
+  foot.querySelectorAll('[data-extra]').forEach((b) => b.remove());
+  let finished = cached || '';
+  for (const act of actions) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'btn btn-sm btn-outline-primary';
+    b.dataset.extra = '1';
+    b.innerHTML = `<i class="bi ${act.icon || 'bi-plus'} me-1"></i>${escapeHtml(act.label)}`;
+    b.disabled = !cached;
+    b.addEventListener('click', () => act.run(finished, b));
+    foot.prepend(b);
+  }
+  const done = async (out, body) => {
+    finished = out;
+    if (present) await present(out, body);
+    foot.querySelectorAll('[data-extra]').forEach((b) => (b.disabled = false));
+  };
+  if (cached) {
+    $('.xs-quote', el).textContent = text.length > 280 ? `${text.slice(0, 280)}…` : text;
+    const body = $('.xs-body', el);
+    el.hidden = false;
+    if (present) await done(cached, body);
+    else {
+      await renderMessage(body, cached, { final: true });
+      await done(cached, body);
+    }
+    return;
+  }
   ac?.abort();
   ac = new AbortController();
   const signal = ac.signal;
@@ -100,6 +135,8 @@ export async function openExplain({ text, docId = null, page = null, ask = null,
     }
     out += dec.decode();
     await renderMessage(body, out, { final: true, sources });
+    await done(out, body);
+    onDone?.(out);
   } catch (err) {
     if (err.name === 'AbortError') return;
     body.innerHTML = `<div class="msg-error small">${escapeHtml(err.message || 'Something went wrong.')}</div>`;

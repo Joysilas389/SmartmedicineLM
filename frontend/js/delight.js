@@ -107,7 +107,7 @@ export function summaryCard({ title, lines = [], streak, best = false, cta = { h
 export function buzz(kind = 'ok', on = true) {
   if (!on || typeof navigator === 'undefined' || typeof navigator.vibrate !== 'function') return false;
   try {
-    return navigator.vibrate(kind === 'ok' ? 15 : [35, 60, 35]);
+    return navigator.vibrate(kind === 'ok' ? 15 : kind === 'streak' ? [15, 50, 15, 50, 45] : [35, 60, 35]);
   } catch {
     return false;
   }

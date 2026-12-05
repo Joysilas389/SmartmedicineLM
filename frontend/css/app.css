@@ -1244,3 +1244,17 @@ html.night {
 }
 html.night .btn-primary { --bs-btn-bg: #d9a86c; --bs-btn-border-color: #d9a86c; --bs-btn-hover-bg: #e8c08c; --bs-btn-hover-border-color: #e8c08c; --bs-btn-active-bg: #c99558; --bs-btn-color: #17120d; --bs-btn-hover-color: #17120d; }
 html.night .diagram svg, html.night .pdf-page canvas, html.night .netter-body svg { filter: brightness(.82) sepia(.18); }
+/* "Show me the case where B is right": original and new side by side (stacked on phones) */
+.flip-grid { display: grid; grid-template-columns: 1fr; gap: 10px; margin-bottom: 10px; }
+@media (min-width: 900px) { .xs { width: min(560px, calc(100vw - 32px)); } .flip-grid { grid-template-columns: 1fr 1fr; } }
+.flip-col { padding: 10px 12px; border: 1px solid var(--sm-rule); border-radius: 12px; background: var(--sm-panel); font-size: .9rem; }
+.flip-col.new { border-color: color-mix(in srgb, var(--sm-green) 45%, transparent); }
+.flip-col p { margin: 6px 0 0; }
+.flip-h { font-size: .74rem; letter-spacing: .04em; text-transform: uppercase; color: var(--sm-muted); }
+.flip-h b { text-transform: none; letter-spacing: 0; color: var(--sm-ink); }
+mark.flip-old, span.flip-old { background: #fbd1dc; color: #5a1530; border-radius: 3px; padding: 0 2px; }
+mark.flip-new, span.flip-new { background: #c9efd3; color: #10391d; border-radius: 3px; padding: 0 2px; }
+.flip-changes { list-style: none; padding: 0; margin: 0 0 10px; display: grid; gap: 6px; font-size: .88rem; }
+.flip-changes li { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+/* night mode: colours fade in instead of switching */
+html.theme-fade, html.theme-fade body, html.theme-fade .card, html.theme-fade .view, html.theme-fade .topbar { transition: background-color 1.2s ease, color 1.2s ease, border-color 1.2s ease; }

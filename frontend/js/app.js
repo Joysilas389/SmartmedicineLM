@@ -8,7 +8,7 @@ import { initLibrary, loadDocuments, renderLibrary, renderSourcesPage } from './
 import { initViewer, openViewer } from './viewer.js';
 import { renderFlashcards, updateDueBadge } from './flashcards.js';
 import { initLearn } from './learn.js';
-import { renderSettings, applyTheme } from './settings.js';
+import { renderSettings, applyTheme, toggleNight } from './settings.js';
 import { loadKnowledge, reloadKnowledge } from './knowledge-store.js';
 import { repairStoredText } from './ingestion.js';
 import { initAccount, renderAccountPill, earlyAuthScreen, restoreAccount } from './account.js';
@@ -318,6 +318,7 @@ const hideBanner = () => {
 
 async function boot() {
   applyTheme();
+  document.getElementById('nightToggle')?.addEventListener('click', toggleNight);
   earlyAuthScreen();
   matchMedia('(prefers-color-scheme: dark)').addEventListener('change', applyTheme);
   applySidebar();
