@@ -4,9 +4,9 @@ import { p50, saturation, o2Content, O2_DEFAULTS, pvState, pvLoop, PV_DEFAULTS, 
 import { renderStrip, ventricularRate, normaliseSpec } from '../frontend/js/ecg-gen.js';
 import { CALCS, cleanValues, problemFrom, checkAnswer } from '../frontend/js/calc.js';
 import { splitSentences, parseErrors, matchErrors, gradeSpot } from '../frontend/js/spot-pure.js';
-import { parseJsonObject, validatePairs, pairToCard, validateSimState, validateDebrief, validateAsk, validateDialogue, vitalFlag, validateEcgCase, validatePhysioScenario, cleanPhysioParams } from '../frontend/js/ai-tasks.js';
+import { parseJsonObject, validatePairs, pairToCard, validateSimState, validateDebrief, validateAsk, validateMech, validateDialogue, vitalFlag, validateEcgCase, validatePhysioScenario, cleanPhysioParams } from '../frontend/js/ai-tasks.js';
 import { lessonForDialogue } from '../frontend/js/dialogue-pure.js';
-import { buildPairsRequest, buildSimRequest, buildDialogueRequest, buildEcgRequest, buildPhysioRequest, buildCalcRequest, TOOL_TASKS } from '../ai/tasks/tools.js';
+import { buildPairsRequest, buildSimRequest, buildDialogueRequest, buildEcgRequest, buildPhysioRequest, buildCalcRequest, buildMechRequest, TOOL_TASKS } from '../ai/tasks/tools.js';
 import { buildTeachingRequest } from '../ai/teacher/controller.js';
 import { bookletInstructions, prepareBooklet, prepareRepair } from '../ai/teacher/booklet.js';
 
@@ -189,7 +189,7 @@ test('generation tasks: input validation and budgets', () => {
   assert.match(a.messages[1].content, /ECG/);
   assert.ok(buildDialogueRequest({ text: 'short' }).error);
   assert.ok(buildDialogueRequest({ text: 'x'.repeat(400) }).maxTokens > 1000);
-  assert.deepEqual(Object.keys(TOOL_TASKS).sort(), ['calc', 'dialogue', 'ecg', 'pairs', 'physio', 'sim']);
+  assert.deepEqual(Object.keys(TOOL_TASKS).sort(), ['calc', 'dialogue', 'ecg', 'mech', 'pairs', 'physio', 'sim']);
 });
 
 test('generation results: parsing and validation', () => {
@@ -252,4 +252,17 @@ test('case simulator: talk to the patient (ask turn, interview start, committed 
   assert.deepEqual(d.historyMissed, ['Radiation']);
   assert.equal(d.reasoning.length, 1);
   assert.equal(validateDebrief({ diagnosis: 'X', your_diagnosis: 'maybe' }).yourDiagnosis, null);
+});
+
+test('living mechanism map: request and validation', () => {
+  assert.ok(buildMechRequest({}).error);
+  const r = buildMechRequest({ topic: 'Myasthenia gravis' });
+  assert.match(r.messages[0].content, /Myasthenia gravis/);
+  assert.equal(TOOL_TASKS.mech, buildMechRequest);
+  const lv = (level, n) => ({ level, summary: 's', steps: Array.from({ length: n }, (_, i) => ({ label: `${level} ${i}`, what: 'w', why: 'y' })), links: [{ from: 0, to: 9 }] });
+  const m = validateMech({ title: 'MG', levels: [lv('molecule', 2), lv('patient', 3), lv('organ', 2), lv('cell', 2)], drug: { name: 'Pyridostigmine', level: 'molecule', step: 0, how: 'h' } });
+  assert.deepEqual(m.levels.map((l) => l.level), ['patient', 'organ', 'cell', 'molecule'], 'ordered patient → molecule');
+  assert.deepEqual(m.levels[0].links, [{ from: 0, to: 1, label: '' }, { from: 1, to: 2, label: '' }], 'bad links replaced by a simple chain');
+  assert.equal(m.drug.name, 'Pyridostigmine');
+  assert.equal(validateMech({ levels: [lv('patient', 2), lv('organ', 2)] }), null, 'too few levels');
 });
