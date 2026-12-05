@@ -159,6 +159,10 @@ export const db = {
   async wipe() {
     for (const s of STORES) await db.clear(s);
   },
+  /** Everything except the original PDF and image files (kept for the same learner's next sign-in). */
+  async wipeKeepingFiles() {
+    for (const s of STORES) if (s !== 'files') await db.clear(s);
+  },
 
   /* ---- used by sync.js only: apply server data without re-queueing it ---- */
   async applyRemote(store, changes) {
