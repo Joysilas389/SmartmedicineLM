@@ -13,8 +13,8 @@ const cur = { doc: null, pdf: null, page: 1, total: 1, zoom: 1, task: null, imgU
 
 export function initViewer() {
   $('#viewerBack').addEventListener('click', () => (history.length > 1 ? history.back() : (location.hash = '#/library')));
-  $('#pgPrev').addEventListener('click', () => go(cur.page - 1));
-  $('#pgNext').addEventListener('click', () => go(cur.page + 1));
+  $('#pgPrev').addEventListener('click', () => turn(-1));
+  $('#pgNext').addEventListener('click', () => turn(1));
   $('#pgInput').addEventListener('change', (e) => go(Number(e.target.value)));
   $('#zoomIn').addEventListener('click', () => setZoom(cur.zoom * 1.2));
   $('#zoomOut').addEventListener('click', () => setZoom(cur.zoom / 1.2));
@@ -37,9 +37,26 @@ export function initViewer() {
   $$('[data-page-action]').forEach((b) => b.addEventListener('click', () => pageAction(b.dataset.pageAction)));
   document.addEventListener('keydown', (e) => {
     if ($('#view-viewer').hidden || e.target.closest('input, textarea')) return;
-    if (e.key === 'ArrowRight' || e.key === 'PageDown') go(cur.page + 1);
-    if (e.key === 'ArrowLeft' || e.key === 'PageUp') go(cur.page - 1);
+    if (e.key === 'ArrowRight' || e.key === 'PageDown') turn(1);
+    if (e.key === 'ArrowLeft' || e.key === 'PageUp') turn(-1);
   });
+  // Swipe left for the next page, right for the previous one (phones and tablets).
+  const stage = $('#stage');
+  let touch = null;
+  stage.addEventListener('touchstart', (e) => {
+    touch = e.touches.length === 1 ? { x: e.touches[0].clientX, y: e.touches[0].clientY, t: Date.now() } : null;
+  }, { passive: true });
+  stage.addEventListener('touchend', (e) => {
+    if (!touch || !cur.doc) return;
+    const t = e.changedTouches[0];
+    const dx = t.clientX - touch.x;
+    const dy = t.clientY - touch.y;
+    const zoomedIn = stage.scrollWidth > stage.clientWidth + 4; // panning a zoomed page is not a page turn
+    const selecting = String(getSelection() || '').trim().length > 0;
+    touch = null;
+    if (zoomedIn || selecting || Math.abs(dx) < 60 || Math.abs(dx) < Math.abs(dy) * 1.6 || Date.now() - t.t > 900) return;
+    turn(dx < 0 ? 1 : -1);
+  }, { passive: true });
   let resizeTimer;
   window.addEventListener('resize', () => {
     clearTimeout(resizeTimer);
@@ -126,6 +143,12 @@ export async function openViewer(docId, page = 1) {
       buildThumbs();
     }
     await renderPage();
+    try {
+      if (matchMedia('(pointer: coarse)').matches && !localStorage.getItem('sm.viewerTip')) {
+        localStorage.setItem('sm.viewerTip', '1');
+        toast('Swipe to turn pages. Select any words to have them explained.', 'dark', 5000);
+      }
+    } catch { /* storage blocked */ }
   } catch (err) {
     stage.innerHTML = `<div class="empty-block"><i class="bi bi-exclamation-triangle"></i><p class="mb-0">${escapeHtml(err.message || 'This PDF could not be opened.')}</p></div>`;
   }
@@ -133,6 +156,14 @@ export async function openViewer(docId, page = 1) {
 
 function clamp(n, lo, hi) {
   return Math.min(hi, Math.max(lo, Number.isFinite(n) ? n : lo));
+}
+
+/** A page turn with a short slide in the direction of travel. */
+function turn(step) {
+  const next = clamp(cur.page + step, 1, cur.total);
+  if (next === cur.page) return;
+  cur.dir = step > 0 ? 'next' : 'prev';
+  go(next);
 }
 
 function go(n) {
@@ -187,10 +218,30 @@ async function renderPage() {
   cur.task = page.render({ canvasContext: canvas.getContext('2d'), viewport: vp });
   try {
     await cur.task.promise;
+    // The page plus an invisible text layer on top, so words can be selected, highlighted and explained.
+    const sheetEl = document.createElement('div');
+    sheetEl.className = 'pdf-page';
+    sheetEl.style.width = canvas.style.width;
+    sheetEl.style.height = canvas.style.height;
+    sheetEl.appendChild(canvas);
+    const layer = document.createElement('div');
+    layer.className = 'textLayer';
+    sheetEl.appendChild(layer);
     const inner = $('#stageInner');
     inner.innerHTML = '';
-    inner.appendChild(canvas);
+    inner.appendChild(sheetEl);
+    if (cur.dir) {
+      sheetEl.classList.add(`turn-${cur.dir}`);
+      cur.dir = null;
+    }
     stage.scrollTop = 0;
+    const shown = cur.page;
+    try {
+      const viewport = page.getViewport({ scale });
+      layer.style.setProperty('--scale-factor', String(scale));
+      await pdfjsLib.renderTextLayer({ textContentSource: page.streamTextContent(), container: layer, viewport }).promise;
+      if (shown === cur.page) enableHighlighting(layer, `pdf:${cur.doc.id}:${shown}`);
+    } catch { /* no text layer (scanned page): the page still shows */ }
   } catch (err) {
     if (err?.name !== 'RenderingCancelledException') console.warn(err);
   }

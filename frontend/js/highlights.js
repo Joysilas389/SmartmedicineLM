@@ -127,7 +127,7 @@ function ensureBar() {
   bar = document.createElement('div');
   bar.className = 'hl-bar';
   bar.hidden = true;
-  bar.innerHTML = `<span class="hl-label"><i class="bi bi-highlighter"></i><span class="hl-label-new">Highlight</span><span class="hl-label-edit">Change or erase</span></span>${INKS.map((i) => `<button type="button" class="hl-ink" data-ink="${i.key}" style="--ink:${i.color}" aria-label="Highlight ${i.label}"></button>`).join('')}
+  bar.innerHTML = `<button type="button" class="hl-explain" data-ink="explain"><i class="bi bi-lightbulb"></i>Explain</button><span class="hl-label"><i class="bi bi-highlighter"></i><span class="hl-label-new">Highlight</span><span class="hl-label-edit">Change or erase</span></span>${INKS.map((i) => `<button type="button" class="hl-ink" data-ink="${i.key}" style="--ink:${i.color}" aria-label="Highlight ${i.label}"></button>`).join('')}
     <span class="hl-sep"></span>
     <button type="button" class="hl-ink hl-eraser" data-ink="erase" aria-label="Erase highlight"><i class="bi bi-eraser"></i></button>
     <button type="button" class="hl-ink hl-eraser" data-ink="bookmark" aria-label="Bookmark this passage"><i class="bi bi-bookmark-plus"></i></button>${canSpeak() ? '<button type="button" class="hl-ink hl-eraser" data-ink="speak" aria-label="Say it out loud"><i class="bi bi-volume-up"></i></button>' : ''}`;
@@ -136,6 +136,15 @@ function ensureBar() {
   bar.addEventListener('click', async (e) => {
     const b = e.target.closest('[data-ink]');
     if (!b || !pending) return;
+    if (b.dataset.ink === 'explain') {
+      // Explain the selection in a panel over the page; the page itself is the source.
+      const m = /^(?:doc|pdf):(.+):(\d+)$/.exec(pending.target || '');
+      const { openExplain } = await import('./explain-sheet.js');
+      openExplain({ text: pending.text, docId: m?.[1] || null, page: m ? Number(m[2]) : null });
+      hideBar();
+      getSelection().removeAllRanges();
+      return;
+    }
     if (b.dataset.ink === 'speak') {
       say(pending.text); // hear how the selected term is pronounced; the selection stays
       return;

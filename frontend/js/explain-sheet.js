@@ -1,0 +1,106 @@
+/*
+ * "Explain this": the learner selects words while reading (a PDF page, a text page or a
+ * lesson) and the explanation opens in a panel over the page, so they never lose their
+ * place. The page they are reading is sent as the source. "Continue in chat" carries the
+ * same question into a full conversation.
+ */
+import { state } from './state.js';
+import { $, escapeHtml } from './ui.js';
+import { renderMessage } from './render.js';
+import { pageText } from './retrieval.js';
+
+let sheet = null;
+let ac = null;
+
+const prompt = (text) => `Explain this from first principles, as if I'm meeting it for the first time: "${text.replace(/\s+/g, ' ').trim()}". Start with what the words mean, then the mechanism, then why it matters for the exam.`;
+
+function ensure() {
+  if (sheet) return sheet;
+  sheet = document.createElement('aside');
+  sheet.className = 'xs';
+  sheet.hidden = true;
+  sheet.setAttribute('role', 'dialog');
+  sheet.setAttribute('aria-modal', 'false');
+  sheet.setAttribute('aria-labelledby', 'xsTitle');
+  sheet.innerHTML = `<div class="xs-head"><span class="xs-grip" aria-hidden="true"></span><b id="xsTitle"><i class="bi bi-lightbulb"></i> Explain</b><button type="button" class="btn-close" data-xs="close" aria-label="Close"></button></div>
+    <blockquote class="xs-quote"></blockquote><div class="xs-body prose"></div>
+    <div class="xs-foot"><button type="button" class="btn btn-sm btn-primary" data-xs="chat"><i class="bi bi-chat-left-text me-1"></i>Continue in chat</button>
+      <button type="button" class="btn btn-sm btn-outline-secondary" data-xs="quiz"><i class="bi bi-ui-checks me-1"></i>Quiz me on this</button></div>`;
+  document.body.appendChild(sheet);
+  sheet.addEventListener('click', async (e) => {
+    const a = e.target.closest('[data-xs]')?.dataset.xs;
+    if (!a) return;
+    if (a === 'close') return closeExplain();
+    const { text, docId, page } = sheet._ctx || {};
+    closeExplain();
+    const { composeAndSend } = await import('./chat.js');
+    const doc = state.documents.find((d) => d.id === docId);
+    const opts = doc ? { pinned: { docId, page, title: doc.title }, docIds: [docId] } : {};
+    if (a === 'chat') composeAndSend(prompt(text), opts);
+    if (a === 'quiz') composeAndSend(`Write 2 USMLE-style questions that test this: "${text}". Give each as a clinical vignette with options A–E and hold the answers until I reply.`, opts);
+  });
+  document.addEventListener('keydown', (e) => e.key === 'Escape' && !sheet.hidden && closeExplain());
+  return sheet;
+}
+
+export function closeExplain() {
+  ac?.abort();
+  if (sheet) sheet.hidden = true;
+}
+
+/** Opens the panel and streams an explanation of `text`; docId/page (optional) give it the page as context. */
+export async function openExplain({ text, docId = null, page = null }) {
+  const el = ensure();
+  el._ctx = { text, docId, page };
+  ac?.abort();
+  ac = new AbortController();
+  const signal = ac.signal;
+  $('.xs-quote', el).textContent = text.length > 280 ? `${text.slice(0, 280)}…` : text;
+  const body = $('.xs-body', el);
+  body.innerHTML = '<div class="sk-lines" aria-hidden="true"><span class="sk sk-line" style="width:92%"></span><span class="sk sk-line" style="width:84%"></span><span class="sk sk-line" style="width:60%"></span></div>';
+  el.hidden = false;
+  const doc = state.documents.find((d) => d.id === docId);
+  const s = state.settings;
+  let sources = [];
+  if (doc && page) {
+    const t = await pageText(docId, page).catch(() => '');
+    if (t) sources = [{ tag: 'S1', docName: doc.title, page, section: '', text: t.slice(0, 6000) }];
+  }
+  let out = '';
+  try {
+    const res = await fetch('/api/chat', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', ...(s.accessCode ? { 'x-access-code': s.accessCode } : {}) },
+      body: JSON.stringify({
+        messages: [{ role: 'user', content: prompt(text) }],
+        sources,
+        controls: { mode: s.mode, depth: 'standard', knowledgeMode: s.knowledgeMode, webMode: 'off', exam: s.exam || 'step1', level: s.level || 'auto', temperature: s.temperature, policy: s.policy },
+      }),
+      signal,
+    });
+    if (!res.ok) {
+      let msg = `The request failed (${res.status}).`;
+      try {
+        msg = (await res.json()).error || msg;
+      } catch { /* not JSON */ }
+      throw new Error(msg);
+    }
+    const reader = res.body.getReader();
+    const dec = new TextDecoder();
+    let t = 0;
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      out += dec.decode(value, { stream: true });
+      if (Date.now() - t > 90) {
+        t = Date.now();
+        await renderMessage(body, out, { sources });
+      }
+    }
+    out += dec.decode();
+    await renderMessage(body, out, { final: true, sources });
+  } catch (err) {
+    if (err.name === 'AbortError') return;
+    body.innerHTML = `<div class="msg-error small">${escapeHtml(err.message || 'Something went wrong.')}</div>`;
+  }
+}

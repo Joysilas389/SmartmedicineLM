@@ -19,17 +19,17 @@ import { addCards } from './flashcards.js';
 import { composeAndSend } from './chat.js';
 import { EXAMS, examKey, examShort, currentExam } from './exams.js';
 import { shareItems } from './flashcards.js';
+import { STATUS_FILTERS, EXCLUDES, DIFFICULTIES, ORDERS, TIMERS, SECONDS_PER_QUESTION, MAX_QUESTIONS, emptyCriteria, questionStates, matching, facetCounts, ordered, planTest, resolveIds, shortId, describe } from './test-builder.js';
 
 const FIRST_BATCH = 2; // start answering sooner
 const BATCH = 3; // small batches never hit the length limit
 const MAX_EMPTY_BATCHES = 2;
-const SECONDS_PER_QUESTION = 90;
 let view = { name: 'home' }; // home | session | results
 let block = null; // active block record
 let bank = new Map(); // questionId -> question
 let timer = null;
 let generating = null; // AbortController
-let form = { exam: null, source: 'topics', topic: '', system: '', subject: '', count: 5, mode: 'tutor', difficulty: 'mixed', docId: '', sourceLocked: false };
+let crit = emptyCriteria(); // the test builder's choices
 
 const page = () => $('#questionsPage');
 
@@ -50,12 +50,17 @@ export async function startBankBlock(ids, label = 'Question bank review', mode =
 export async function renderQuestions(params = {}) {
   await loadKnowledge();
   clearInterval(timer);
-  if (params.concept || params.system || params.source) {
-    form.source = ['topics', 'weak', 'library', 'bank'].includes(params.source) ? params.source : 'topics';
-    form.topic = params.concept || '';
-    if (params.system !== undefined) form.system = SYSTEMS.includes(params.system) ? params.system : '';
-    if ([5, 10, 20, 40].includes(Number(params.count))) form.count = Number(params.count);
-    if (['tutor', 'exam'].includes(params.mode)) form.mode = params.mode;
+  if (params.concept || params.system || params.source || params.count) {
+    // Links from other pages ("Quiz me", study plan, mistake re-tests) pre-fill the builder.
+    crit = { ...emptyCriteria(), exam: crit.exam };
+    crit.topic = params.concept || '';
+    if (SYSTEMS.includes(params.system)) crit.systems = [params.system];
+    const n = Number(params.count);
+    if (n >= 1 && n <= MAX_QUESTIONS) crit.count = n;
+    if (['tutor', 'exam'].includes(params.mode)) Object.assign(crit, { mode: params.mode, timer: params.mode === 'exam' ? 'down' : 'none' });
+    if (params.source === 'weak') Object.assign(crit, { order: 'weakest', focusWeak: true });
+    if (params.source === 'bank') crit.write = 'none';
+    if (params.source === 'library') crit.write = 'library';
     if (view.name !== 'session') view = { name: 'home' };
   }
   if (view.name === 'session' && block) return renderSession();
@@ -63,25 +68,32 @@ export async function renderQuestions(params = {}) {
   return renderHome();
 }
 
-/* ============================== home ============================== */
+/* ============================== home: create a test ============================== */
+let data = null; // { questions, attempts, blocks, states } for the builder's live counts
+
+const docsReady = () => state.documents.filter((d) => d.status === 'ready' && d.fileType !== 'image');
+const examNow = () => crit.exam || currentExam();
+const statusLabels = Object.fromEntries(STATUS_FILTERS.map(([k, l]) => [k, l]));
+
 async function renderHome() {
   view = { name: 'home' };
+  page().classList.remove('q-usmle');
   const [blocks, attempts, questions] = await Promise.all([db.all('blocks'), db.all('attempts'), db.all('questions')]);
   blocks.sort((a, b) => b.createdAt - a.createdAt);
+  data = { questions, attempts, blocks, states: questionStates(attempts, blocks) };
   const active = blocks.find((b) => b.status === 'active');
   const correct = attempts.filter((a) => a.correct).length;
-  const docs = state.documents.filter((d) => d.status === 'ready' && d.fileType !== 'image');
-  const seen = new Set(attempts.map((a) => a.questionId));
-  const unseen = questions.filter((q) => !seen.has(q.id)).length;
-  const missed = new Set(attempts.filter((a) => !a.correct).map((a) => a.questionId));
+  const done = blocks.filter((b) => b.status === 'done');
+  const docs = docsReady();
+  const opt = (list, cur) => list.map(([k, l]) => `<option value="${k}" ${cur === k ? 'selected' : ''}>${l}</option>`).join('');
 
   page().innerHTML = `
     <div class="page-head"><div>
       <h2 class="page-title">Questions</h2>
-      <p class="page-sub">USMLE-style vignettes that train clue → mechanism → diagnosis → prediction. Every miss is analysed, linked to its prerequisites and turned into a flashcard.</p>
+      <p class="page-sub">Build a test from your own question bank. If it runs short, the rest are written for you from your Library or the built-in knowledge base. Every miss is analysed and turned into a flashcard.</p>
     </div></div>
 
-    ${active ? `<div class="resume-card"><div><b>Block in progress</b><div class="small text-body-secondary">${escapeHtml(active.label)} · ${Object.keys(active.answers || {}).length}/${active.questionIds.length} answered</div></div>
+    ${active ? `<div class="resume-card"><div><b>Test in progress</b><div class="small text-body-secondary">${escapeHtml(active.label)} · ${Object.values(active.answers || {}).filter((x) => x.chosen).length}/${active.questionIds.length} answered</div></div>
       <div class="d-flex gap-2"><button class="btn btn-sm btn-outline-secondary" data-q="discard" data-id="${active.id}">Discard</button><button class="btn btn-sm btn-primary" data-q="resume" data-id="${active.id}">Resume</button></div></div>` : ''}
 
     <div class="stat-row">
@@ -90,129 +102,257 @@ async function renderHome() {
       <div class="stat"><b>${questions.length}</b><span>in your bank</span></div>
     </div>
 
-    <section class="builder">
-      <h3 class="builder-title">New block</h3>
-      <div class="seg" role="tablist" aria-label="Question source">
-        ${[
-          ['topics', 'bi-bullseye', 'Topics'],
-          ['weak', 'bi-activity', 'Weak areas'],
-          ['library', 'bi-journal-medical', 'My library'],
-          ['bank', 'bi-archive', 'Question bank'],
+    <div class="tb-presets" role="group" aria-label="Quick tests">
+      ${[
+        ['mistakes', 'bi-arrow-repeat', 'Redo my mistakes'],
+        ['weak', 'bi-activity', 'My weak spots'],
+        ['fresh', 'bi-stars', 'Something new'],
+        ['exam', 'bi-stopwatch', 'Exam simulation'],
+      ]
+        .map(([k, i, l]) => `<button type="button" class="tb-preset" data-preset="${k}"><i class="bi ${i}"></i><span>${l}</span></button>`)
+        .join('')}
+    </div>
+
+    <section class="builder tb" aria-labelledby="tbTitle">
+      <h3 class="builder-title" id="tbTitle">Create a test</h3>
+      <div class="tb-grid">
+        <label class="tb-field span-2"><span>Name</span><input class="form-control form-control-sm" id="tbName" maxlength="60" placeholder="Test #${done.length + 1}" value="${escapeHtml(crit.name)}"></label>
+        <label class="tb-field"><span>Exam</span><select class="form-select form-select-sm" id="tbExam">${opt(Object.entries(EXAMS).map(([k, v]) => [k, v.short]), examNow())}</select></label>
+        <label class="tb-field" title="Tutor explains each answer as you go; Exam explains everything at the end"><span>Mode</span><select class="form-select form-select-sm" id="tbMode">${opt([['tutor', 'Tutor'], ['exam', 'Exam']], crit.mode)}</select></label>
+        <label class="tb-field"><span>Timer</span><select class="form-select form-select-sm" id="tbTimer">${opt(TIMERS.map(([k, l]) => [k, k === 'down' ? `${l} (${SECONDS_PER_QUESTION}s/q)` : l]), crit.timer)}</select></label>
+        <label class="tb-field" title="Exam day looks like a test-centre screen"><span>Screen</span><select class="form-select form-select-sm" id="tbTheme">${opt([['current', 'Standard'], ['usmle', 'Exam day']], crit.theme)}</select></label>
+      </div>
+
+      ${crit.focusWeak ? `<div class="tb-focus"><i class="bi bi-activity"></i><span>New questions will target your weakest concepts and the prerequisites under them.</span><button class="btn-close btn-sm" data-q="unweak" aria-label="Stop targeting weak spots"></button></div>` : ''}
+
+      <div class="tb-picks">
+        ${pick('status', 'Filters', `<div class="tb-chips">${STATUS_FILTERS.map(([k, l, h]) => chip('status', k, l, h)).join('')}</div>
+          <div class="tb-sub">Leave out</div><div class="tb-chips">${EXCLUDES.map(([k, l]) => chip('exclude', k, l)).join('')}</div>`)}
+        ${pick('subjects', 'Subjects', `<div class="tb-chips" id="tbSubjects">${subjectsFor(examNow()).map((s) => chip('subjects', s, s)).join('')}</div>`)}
+        ${pick('systems', 'Systems', `<div class="tb-chips">${SYSTEMS.map((s) => chip('systems', s, s)).join('')}</div>`)}
+        ${pick('difficulty', 'Difficulty', `<div class="tb-chips">${DIFFICULTIES.map(([k, l]) => chip('difficulty', k, l)).join('')}</div>`)}
+      </div>
+
+      <div class="tb-grid">
+        <label class="tb-field span-2"><span>Topic <em>(optional)</em></span><input class="form-control form-control-sm" id="tbTopic" list="conceptList" placeholder="e.g. nephrotic syndrome" value="${escapeHtml(crit.topic)}"><datalist id="conceptList">${graph.all().map((c) => `<option value="${escapeHtml(c.name)}"></option>`).join('')}</datalist></label>
+        <div class="tb-field"><span id="tbCountLbl">Questions</span>
+          <div class="tb-stepper" role="group" aria-labelledby="tbCountLbl"><button type="button" class="btn btn-sm btn-light" data-step="-5" aria-label="Fewer">−</button>
+            <input class="form-control form-control-sm" id="tbCount" type="number" inputmode="numeric" min="1" max="${MAX_QUESTIONS}" value="${crit.count}" aria-label="Number of questions">
+            <button type="button" class="btn btn-sm btn-light" data-step="5" aria-label="More">+</button></div></div>
+        <label class="tb-field"><span>Order</span><select class="form-select form-select-sm" id="tbOrder">${opt(ORDERS, crit.order)}</select></label>
+      </div>
+
+      <div class="tb-write">
+        <div class="tb-sub mt-0">If your bank runs short, write the rest from</div>
+        <div class="tb-chips">${[
+          ['knowledge', 'bi-diagram-3', 'Built-in knowledge'],
+          ['library', 'bi-journal-medical', 'My Library'],
+          ['none', 'bi-slash-circle', 'Bank only (free)'],
         ]
-          .map(([k, icon, label]) => `<button type="button" class="seg-btn ${form.source === k ? 'active' : ''}" data-source="${k}" role="tab" aria-selected="${form.source === k}"><i class="bi ${icon}"></i><span>${label}</span></button>`)
-          .join('')}
+          .map(([k, i, l]) => `<button type="button" class="tb-chip ${crit.write === k ? 'on' : ''}" data-write="${k}" aria-pressed="${crit.write === k}"><i class="bi ${i}"></i>${l}</button>`)
+          .join('')}</div>
+        ${
+          crit.write === 'library'
+            ? docs.length
+              ? `<div class="tb-chips mt-2">${docs.map((d) => `<button type="button" class="tb-chip doc ${crit.docIds.includes(d.id) ? 'on' : ''}" data-doc="${d.id}" aria-pressed="${crit.docIds.includes(d.id)}"><i class="bi bi-file-earmark-text"></i><span class="text-truncate">${escapeHtml(d.title)}</span></button>`).join('')}</div>
+                 <div class="form-check form-switch mt-2"><input class="form-check-input" type="checkbox" id="tbLocked" ${crit.sourceLocked ? 'checked' : ''}><label class="form-check-label small" for="tbLocked">Answers must come from these documents</label></div>`
+              : `<div class="note-box mt-2"><i class="bi bi-info-circle me-2"></i>Upload a PDF or notes in the Library first.</div>`
+            : ''
+        }
       </div>
-      <div class="builder-body">${sourceFields(docs, unseen, missed.size)}</div>
-      <div class="builder-grid">
-        <div><label class="form-label small" for="qExam">Exam</label>
-          <select class="form-select form-select-sm" id="qExam">${Object.entries(EXAMS).map(([k, v]) => `<option value="${k}" ${(form.exam || currentExam()) === k ? 'selected' : ''}>${v.short}</option>`).join('')}</select></div>
-        <div><label class="form-label small" for="qCount">Questions</label>
-          <select class="form-select form-select-sm" id="qCount">${[5, 10, 20, 40].map((n) => `<option value="${n}" ${form.count === n ? 'selected' : ''}>${n === 40 ? '40 (full-length)' : n}</option>`).join('')}</select></div>
-        <div><label class="form-label small" for="qMode">Mode</label>
-          <select class="form-select form-select-sm" id="qMode">
-            <option value="tutor" ${form.mode === 'tutor' ? 'selected' : ''}>Tutor</option>
-            <option value="exam" ${form.mode === 'exam' ? 'selected' : ''}>Timed exam</option>
-          </select></div>
-        <div ${form.source === 'bank' ? 'hidden' : ''}><label class="form-label small" for="qDiff">Difficulty</label>
-          <select class="form-select form-select-sm" id="qDiff">${['mixed', 'easy', 'medium', 'hard'].map((d) => `<option value="${d}" ${form.difficulty === d ? 'selected' : ''}>${d[0].toUpperCase() + d.slice(1)}</option>`).join('')}</select></div>
+
+      <details class="tb-ids" ${crit.ids ? 'open' : ''}><summary>Or paste question IDs</summary>
+        <textarea class="form-control form-control-sm mt-2" id="tbIds" rows="2" placeholder="Each question shows its ID, like #a1b2c3. Paste one or more, separated by spaces or commas.">${escapeHtml(crit.ids)}</textarea></details>
+
+      <div class="tb-plan" id="tbPlan" aria-live="polite"></div>
+      <div class="d-flex flex-wrap gap-2 mt-2">
+        <button class="btn btn-primary" data-q="start" type="button"><i class="bi bi-play-fill me-1"></i>Start test</button>
+        <button class="btn btn-light" data-q="reset" type="button">Reset form</button>
       </div>
-      <button class="btn btn-primary mt-3" data-q="start" type="button"><i class="bi bi-play-fill me-1"></i>Start block</button>
-      <p class="small text-body-secondary mt-2 mb-0">${form.mode === 'exam' ? `${SECONDS_PER_QUESTION} seconds per question, answers revealed after the block.` : 'Answers and full explanations after each question.'}</p>
     </section>
 
     ${
-      blocks.filter((b) => b.status === 'done').length
-        ? `<h3 class="section-title mt-4">Past blocks</h3><div class="block-list">${blocks
-            .filter((b) => b.status === 'done')
-            .slice(0, 20)
+      done.length
+        ? `<h3 class="section-title mt-4">Your tests</h3><div class="block-list">${done
+            .slice(0, 30)
             .map(
               (b) => `<button class="block-row" data-q="open" data-id="${b.id}">
                 <span class="score ${scoreClass(b.score)}">${b.score != null ? Math.round(b.score * 100) + '%' : '–'}</span>
-                <span class="min-w-0"><b class="text-truncate d-block">${escapeHtml(b.label)}</b><small class="text-body-secondary">${formatDate(b.createdAt)} · ${b.questionIds.length} questions · ${b.mode === 'exam' ? 'Timed' : 'Tutor'}</small></span>
+                <span class="min-w-0"><b class="text-truncate d-block">${escapeHtml(b.label)}</b><small class="text-body-secondary">${formatDate(b.createdAt)} · ${b.questionIds.length} questions · ${b.mode === 'exam' ? 'Exam' : 'Tutor'}</small></span>
                 <i class="bi bi-chevron-right ms-auto"></i></button>`
             )
             .join('')}</div>`
         : ''
+    }
+
+    ${
+      attempts.length || blocks.length
+        ? `<details class="tb-manage mt-4"><summary>Manage your bank</summary>
+            <p class="small text-body-secondary mt-2">Your questions stay. Use these to start over.</p>
+            <div class="d-flex flex-wrap gap-2"><button class="btn btn-sm btn-outline-danger" data-q="wipe-history">Reset answer history</button>
+            <button class="btn btn-sm btn-outline-danger" data-q="wipe-marks">Clear stars and marks</button></div></details>`
+        : ''
     }`;
 
-  bindHome(docs);
+  bindHome();
+  refreshBuilder();
 }
 
-function sourceFields(docs, unseen, missedCount) {
-  const conceptOptions = graph
-    .all()
-    .map((c) => `<option value="${escapeHtml(c.name)}"></option>`)
-    .join('');
-  if (form.source === 'topics')
-    return `<div class="builder-grid">
-      <div class="span-2"><label class="form-label small" for="qTopic">Topic <span class="text-body-secondary">(optional)</span></label>
-        <input class="form-control form-control-sm" id="qTopic" list="conceptList" placeholder="e.g. nephrotic syndrome, or leave blank" value="${escapeHtml(form.topic)}"><datalist id="conceptList">${conceptOptions}</datalist></div>
-      <div><label class="form-label small" for="qSystem">System</label>
-        <select class="form-select form-select-sm" id="qSystem"><option value="">All systems</option>${SYSTEMS.map((s) => `<option ${form.system === s ? 'selected' : ''}>${escapeHtml(s)}</option>`).join('')}</select></div>
-      <div><label class="form-label small" for="qSubject">Subject</label>
-        <select class="form-select form-select-sm" id="qSubject"><option value="">All subjects</option>${subjectsFor(form.exam || currentExam()).map((s) => `<option ${form.subject === s ? 'selected' : ''}>${escapeHtml(s)}</option>`).join('')}</select></div>
-    </div>`;
-  if (form.source === 'weak') {
-    const weak = weakTopics();
-    return weak.length
-      ? `<p class="small mb-1">Built from your learner model: the concepts you're weakest on and the prerequisites underneath them.</p>
-         <div class="chip-row">${weak.map((w) => `<span class="concept-chip st-${w.status}">${escapeHtml(w.name)}</span>`).join('')}</div>`
-      : `<div class="note-box"><i class="bi bi-info-circle me-2"></i>No weak areas yet. Answer some questions or rate a few lessons first, and this will target what you're struggling with.</div>`;
-  }
-  if (form.source === 'library')
-    return docs.length
-      ? `<div class="builder-grid">
-          <div class="span-2"><label class="form-label small" for="qDoc">Document</label>
-            <select class="form-select form-select-sm" id="qDoc">${docs.map((d) => `<option value="${d.id}" ${form.docId === d.id ? 'selected' : ''}>${escapeHtml(d.title)}</option>`).join('')}</select></div>
-          <div><label class="form-label small" for="qDocTopic">Focus <span class="text-body-secondary">(optional)</span></label>
-            <input class="form-control form-control-sm" id="qDocTopic" placeholder="e.g. chapter topic" value="${escapeHtml(form.topic)}"></div>
-        </div>
-        <div class="form-check form-switch mt-2"><input class="form-check-input" type="checkbox" id="qLocked" ${form.sourceLocked ? 'checked' : ''}>
-          <label class="form-check-label small" for="qLocked">Source-locked: answers must be supported by this document</label></div>`
-      : `<div class="note-box"><i class="bi bi-info-circle me-2"></i>Upload a PDF or notes in the Library first.</div>`;
-  return `<p class="small mb-0">Reuses questions already in your bank, with no model cost: <b>${unseen}</b> not yet answered and <b>${missedCount}</b> previously missed. Missed questions come first.</p>`;
+function pick(facet, title, body) {
+  return `<details class="tb-pick" data-facet="${facet}" ${openPicks.has(facet) ? 'open' : ''}>
+    <summary><span>${title}</span><b class="tb-sum" data-sum="${facet}"></b><i class="bi bi-chevron-down"></i></summary>
+    <div class="tb-pick-body">${body}</div></details>`;
 }
+
+function chip(facet, key, label, hint = '') {
+  const on = crit[facet].includes(key);
+  return `<button type="button" class="tb-chip ${on ? 'on' : ''}" data-facet="${facet}" data-key="${escapeHtml(key)}" aria-pressed="${on}" ${hint ? `title="${escapeHtml(hint)}"` : ''}>
+    <span>${escapeHtml(label)}</span>${facet === 'exclude' ? '' : '<small class="tb-n"></small>'}</button>`;
+}
+
+/** Updates every count, summary and the plan without redrawing the page. */
+function refreshBuilder() {
+  const p = page();
+  if (!data || !p.querySelector('.tb')) return;
+  const c = { ...crit, exam: examNow() };
+  const f = facetCounts(data.questions, data.states, c);
+  const counts = { status: f.status, subjects: f.subjects(subjectsFor(c.exam)), systems: f.systems(SYSTEMS), difficulty: f.difficulty };
+  $$('.tb-chip[data-facet]', p).forEach((b) => {
+    const n = counts[b.dataset.facet]?.[b.dataset.key];
+    const el = b.querySelector('.tb-n');
+    if (el) el.textContent = n ?? '';
+    b.classList.toggle('none', n === 0 && !b.classList.contains('on'));
+  });
+  const sum = (facet, all, labels = {}) => (crit[facet].length ? crit[facet].map((k) => labels[k] || k).join(', ') : all);
+  const sums = {
+    status: [sum('status', 'All questions', statusLabels), crit.exclude.length ? `not ${crit.exclude.join(' or ')}` : ''].filter(Boolean).join('; '),
+    subjects: sum('subjects', 'All subjects'),
+    systems: sum('systems', 'All systems'),
+    difficulty: sum('difficulty', 'All', Object.fromEntries(DIFFICULTIES)),
+  };
+  $$('[data-sum]', p).forEach((el) => (el.textContent = sums[el.dataset.sum]));
+
+  const plan = $('#tbPlan', p);
+  if (crit.ids.trim()) {
+    const ids = resolveIds(crit.ids, data.questions);
+    plan.innerHTML = `<b>${ids.length}</b> question${ids.length === 1 ? '' : 's'} found from the IDs you pasted.`;
+    return;
+  }
+  const n = matching(data.questions, data.states, c).length;
+  const pl = planTest(n, c, { libraryReady: docsReady().length > 0 });
+  const where = crit.write === 'library' ? (crit.docIds.length === 1 ? `“${state.documents.find((d) => d.id === crit.docIds[0])?.title || 'your document'}”` : 'your Library') : 'the knowledge base';
+  plan.innerHTML = `<div class="tb-plan-n"><b>${n}</b><span>match in your bank</span></div>
+    <div class="tb-plan-text">${
+      pl.total
+        ? `This test: <b>${pl.fromBank}</b> from your bank${pl.toWrite ? ` + <b>${pl.toWrite}</b> new, written from ${escapeHtml(where)}` : ''}.
+           <span class="text-body-secondary">${crit.timer === 'down' ? `${pl.minutes} min on the clock` : `About ${pl.minutes} min`}.</span>`
+        : crit.write === 'library' && !crit.docIds.length
+        ? 'Pick at least one document above.'
+        : 'Nothing matches yet. Loosen the filters, or let the rest be written new.'
+    }${pl.shortBy > 0 && pl.total ? ` <span class="text-body-secondary">(${pl.shortBy} short of ${crit.count}: ${crit.write === 'none' ? 'allow new questions to fill the gap' : 'new questions have no answer history, so history filters only use your bank'}.)</span>` : ''}</div>`;
+}
+
+const openPicks = new Set();
 
 function bindHome() {
   const p = page();
-  $$('[data-source]', p).forEach((b) =>
+  const on = (sel, ev, fn) => $(sel, p)?.addEventListener(ev, fn);
+  $$('.tb-pick', p).forEach((d) => d.addEventListener('toggle', () => (d.open ? openPicks.add(d.dataset.facet) : openPicks.delete(d.dataset.facet))));
+  $$('.tb-chip[data-facet]', p).forEach((b) =>
+    b.addEventListener('click', () => {
+      const { facet, key } = b.dataset;
+      const list = crit[facet];
+      crit[facet] = list.includes(key) ? list.filter((x) => x !== key) : [...list, key];
+      b.classList.toggle('on');
+      b.setAttribute('aria-pressed', String(crit[facet].includes(key)));
+      refreshBuilder();
+    })
+  );
+  $$('[data-write]', p).forEach((b) =>
     b.addEventListener('click', () => {
       readForm();
-      form.source = b.dataset.source;
+      crit.write = b.dataset.write;
+      if (crit.write === 'library' && !crit.docIds.length && docsReady().length === 1) crit.docIds = [docsReady()[0].id];
       renderHome();
     })
   );
-  $('#qMode', p)?.addEventListener('change', () => {
+  $$('[data-doc]', p).forEach((b) =>
+    b.addEventListener('click', () => {
+      const id = b.dataset.doc;
+      crit.docIds = crit.docIds.includes(id) ? crit.docIds.filter((x) => x !== id) : [...crit.docIds, id];
+      b.classList.toggle('on');
+      b.setAttribute('aria-pressed', String(crit.docIds.includes(id)));
+      refreshBuilder();
+    })
+  );
+  $$('[data-step]', p).forEach((b) =>
+    b.addEventListener('click', () => {
+      const v = Number($('#tbCount', p).value) || 10;
+      const next = Number(b.dataset.step) > 0 ? Math.min(MAX_QUESTIONS, v < 5 ? 5 : v + 5) : Math.max(1, v <= 5 ? 1 : v - 5);
+      $('#tbCount', p).value = next;
+      readForm();
+      refreshBuilder();
+    })
+  );
+  $$('[data-preset]', p).forEach((b) => b.addEventListener('click', () => applyPreset(b.dataset.preset)));
+  on('#tbExam', 'change', () => {
     readForm();
+    crit.subjects = crit.subjects.filter((s) => subjectsFor(crit.exam).includes(s));
     renderHome();
   });
-  // Step 1 lists basic-science subjects; Step 2 CK and Step 3 list clinical disciplines.
-  $('#qExam', p)?.addEventListener('change', () => {
+  on('#tbMode', 'change', () => {
     readForm();
-    if (!subjectsFor(form.exam).includes(form.subject)) form.subject = '';
-    renderHome();
+    // a sensible default; the learner can still change the timer
+    if (crit.mode === 'exam' && crit.timer === 'none') crit.timer = 'down';
+    $('#tbTimer', p).value = crit.timer;
+    refreshBuilder();
   });
+  ['#tbName', '#tbTopic', '#tbCount', '#tbIds'].forEach((s) => on(s, 'input', () => (readForm(), refreshBuilder())));
+  ['#tbTimer', '#tbTheme', '#tbOrder', '#tbLocked'].forEach((s) => on(s, 'change', () => (readForm(), refreshBuilder())));
   $$('[data-q]', p).forEach((b) => b.addEventListener('click', () => homeAction(b.dataset.q, b.dataset.id)));
 }
 
 function readForm() {
   const p = page();
   const v = (id) => $(id, p)?.value;
-  form.topic = (v('#qTopic') ?? v('#qDocTopic') ?? form.topic ?? '').trim();
-  form.system = v('#qSystem') ?? form.system;
-  form.subject = v('#qSubject') ?? form.subject;
-  form.count = Number(v('#qCount') || form.count);
-  form.exam = examKey(v('#qExam') || form.exam || currentExam());
-  form.mode = v('#qMode') || form.mode;
-  form.difficulty = v('#qDiff') || form.difficulty;
-  form.docId = v('#qDoc') || form.docId;
-  form.sourceLocked = $('#qLocked', p)?.checked ?? form.sourceLocked;
+  crit.name = (v('#tbName') ?? crit.name).trim();
+  crit.exam = examKey(v('#tbExam') || examNow());
+  crit.mode = v('#tbMode') || crit.mode;
+  crit.timer = v('#tbTimer') || crit.timer;
+  crit.theme = v('#tbTheme') || crit.theme;
+  crit.topic = (v('#tbTopic') ?? crit.topic).trim();
+  crit.count = Math.max(1, Math.min(MAX_QUESTIONS, Number(v('#tbCount')) || crit.count));
+  crit.order = v('#tbOrder') || crit.order;
+  crit.ids = v('#tbIds') ?? crit.ids;
+  crit.sourceLocked = $('#tbLocked', p)?.checked ?? crit.sourceLocked;
+}
+
+function applyPreset(k) {
+  readForm();
+  const keep = { exam: crit.exam, docIds: crit.docIds, write: crit.write === 'none' ? 'knowledge' : crit.write };
+  crit = { ...emptyCriteria(), ...keep };
+  if (k === 'mistakes') Object.assign(crit, { status: ['incorrect', 'omitted'], order: 'weakest', count: 20, write: 'none' });
+  if (k === 'weak') Object.assign(crit, { order: 'weakest', count: 10, focusWeak: true });
+  if (k === 'fresh') Object.assign(crit, { status: ['unused'], count: 10 });
+  if (k === 'exam') Object.assign(crit, { status: ['unused'], count: MAX_QUESTIONS, mode: 'exam', timer: 'down', theme: 'usmle', name: 'Exam simulation' });
+  renderHome();
+  page().querySelector('.tb')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 
 async function homeAction(action, id) {
   if (action === 'start') {
     readForm();
-    return startBlock();
+    return startTest();
+  }
+  if (action === 'reset') {
+    crit = { ...emptyCriteria(), exam: crit.exam };
+    openPicks.clear();
+    return renderHome();
+  }
+  if (action === 'unweak') {
+    readForm();
+    crit.focusWeak = false;
+    return renderHome();
   }
   if (action === 'resume' || action === 'open') {
     block = await db.get('blocks', id);
@@ -222,14 +362,35 @@ async function homeAction(action, id) {
     return block.status === 'done' ? renderResults() : renderSession();
   }
   if (action === 'discard') {
-    if (!(await confirmDialog('Discard this block?', 'Answers you gave in it are kept in your statistics; the block itself is removed.', 'Discard'))) return;
+    if (!(await confirmDialog('Discard this test?', 'Answers you gave in it are kept in your statistics; the test itself is removed.', 'Discard'))) return;
     await db.del('blocks', id);
     block = null;
     renderHome();
   }
+  if (action === 'wipe-history') {
+    if (!(await confirmDialog('Reset answer history?', 'Every question becomes unused again and your past tests are removed. Your questions, flashcards and concept progress stay. This cannot be undone.', 'Reset history'))) return;
+    for (const a of await db.all('attempts')) await db.del('attempts', a.id);
+    for (const b of await db.all('blocks')) await db.del('blocks', b.id);
+    block = null;
+    toast('Answer history cleared.', 'success');
+    renderHome();
+  }
+  if (action === 'wipe-marks') {
+    if (!(await confirmDialog('Clear stars and marks?', 'Removes every star and review mark from your questions.', 'Clear'))) return;
+    const starred = (await db.all('questions')).filter((q) => q.starred);
+    for (const q of starred) delete q.starred;
+    if (starred.length) await db.putMany('questions', starred);
+    for (const b of await db.all('blocks')) {
+      let changed = false;
+      for (const a of Object.values(b.answers || {})) if (a?.marked) (delete a.marked, (changed = true));
+      if (changed) await db.put('blocks', b);
+    }
+    toast('Stars and marks cleared.', 'success');
+    renderHome();
+  }
 }
 
-/* ============================== building a block ============================== */
+/* ============================== building a test ============================== */
 function weakTopics() {
   const rated = graph
     .all()
@@ -244,102 +405,106 @@ function weakTopics() {
   return [...rated, ...bn].slice(0, 6);
 }
 
-function randomConcepts(system, n) {
-  const pool = system ? graph.bySystem(system) : graph.all().filter((c) => c.system !== 'Foundations');
+function randomConcepts(systems, n) {
+  const pool = systems.length ? systems.flatMap((s) => graph.bySystem(s)) : graph.all().filter((c) => c.system !== 'Foundations');
   const shuffled = pool.slice().sort(() => Math.random() - 0.5);
   return shuffled.slice(0, n).map((c) => ({ name: c.name, system: c.system }));
 }
 
-async function libraryPassages(docId, focus) {
+async function libraryPassages(docId, focus, k = 8) {
   const doc = state.documents.find((d) => d.id === docId);
   if (!doc) return [];
   let chunks;
-  if (focus) chunks = (await search(focus, { docIds: [docId], k: 8, strict: false })).map((h) => h.chunk);
+  if (focus) chunks = (await search(focus, { docIds: [docId], k, strict: false })).map((h) => h.chunk);
   else {
     const all = (await db.byIndex('chunks', 'docId', docId)).filter((c) => c.text.length > 250).sort((a, b) => a.page - b.page || a.order - b.order);
-    const step = Math.max(1, Math.floor(all.length / 8));
-    chunks = all.filter((_, i) => i % step === 0).sort(() => Math.random() - 0.5).slice(0, 8);
+    const step = Math.max(1, Math.floor(all.length / k));
+    chunks = all.filter((_, i) => i % step === 0).sort(() => Math.random() - 0.5).slice(0, k);
   }
-  return chunks.map((c, i) => ({ tag: `S${i + 1}`, docId, docName: doc.title, page: c.page, section: c.section || '', text: c.text }));
+  return chunks.map((c) => ({ docId, docName: doc.title, page: c.page, section: c.section || '', text: c.text }));
 }
 
-async function startBlock() {
-  const count = form.count;
-  let label = '';
-  let request = null;
-  let ids = [];
-
-  if (form.source === 'bank') {
-    const [questions, attempts] = await Promise.all([db.all('questions'), db.all('attempts')]);
-    const seen = new Set(attempts.map((a) => a.questionId));
-    const missed = new Set(attempts.filter((a) => !a.correct).map((a) => a.questionId));
-    const correctLater = new Set(attempts.filter((a) => a.correct).map((a) => a.questionId));
-    const order = [
-      ...questions.filter((q) => missed.has(q.id) && !correctLater.has(q.id)),
-      ...questions.filter((q) => !seen.has(q.id)),
-      ...questions.filter((q) => missed.has(q.id) && correctLater.has(q.id)),
-    ];
-    ids = [...new Set(order.map((q) => q.id))].slice(0, count);
-    if (!ids.length) return toast('Your bank has nothing new to review yet. Generate a block first.', 'warning');
-    label = 'Question bank review';
+async function startTest() {
+  const exam = examNow();
+  const c = { ...crit, exam };
+  const { questions, states, blocks } = data;
+  let ids;
+  let toWrite = 0;
+  if (c.ids.trim()) {
+    ids = resolveIds(c.ids, questions);
+    if (!ids.length) return toast('None of those IDs are in your bank.', 'warning');
   } else {
+    const pool = ordered(matching(questions, states, c), states, c.order);
+    const pl = planTest(pool.length, c, { libraryReady: docsReady().length > 0 });
+    if (!pl.total) return toast(c.write === 'library' && !c.docIds.length ? 'Pick at least one document.' : 'Nothing matches. Loosen the filters or allow new questions.', 'warning');
+    ids = pool.slice(0, pl.fromBank).map((q) => q.id);
+    toWrite = pl.toWrite;
+  }
+
+  let request = null;
+  if (toWrite) {
     let topics = [];
     let sources = [];
     let focusErrors = [];
-    if (form.source === 'topics') {
-      const t = form.topic ? graph.find(form.topic) || graph.match(form.topic) : null;
-      topics = form.topic ? [{ name: t?.name || form.topic, system: t?.system || form.system }] : randomConcepts(form.system, Math.min(count, 6));
-      label = form.topic ? t?.name || form.topic : form.system ? `${form.system} (mixed)` : 'Mixed systems';
-      if (form.subject) label = `${form.subject} · ${label}`;
-    } else if (form.source === 'weak') {
+    if (c.write === 'library') {
+      const per = Math.max(3, Math.ceil(8 / c.docIds.length));
+      for (const id of c.docIds) sources.push(...(await libraryPassages(id, c.topic, per)));
+      sources = sources.slice(0, 10).map((s, i) => ({ ...s, tag: `S${i + 1}` }));
+      if (!sources.length) return toast('No readable text was found in those documents.', 'warning');
+    } else if (c.topic) {
+      const t = graph.find(c.topic) || graph.match(c.topic);
+      topics = [{ name: t?.name || c.topic, system: t?.system || c.systems[0] || '' }];
+    } else if (c.focusWeak && weakTopics().length) {
       topics = weakTopics();
-      if (!topics.length) return toast('No weak areas yet. Try a Topics block first.', 'warning');
-      const errs = Object.entries(errorBreakdown(records)).filter(([, n]) => n > 0).sort((a, b) => b[1] - a[1]);
-      focusErrors = errs.slice(0, 2).map(([k]) => k);
-      label = 'Weak areas';
-    } else {
-      if (!form.docId) return toast('Choose a document.', 'warning');
-      sources = await libraryPassages(form.docId, form.topic);
-      if (!sources.length) return toast('No readable text was found in that document.', 'warning');
-      label = `${state.documents.find((d) => d.id === form.docId)?.title || 'Document'}${form.topic ? ` · ${form.topic}` : ''}`;
-    }
-    const recent = (await db.all('questions')).sort((a, b) => b.createdAt - a.createdAt).slice(0, 30).map((q) => q.stem.slice(0, 90));
-    request = { task: 'questions', exam: form.exam || currentExam(), topics, sources, sourceLocked: form.source === 'library' && form.sourceLocked, difficulty: form.difficulty, focusErrors, avoid: recent, subject: form.source === 'library' ? '' : form.subject };
+      focusErrors = Object.entries(errorBreakdown(records)).filter(([, n]) => n > 0).sort((a, b) => b[1] - a[1]).slice(0, 2).map(([k]) => k);
+    } else topics = randomConcepts(c.systems, Math.min(toWrite, 6));
+    const recent = questions.slice().sort((a, b) => b.createdAt - a.createdAt).slice(0, 30).map((q) => q.stem.slice(0, 90));
+    request = {
+      task: 'questions',
+      exam,
+      topics,
+      sources,
+      sourceLocked: c.write === 'library' && c.sourceLocked,
+      difficulty: c.difficulty.length === 1 ? c.difficulty[0] : 'mixed',
+      focusErrors,
+      avoid: recent,
+      subject: '',
+      subjectPool: c.write === 'library' ? [] : c.subjects, // rotated across batches
+    };
   }
 
-  for (const old of (await db.all('blocks')).filter((b) => b.status === 'active' && !Object.values(b.answers || {}).some((x) => x.chosen)))
-    await db.del('blocks', old.id);
+  for (const old of blocks.filter((b) => b.status === 'active' && !Object.values(b.answers || {}).some((x) => x.chosen))) await db.del('blocks', old.id);
 
-  const exam = form.exam || currentExam();
-  if (exam !== 'step1') label = `${label} · ${examShort(exam)}`;
+  const n = blocks.filter((b) => b.status === 'done').length + 1;
+  const name = c.name || `Test #${n}`;
   block = {
     id: uid('blk'),
     createdAt: Date.now(),
     exam,
-    label,
-    source: form.source,
-    mode: form.mode,
-    planned: ids.length || count,
+    label: `${name}${c.name ? '' : ` · ${describe(c, statusLabels)}`}${exam !== 'step1' ? ` · ${examShort(exam)}` : ''}`,
+    source: toWrite ? (c.write === 'library' ? 'library' : 'topics') : 'bank',
+    mode: c.mode,
+    timer: c.timer,
+    theme: c.theme,
+    planned: ids.length + toWrite,
     questionIds: ids,
     answers: {},
     status: 'active',
     endsAt: null,
-    sourceMap: {},
   };
   bank = new Map();
-  if (ids.length) {
-    await loadBank(ids);
-    await beginSession();
-    return;
-  }
-  await generateInto(request, count);
+  if (ids.length) await loadBank(ids);
+  if (!toWrite) return beginSession();
+  await generateInto(request, block.planned);
 }
 
 async function generateInto(request, total) {
-  renderGenerating(0, total);
   const ac = new AbortController();
   generating = ac;
-  let started = false;
+  let started = block.questionIds.length > 0; // bank questions first: answer them while the rest are written
+  if (started) await beginSession();
+  else renderGenerating(0, total);
+  let batchNo = 0;
   let empty = 0;
   let attempts = 0;
   try {
@@ -347,7 +512,9 @@ async function generateInto(request, total) {
       attempts++;
       const need = Math.min(started ? BATCH : FIRST_BATCH, total - block.questionIds.length);
       const base = block.questionIds.length;
-      const qs = await requestQuestions({ ...request, count: need }, ac.signal, (n) => {
+      const pool = request.subjectPool || [];
+      const subject = pool.length ? pool[batchNo++ % pool.length] : request.subject;
+      const qs = await requestQuestions({ ...request, subject, count: need }, ac.signal, (n) => {
         if (!started) renderGenerating(base + n, total);
       });
       if (!qs.length) {
@@ -401,7 +568,7 @@ function renderGenerating(n, total) {
   page().innerHTML = `<div class="generating">
     <div class="sk-qcard" aria-hidden="true"><span class="sk sk-line" style="width:40%"></span><span class="sk sk-line" style="width:96%"></span><span class="sk sk-line" style="width:90%"></span><span class="sk sk-line" style="width:70%"></span>${'<span class="sk sk-option"></span>'.repeat(5)}</div>
     <h3>Writing your questions…</h3>
-    <p class="text-body-secondary">Question ${Math.min(n + 1, total)} of ${total}. The block starts as soon as the first ones are ready.</p>
+    <p class="text-body-secondary">Question ${Math.min(n + 1, total)} of ${total}. The test starts as soon as the first ones are ready.</p>
     <div class="progress" role="progressbar" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100"><div class="progress-bar" style="width:${Math.max(6, pct)}%"></div></div>
     <button class="btn btn-sm btn-light mt-3" id="qCancel">Cancel</button></div>`;
   $('#qCancel').addEventListener('click', () => {
@@ -451,7 +618,9 @@ async function loadBank(ids) {
 }
 
 async function beginSession() {
-  if (block.mode === 'exam') block.endsAt = Date.now() + block.planned * SECONDS_PER_QUESTION * 1000;
+  block.timer ||= block.mode === 'exam' ? 'down' : 'none'; // older blocks and quick re-tests
+  block.startedAt ||= Date.now();
+  if (block.timer === 'down' && !block.endsAt) block.endsAt = Date.now() + block.planned * SECONDS_PER_QUESTION * 1000;
   await db.put('blocks', block);
   view = { name: 'session', index: 0 };
   renderSession();
@@ -469,19 +638,21 @@ function renderSession() {
   const a = block.answers[q.id] || {};
   const reveal = block.mode === 'tutor' && a.submitted;
 
+  page().classList.toggle('q-usmle', block.theme === 'usmle');
   page().innerHTML = `
     <div class="q-top">
       <div class="q-top-left"><button class="btn btn-icon" data-q="home" aria-label="Back to questions"><i class="bi bi-arrow-left"></i></button>
         <b>Question ${i + 1}<span class="text-body-secondary fw-normal"> of ${block.planned}</span></b></div>
       <div class="q-top-right">
-        ${block.mode === 'exam' ? `<span class="q-timer" id="qTimer"></span>` : ''}
+        ${block.timer && block.timer !== 'none' ? `<span class="q-timer" id="qTimer" aria-label="${block.timer === 'down' ? 'Time left' : 'Time taken'}"></span>` : ''}
+        <button class="btn btn-sm ${q.starred ? 'btn-warning' : 'btn-outline-secondary'}" data-q="star" aria-pressed="${Boolean(q.starred)}" aria-label="${q.starred ? 'Unstar' : 'Star'} this question"><i class="bi bi-star${q.starred ? '-fill' : ''}"></i></button>
         <button class="btn btn-sm ${a.marked ? 'btn-warning' : 'btn-outline-secondary'}" data-q="mark"><i class="bi bi-flag${a.marked ? '-fill' : ''}"></i><span class="d-none d-sm-inline ms-1">${a.marked ? 'Marked' : 'Mark'}</span></button>
         <button class="btn btn-sm btn-outline-secondary" data-q="end">End</button>
       </div>
     </div>
     <div class="q-nav" id="qNav"></div>
     <article class="q-card">
-      <div class="q-meta">${escapeHtml([q.subject, q.system].filter(Boolean).join(' · '))}${q.difficulty ? ` · ${q.difficulty}` : ''}</div>
+      <div class="q-meta"><span>${escapeHtml([q.subject, q.system].filter(Boolean).join(' · '))}${q.difficulty ? ` · ${q.difficulty}` : ''}</span><button class="q-id" data-q="copyid" title="Copy this question's ID">#${shortId(q.id)}</button></div>
       <p class="q-stem">${reveal ? markStem(q.stem, parseClues(q.clues, q.stem)) : escapeHtml(q.stem)}</p>
       <div class="q-options" role="radiogroup" aria-label="Answer options">
         ${q.options.map((o) => optionHtml(q, o, a, reveal)).join('')}
@@ -507,7 +678,7 @@ function renderSession() {
             ? `<button class="btn btn-primary" data-q="next">Next <i class="bi bi-chevron-right"></i></button>`
             : block.questionIds.length < block.planned
             ? `<button class="btn btn-primary" disabled><span class="spinner-border spinner-border-sm me-1"></span>Writing next…</button>`
-            : `<button class="btn btn-primary" data-q="finish">Finish block</button>`
+            : `<button class="btn btn-primary" data-q="finish">Finish test</button>`
         }
       </div>
     </article>
@@ -516,7 +687,7 @@ function renderSession() {
   renderNav();
   bindSession(q);
   if (reveal) renderReveal($('#qReveal'), q, a);
-  if (block.mode === 'exam') startTimer();
+  if (block.timer && block.timer !== 'none') startTimer();
 }
 
 function optionHtml(q, o, a, reveal) {
@@ -590,11 +761,24 @@ async function sessionAction(action, q) {
   const a = block.answers[q.id];
   if (action === 'home') {
     clearInterval(timer);
+    page().classList.remove('q-usmle');
     view = { name: 'home' };
     return renderHome();
   }
   if (action === 'prev') view.index--;
   if (action === 'next') view.index++;
+  if (action === 'star') {
+    q.starred = !q.starred;
+    if (!q.starred) delete q.starred;
+    await db.put('questions', q);
+  }
+  if (action === 'copyid') {
+    try {
+      await navigator.clipboard.writeText(`#${shortId(q.id)}`);
+      toast('Question ID copied.', 'success', 1500);
+    } catch { /* clipboard blocked: the ID is visible anyway */ }
+    return;
+  }
   if (action === 'mark') {
     a.marked = !a.marked;
     await saveBlock();
@@ -605,8 +789,8 @@ async function sessionAction(action, q) {
   if (action === 'finish' || action === 'end') {
     const unanswered = block.questionIds.filter((id) => (block.mode === 'exam' ? !block.answers[id]?.chosen : !block.answers[id]?.submitted)).length;
     if (action === 'end' || unanswered) {
-      const msg = unanswered ? `${unanswered} question${unanswered === 1 ? ' is' : 's are'} unanswered and will count as incorrect.` : 'End this block and see your results?';
-      if (!(await confirmDialog('End block?', msg, 'End block', false))) return;
+      const msg = unanswered ? `${unanswered} question${unanswered === 1 ? ' is' : 's are'} unanswered and will be marked omitted.` : 'End this test and see your results?';
+      if (!(await confirmDialog('End test?', msg, 'End test', false))) return;
     }
     return finishBlock();
   }
@@ -794,7 +978,13 @@ async function classifyError(q, a, type, host) {
 function startTimer() {
   const tick = () => {
     const el = $('#qTimer');
-    if (!block?.endsAt || !el) return clearInterval(timer);
+    if (!block || !el) return clearInterval(timer);
+    if (block.timer === 'up') {
+      const s = Math.max(0, Math.round((Date.now() - (block.startedAt || Date.now())) / 1000));
+      el.textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+      return;
+    }
+    if (!block.endsAt) return clearInterval(timer);
     const left = Math.max(0, Math.round((block.endsAt - Date.now()) / 1000));
     el.textContent = `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`;
     el.classList.toggle('low', left < 60);
@@ -810,6 +1000,7 @@ function startTimer() {
 
 async function finishBlock() {
   clearInterval(timer);
+  page().classList.remove('q-usmle');
   generating?.abort();
   for (const id of block.questionIds) {
     const q = bank.get(id);
@@ -855,7 +1046,7 @@ function renderResults() {
     <div class="q-top"><div class="q-top-left"><button class="btn btn-icon" data-r="home" aria-label="Back"><i class="bi bi-arrow-left"></i></button><b>${escapeHtml(block.label)}</b></div></div>
     <div class="result-hero">
       <div class="result-score ${scoreClass(block.score)}">${Math.round(block.score * 100)}%</div>
-      <div><b>${correct} of ${qs.length} correct</b><div class="small text-body-secondary">${block.mode === 'exam' ? 'Timed block' : 'Tutor block'}${time != null ? ` · ${time} min` : ''}</div>
+      <div><b>${correct} of ${qs.length} correct</b><div class="small text-body-secondary">${block.mode === 'exam' ? 'Exam mode' : 'Tutor mode'}${time != null ? ` · ${time} min` : ''}</div>
       ${unclassified ? `<div class="small mt-1"><i class="bi bi-search me-1"></i>${unclassified} miss${unclassified === 1 ? '' : 'es'} still to analyse: open ${unclassified === 1 ? 'it' : 'them'} below.</div>` : ''}</div>
     </div>
     <div id="qSummary"></div>
@@ -876,8 +1067,8 @@ function renderResults() {
       .join('')}</div>
     <div class="d-flex flex-wrap gap-2 mt-3">
       ${missed.length ? `<button class="btn btn-outline-primary" data-r="retry"><i class="bi bi-arrow-repeat me-1"></i>Retry ${missed.length} missed</button>` : ''}
-      <button class="btn btn-outline-secondary" data-r="share"><i class="bi bi-share me-1"></i>Share this block</button>
-      <button class="btn btn-light" data-r="home">New block</button>
+      <button class="btn btn-outline-secondary" data-r="share"><i class="bi bi-share me-1"></i>Share this test</button>
+      <button class="btn btn-light" data-r="home">New test</button>
     </div>
     <div id="qReveal" class="mt-3"></div>`;
 

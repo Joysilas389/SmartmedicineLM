@@ -179,6 +179,30 @@ export function renderLanding(el, { onAuth, donate = null } = {}) {
       <p class="qa-note reveal">In ECG practice, each strip is drawn for its case. After you answer, arrows show you exactly which waves gave it away.</p>
     </section>
 
+    <section class="ld-section ld-pdfx" id="pdfx" aria-labelledby="pdfxTitle">
+      <div class="ld-kicker reveal">Your PDFs</div>
+      <h2 class="reveal wipe" id="pdfxTitle">Stuck on a line? <span class="ld-mark">Highlight&nbsp;it.</span></h2>
+      <div class="pdfx reveal" id="pdfxDemo" aria-label="Animation: a sentence in a PDF is highlighted and explained">
+        <div class="pdfx-page" aria-hidden="true">
+          <div class="pdfx-run">Renal physiology · p. 112</div>
+          <div class="pdfx-h">Glomerular filtration</div>
+          <p>Filtration depends on the pressure inside the glomerular capillaries. Two arterioles set that pressure: one bringing blood in, one taking it out.</p>
+          <p><span class="pdfx-hl">Efferent arteriole constriction raises GFR but lowers renal plasma flow.</span> The filtration fraction rises.</p>
+          <p class="pdfx-dim">Afferent constriction lowers both. NSAIDs and ACE inhibitors act on opposite ends of this system.</p>
+          <div class="pdfx-dock"><span class="pdfx-pill"><i class="bi bi-lightbulb"></i> Explain</span><span class="pdfx-inks"><i></i><i></i><i></i></span></div>
+          <span class="pdfx-finger"><i class="bi bi-hand-index-thumb-fill"></i></span>
+        </div>
+        <div class="pdfx-card">
+          <div class="pdfx-card-h"><i class="bi bi-lightbulb"></i> Explain</div>
+          <p class="pdfx-l">Picture the glomerulus as a hose with a tap on the way out.</p>
+          <p class="pdfx-l">Tighten the exit (the efferent arteriole) and pressure builds inside, so more fluid is pushed through the filter. <b>GFR goes up.</b></p>
+          <p class="pdfx-l">But less blood gets through overall, so <b>renal plasma flow falls.</b></p>
+          <p class="pdfx-l pdfx-y">Exam link: angiotensin II squeezes the efferent arteriole, which is how it protects GFR when a patient is dry.</p>
+        </div>
+      </div>
+      <p class="qa-note reveal">Open any PDF in your Library, swipe through the pages, and select anything you don't follow. The explanation uses the page you're on.</p>
+    </section>
+
     <section class="ld-section ld-flips" id="flips" aria-labelledby="flipTitle">
       <div class="ld-kicker reveal">Quick quiz</div>
       <h2 class="reveal wipe" id="flipTitle">Answer in your head, then <span class="ld-mark">tap to check</span>.</h2>
@@ -335,6 +359,7 @@ export function renderLanding(el, { onAuth, donate = null } = {}) {
   playCurtains(el.querySelector('#qaStage'), still);
   mountDense(el, still);
   mountEcgDemo(el.querySelector('#ecgDemo'), still);
+  playPdfDemo(el.querySelector('#pdfxDemo'), el, still);
   el.querySelectorAll('.flip').forEach((f) =>
     f.addEventListener('click', () => {
       const on = !f.classList.contains('flipped');
@@ -513,6 +538,51 @@ function mountEcgDemo(btn, still) {
     draw();
   });
   draw();
+}
+
+/* ---- highlight a PDF line, get it explained: a looping demo that runs while on screen ---- */
+function playPdfDemo(box, root, still) {
+  if (!box) return;
+  if (still) return box.classList.add('p1', 'p2', 'p3', 'p4');
+  const steps = [
+    [0, ''],
+    [700, 'p1'], // the finger arrives and sweeps
+    [1900, 'p2'], // the line is highlighted
+    [2700, 'p3'], // Explain appears
+    [3500, 'p4'], // the explanation builds up
+  ];
+  let timers = [];
+  let running = false;
+  const page = box.querySelector('.pdfx-page');
+  const hl = box.querySelector('.pdfx-hl');
+  const place = () => {
+    // the finger sweeps along the first line of the sentence, wherever the layout put it
+    const pr = page.getBoundingClientRect();
+    const r = hl.getClientRects()[0];
+    if (!r) return;
+    page.style.setProperty('--fx', `${r.left - pr.left - 6}px`);
+    page.style.setProperty('--fy', `${r.bottom - pr.top - 6}px`);
+    page.style.setProperty('--fdx', `${Math.max(40, r.width - 20)}px`);
+  };
+  const cycle = () => {
+    box.classList.remove('p1', 'p2', 'p3', 'p4');
+    place();
+    timers = steps.filter(([, c]) => c).map(([t, c]) => setTimeout(() => box.classList.add(c), t));
+    timers.push(setTimeout(cycle, 11000));
+  };
+  const io = new IntersectionObserver(
+    ([e]) => {
+      if (e.isIntersecting && !running) {
+        running = true;
+        cycle();
+      } else if (!e.isIntersecting && running) {
+        running = false;
+        timers.forEach(clearTimeout);
+      }
+    },
+    { root, threshold: 0.35 },
+  );
+  io.observe(box);
 }
 
 /* ---- a real activity counter (shown only once the numbers mean something) ---- */
