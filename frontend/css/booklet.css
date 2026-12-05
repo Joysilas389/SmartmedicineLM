@@ -414,3 +414,5 @@ button.story-node:hover, button.story-node:focus-visible { border-color: var(--s
 @keyframes eg-pop { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
 @keyframes eg-draw { to { stroke-dashoffset: 0; } }
 @media (prefers-reduced-motion: reduce) { .ecg-svg.drawing .eg-mark, .ecg-svg.drawing .eg-mark * { animation: none !important; opacity: 1 !important; stroke-dashoffset: 0 !important; } }
+.diagram g.step-new { animation: stepIn .45s ease; }
+.step-bar .btn-primary { min-width: 86px; }

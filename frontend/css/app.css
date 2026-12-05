@@ -1275,3 +1275,42 @@ html.theme-fade, html.theme-fade body, html.theme-fade .card, html.theme-fade .v
 .fp-row .btn-link { font-size: .82rem; text-decoration: none; }
 
 .fp-rush { font-size: .86rem; margin: 10px 0 0; }
+
+/* ---------- Concept GPS (Knowledge → Map) ---------- */
+.kn-view { display: inline-flex; padding: 3px; border-radius: 999px; background: var(--sm-panel); margin-bottom: 10px; }
+.kn-view button { border: 0; background: none; padding: 6px 14px; border-radius: 999px; font-size: .88rem; color: var(--sm-muted); }
+.kn-view button.on { background: var(--sm-paper); color: var(--sm-ink); font-weight: 600; box-shadow: 0 1px 3px rgba(0, 0, 0, .08); }
+.gps-summary { display: flex; align-items: center; gap: 14px; padding: 12px 14px; border: 1px solid var(--sm-rule); border-radius: 16px; background: var(--sm-paper); margin: 6px 0 10px; }
+.gps-summary p { margin: 2px 0 0; font-size: .88rem; color: var(--sm-muted); }
+.gps-ring { --p: 0; flex: 0 0 auto; width: 62px; height: 62px; border-radius: 50%; display: grid; place-content: center; text-align: center; line-height: 1;
+  background: radial-gradient(closest-side, var(--sm-paper) 78%, transparent 80% 100%), conic-gradient(var(--sm-hema) calc(var(--p) * 1%), var(--sm-panel) 0); }
+.gps-ring b { font-size: 1.05rem; } .gps-ring small { font-size: .66rem; color: var(--sm-muted); }
+.gps-crack-banner { display: flex; gap: 10px; align-items: flex-start; width: 100%; text-align: left; border: 1px solid color-mix(in srgb, var(--sm-red) 35%, transparent); background: color-mix(in srgb, var(--sm-red) 9%, var(--sm-paper)); color: var(--sm-ink); border-radius: 14px; padding: 10px 12px; margin-bottom: 12px; font-size: .9rem; }
+.gps-crack-banner i { color: var(--sm-red); font-size: 1.2rem; }
+.gps-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 10px; align-items: start; }
+.gps-region { border: 1px solid var(--sm-rule); border-radius: 16px; background: var(--sm-paper); padding: 10px 10px 4px; min-width: 0; }
+.gps-region header { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; padding: 0 4px; }
+.gps-region header b { font-size: .92rem; } .gps-region header small { font-size: .74rem; color: var(--sm-muted); white-space: nowrap; }
+.gps-region svg { display: block; width: 100%; height: auto; max-width: 100%; }
+.gps-link { stroke: var(--sm-rule); stroke-width: 1.2; }
+.gps-node { cursor: pointer; outline: none; }
+.gps-node circle:not(.gps-crack-ring) { fill: var(--st); stroke: var(--sm-paper); stroke-width: 2; transition: r .15s, opacity .2s; }
+.gps-node.st-unrated circle:not(.gps-crack-ring) { fill: var(--sm-panel); stroke: var(--sm-rule); stroke-width: 1.5; }
+.gps-node:hover circle:not(.gps-crack-ring), .gps-node:focus-visible circle:not(.gps-crack-ring) { stroke: var(--sm-ink); }
+.gps-crack-ring { fill: none; stroke: var(--sm-red); stroke-width: 2; stroke-dasharray: 3 3; animation: gps-crack 2.4s ease-in-out infinite; }
+@keyframes gps-crack { 50% { opacity: .35; } }
+.gps-focus .gps-node:not(.on):not(.pre):not(.dep) { opacity: .25; }
+.gps-focus .gps-link:not(.on) { opacity: .25; }
+.gps-node.on circle:not(.gps-crack-ring) { stroke: var(--sm-ink); stroke-width: 3; }
+.gps-node.pre circle:not(.gps-crack-ring) { stroke: var(--sm-anchor); stroke-width: 3; }
+.gps-node.dep circle:not(.gps-crack-ring) { stroke: var(--sm-hema); stroke-width: 3; }
+.gps-link.on { stroke: var(--sm-ink); stroke-width: 2; }
+.gps-sheet { position: fixed; z-index: 1065; right: 16px; bottom: 16px; width: min(400px, calc(100vw - 32px)); background: var(--sm-paper); border: 1px solid var(--sm-rule); border-radius: 18px; padding: 14px; box-shadow: 0 18px 48px rgba(20, 16, 50, .22); animation: xs-in .2s ease-out; }
+.gps-sheet[hidden] { display: none; }
+.gps-sheet-h { display: flex; gap: 8px; align-items: center; margin-bottom: 4px; }
+.gps-sheet-h b { flex: 1 1 auto; min-width: 0; }
+.gps-rel { margin: 6px 0; } .gps-rel small { display: block; font-size: .74rem; color: var(--sm-muted); margin-bottom: 4px; }
+.gps-rel > div { display: flex; flex-wrap: wrap; gap: 4px; }
+.gps-chip { display: inline-flex; align-items: center; gap: 5px; padding: 2px 8px; border-radius: 999px; background: var(--sm-panel); font-size: .78rem; max-width: 100%; }
+@media (max-width: 720px) { .gps-sheet { left: 0; right: 0; bottom: 0; width: auto; border-radius: 18px 18px 0 0; padding-bottom: calc(14px + env(safe-area-inset-bottom)); } }
+@media (prefers-reduced-motion: reduce) { .gps-crack-ring { animation: none; } }
