@@ -77,7 +77,7 @@ export function renderLanding(el, { onAuth, donate = null } = {}) {
   el.innerHTML = `
   <header class="ld-head" id="ldHead">
     <a class="ld-brand" href="#top" aria-label="SmartMedicineLM">
-      <img src="assets/icons/icon.svg" width="30" height="30" alt=""><span>SmartMedicine<span class="lm">LM</span></span></a>
+      <img src="assets/icons/icon.svg" width="30" height="30" alt=""><span class="wm">SmartMedicine<span class="lm">LM</span></span></a>
     <nav class="ld-links" aria-label="Page sections"><a href="#try">Try it</a><a href="#why">Why</a><a href="#how">How it works</a><a href="#subjects">Step 1 · 2 · 3</a><a href="#reviews">Reviews</a></nav>
     <div class="ld-head-actions">
       <a class="ld-support ${donate ? '' : 'd-none'}" data-donate href="${donate || '#'}" target="_blank" rel="noopener noreferrer" title="Support SmartMedicineLM"><i class="bi bi-heart-fill"></i><span>Support</span></a>
@@ -284,7 +284,7 @@ export function renderLanding(el, { onAuth, donate = null } = {}) {
   </main>
 
   <footer class="ld-foot">
-    <div><b>SmartMedicine<span class="lm">LM</span></b> · medicine, explained from the basics</div>
+    <div><b class="wm">SmartMedicine<span class="lm">LM</span></b> · medicine, explained from the basics</div>
     <div class="ld-foot-links"><a href="#why">Why</a><a href="#how">How it works</a><a data-donate class="${donate ? '' : 'd-none'}" href="${donate || '#'}" target="_blank" rel="noopener noreferrer">Support</a><button type="button" data-auth="login">Sign in</button></div>
     <p class="ld-disclaimer">A study companion to use alongside your question bank. Not medical advice. AI answers can be wrong, so check them against trusted sources. Not affiliated with the USMLE program, NBME, FSMB or UWorld. <a href="#disclaimer">Full disclaimer</a></p>
     <p class="ld-copy">© <span data-year>${new Date().getFullYear()}</span> SmartMedicineLM. All rights reserved.</p>

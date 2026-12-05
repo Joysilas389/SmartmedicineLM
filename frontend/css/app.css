@@ -1167,3 +1167,7 @@ button, a, .btn, [role="button"], input[type="checkbox"], input[type="radio"], l
 }
 @media (prefers-reduced-motion: reduce) { .xs { animation: none; } }
 .admin-sub { font-size: .78rem; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: var(--sm-muted); margin: 18px 0 6px; padding-top: 12px; border-top: 1px dashed var(--sm-rule); }
+
+/* the wordmark: SmartMedicine in violet, LM in red */
+.wm { color: var(--sm-hema); }
+.wm .brand-lm, .wm .lm, .wm .text-eosin { color: var(--sm-eosin); }
