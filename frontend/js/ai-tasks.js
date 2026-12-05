@@ -145,9 +145,21 @@ export function validateEcgCase(obj) {
     correct,
     strip: obj.strip,
     reading: (Array.isArray(obj.reading) ? obj.reading : []).map((r) => str(r, 200)).filter(Boolean).slice(0, 9),
-    mechanism: str(obj.mechanism, 700),
-    management: str(obj.management, 300),
-    lookalike: str(obj.lookalike, 300),
+    mechanism: str(obj.mechanism, 1000),
+    management: str(obj.management, 500),
+    lookalike: str(obj.lookalike, 500),
+    foundations: str(obj.foundations, 900),
+    walkthrough: (Array.isArray(obj.walkthrough) ? obj.walkthrough : [])
+      .filter((w) => w && typeof w === 'object')
+      .map((w) => ({ step: str(w.step, 40), how: str(w.how, 320), see: str(w.see, 320), means: str(w.means, 360) }))
+      .filter((w) => w.step && (w.see || w.means))
+      .slice(0, 9),
+    synthesis: str(obj.synthesis, 400),
+    recall: (Array.isArray(obj.recall) ? obj.recall : [])
+      .filter((r) => r && typeof r === 'object')
+      .map((r) => ({ q: str(r.q, 300), a: str(r.a, 400) }))
+      .filter((r) => r.q && r.a)
+      .slice(0, 3),
   };
 }
 
