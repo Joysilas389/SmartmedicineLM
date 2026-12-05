@@ -60,7 +60,7 @@ export function renderSettings() {
       <p class="page-sub">Make SmartMedicineLM teach the way you learn.${state.account?.user ? ' Your settings sync with your account.' : ' Your settings are stored on this device.'}</p>
     </div></div>
 
-    ${dataSectionHtml()}
+    ${dataSectionHtml(admin)}
 
     ${accountSectionHtml()}
 
@@ -75,35 +75,17 @@ export function renderSettings() {
       ${row('setDepth', 'Default depth', 'Used when a full lesson is requested.',
         select('setDepth', s.depth, [['quick', 'Quick'], ['standard', 'Standard'], ['deep', 'Deep'], ['comprehensive', 'Comprehensive']]))}
       ${row('setAutoCards', 'Add lesson flashcards to my deck automatically', 'Cards at the end of an answer go straight into Flashcards (duplicates are skipped). Turn off to add them yourself with "Add to my deck".', toggle('setAutoCards', s.autoAddCards !== false))}
-      <details class="settings-more">
-        <summary>More teaching options</summary>
-        ${row('setMode', 'Response mode', 'Auto adapts to how you ask (short question, from zero, review, test me).',
-          select('setMode', s.mode, [['auto', 'Auto'], ['learn', 'Learn'], ['review', 'Review'], ['recall', 'Active recall'], ['vignette', 'Case breakdown (paste a question)'], ['booklet', 'Illustrated notes'], ['spoterror', 'Spot the error']]))}
-        ${POLICY_TOGGLES.map((p) => row(`pol_${p.key}`, p.label, p.hint, toggle(`pol_${p.key}`, s.policy[p.key]))).join('')}
-        ${row('setSched', 'Flashcard scheduler', 'FSRS models each card’s difficulty and memory stability; SM-2 is the classic Anki-style algorithm.',
-          select('setSched', s.scheduler, [['fsrs', 'FSRS (recommended)'], ['sm2', 'SM-2']]))}
-      </details>
     </section>
 
     <section class="settings-section">
       <h3>Sources</h3>
       ${row('setKnow', 'Where answers come from', '“My library only” answers strictly from your uploaded documents. “Hybrid” uses your library first and fills gaps with general medical knowledge.',
         select('setKnow', s.knowledgeMode, [['hybrid', 'Hybrid (recommended)'], ['library', 'My library only'], ['general', 'General knowledge']]))}
-      ${row('setWeb', 'Web evidence', 'When your library has nothing on a question, search reputable medical sources (guidelines, NIH and StatPearls, CDC, WHO, major journals) and cite them.',
-        select('setWeb', s.webMode || 'fallback', [['fallback', 'When my library has nothing'], ['always', 'Always add web references'], ['off', 'Off']]))}
-      <details class="settings-more">
-        <summary>Advanced search</summary>
-        ${row('setK', 'Passages per answer', 'How many passages from your library are used for each answer.',
-          select('setK', s.retrievalK, [[4, '4'], [6, '6'], [8, '8'], [10, '10'], [12, '12']]))}
-        ${row('setSem', 'Search by meaning', 'Finds passages by meaning as well as by words (e.g. “why do the ankles swell” finds text about oncotic pressure). Downloads a 23 MB model once, then works offline in this browser.',
-          toggle('setSem', s.semanticSearch))}
-        <div class="small text-body-secondary mt-1" id="semStatus">${escapeHtml(semanticStatus())}</div>
-      </details>
     </section>
 
     ${admin ? `<section class="settings-section admin-section">
       <h3><i class="bi bi-shield-lock me-1"></i>Owner controls <span class="admin-badge">Only you see this</span></h3>
-      <p class="small text-body-secondary">The AI model, cost and safety settings. Learners never see this section.</p>
+      <p class="small text-body-secondary">The AI model, cost, search and teaching settings. Learners never see this section; they get sensible defaults.</p>
       ${providerBox()}
       ${state.modelInfo?.accessCodeRequired ? row('setAccess', 'Access code', 'This deployment has no accounts, so it is protected by the code in APP_ACCESS_CODE.',
         `<input type="password" class="form-control form-control-sm" id="setAccess" value="${escapeHtml(s.accessCode)}" autocomplete="off">`) : ''}
@@ -118,6 +100,20 @@ export function renderSettings() {
         <label class="small">Output $/million tokens <input class="form-control form-control-sm" id="setPriceOut" inputmode="decimal" value="${escapeHtml(String(s.prices?.output ?? 15))}"></label>
       </div>
       <p class="small text-body-secondary mt-2 mb-0" id="costTotal">Estimated spend: calculating…</p>
+      <h4 class="admin-sub">Answers and search</h4>
+      ${row('setWeb', 'Web evidence', 'When your library has nothing on a question, search reputable medical sources (guidelines, NIH and StatPearls, CDC, WHO, major journals) and cite them.',
+        select('setWeb', s.webMode || 'fallback', [['fallback', 'When my library has nothing'], ['always', 'Always add web references'], ['off', 'Off']]))}
+        ${row('setK', 'Passages per answer', 'How many passages from your library are used for each answer.',
+          select('setK', s.retrievalK, [[4, '4'], [6, '6'], [8, '8'], [10, '10'], [12, '12']]))}
+        ${row('setSem', 'Search by meaning', 'Finds passages by meaning as well as by words (e.g. “why do the ankles swell” finds text about oncotic pressure). Downloads a 23 MB model once, then works offline in this browser.',
+          toggle('setSem', s.semanticSearch))}
+        <div class="small text-body-secondary mt-1" id="semStatus">${escapeHtml(semanticStatus())}</div>
+      <h4 class="admin-sub">Your teaching defaults</h4>
+        ${row('setMode', 'Response mode', 'Auto adapts to how you ask (short question, from zero, review, test me).',
+          select('setMode', s.mode, [['auto', 'Auto'], ['learn', 'Learn'], ['review', 'Review'], ['recall', 'Active recall'], ['vignette', 'Case breakdown (paste a question)'], ['booklet', 'Illustrated notes'], ['spoterror', 'Spot the error']]))}
+        ${POLICY_TOGGLES.map((p) => row(`pol_${p.key}`, p.label, p.hint, toggle(`pol_${p.key}`, s.policy[p.key]))).join('')}
+        ${row('setSched', 'Flashcard scheduler', 'FSRS models each card’s difficulty and memory stability; SM-2 is the classic Anki-style algorithm.',
+          select('setSched', s.scheduler, [['fsrs', 'FSRS (recommended)'], ['sm2', 'SM-2']]))}
       ${state.account?.user?.owner ? '<a class="btn btn-sm btn-outline-primary mt-3" href="#/feedback"><i class="bi bi-speedometer2 me-1"></i>Open the Owner dashboard</a>' : ''}
     </section>` : ''}
 
@@ -125,15 +121,6 @@ export function renderSettings() {
       <h3>Appearance</h3>
       ${row('setGroupChats', 'Group chats by subject', 'Files chat history into collapsible subjects (Cardiovascular, Renal…) so the list stays short. Use "Move to subject…" in a chat\'s menu to change where one is filed.', toggle('setGroupChats', s.chatGrouping !== 'flat'))}
       ${row('setTheme', 'Theme', '', select('setTheme', s.theme, [['auto', 'Match device'], ['light', 'Light'], ['dark', 'Dark']]))}
-    </section>
-
-    <section class="settings-section">
-      <h3>Data on this device</h3>
-      <p class="small text-body-secondary">${state.account?.user ? 'Everything is kept in this browser and synced to your account.' : 'Chats, documents, flashcards, questions and progress are stored in this browser. Clearing browser data removes them.'}</p>
-      <div class="d-flex flex-wrap gap-2">
-        <button class="btn btn-outline-secondary btn-sm" id="resetSettings" type="button"><i class="bi bi-arrow-counterclockwise me-1"></i>Reset settings</button>
-        <button class="btn btn-outline-danger btn-sm" id="wipeData" type="button"><i class="bi bi-trash me-1"></i>Delete all local data</button>
-      </div>
     </section>
 
     <section class="settings-section" data-install-hide>
