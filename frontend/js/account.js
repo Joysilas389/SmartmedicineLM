@@ -178,7 +178,7 @@ export function showAuthScreen(mode = 'login', notice = '', { open = true } = {}
     slot.innerHTML = `
     <form class="auth-card" id="authForm" novalidate>
       <button type="button" class="btn-close auth-close" data-close-auth aria-label="Close"></button>
-      <div ${st()}><div class="auth-brand"><span class="brand-mark"><i class="bi bi-heart-pulse"></i></span><span>SmartMedicine<span class="text-eosin">LM</span></span></div></div>
+      <div ${st()}><div class="auth-brand"><span class="brand-mark"><i class="bi bi-heart-pulse"></i></span><span class="wm">SmartMedicine<span class="text-eosin">LM</span></span></div></div>
       <h1 class="auth-title st" style="--i:${i++}" id="authTitle">${signup ? 'Create your account' : 'Welcome back'}</h1>
       <p class="auth-sub st" style="--i:${i++}">${signup ? 'Your lessons, questions, flashcards and progress will sync across your phone and computer.' : 'Sign in to continue learning. Your progress syncs across devices.'}</p>
       ${notice ? `<div class="alert alert-warning py-2 small st" style="--i:${i++}">${escapeHtml(notice)}</div>` : ''}
