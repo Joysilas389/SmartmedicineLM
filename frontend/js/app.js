@@ -13,6 +13,7 @@ import { renderQuestions } from './questions.js';
 import { renderProgress } from './progress.js';
 import { renderKnowledge } from './knowledge.js';
 import { loadKnowledge, reloadKnowledge } from './knowledge-store.js';
+import { repairStoredText } from './ingestion.js';
 import { initAccount, renderAccountPill, earlyAuthScreen, restoreAccount } from './account.js';
 import { initLocalFiles, renderBackupPill } from './data-ui.js';
 import { scheduleIndexing, invalidateVectors } from './embeddings.js';
@@ -320,6 +321,8 @@ async function boot() {
   restoreAccount(); // a signed-in device shows its account and starts syncing right away
   await route();
   document.body.classList.add('ready');
+  // documents uploaded before the letter repair existed are fixed once, in the background
+  setTimeout(repairStoredText, 5000);
 
   // Everything below is optional: accounts, Excel files, background indexing.
   // Never leave the app hidden if the account check itself breaks.
