@@ -714,6 +714,8 @@ button.concept-chip { cursor: pointer; }
 .kn-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 8px; }
 .kn-card { display: flex; align-items: center; gap: 10px; border: 1px solid var(--sm-rule); border-radius: 12px; padding: 9px 12px; text-decoration: none; color: var(--sm-ink); }
 .kn-card:hover { background: var(--sm-panel); color: var(--sm-ink); }
+.kn-card { min-width: 0; overflow: hidden; }
+.kn-card > .min-w-0 { flex: 1 1 auto; min-width: 0; overflow: hidden; } /* long topic names truncate instead of running into the next card */
 .kn-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; }
 .kn-actions { display: flex; flex-wrap: wrap; gap: 6px; }
 .kn-box { border: 1px solid var(--sm-rule); border-radius: var(--sm-radius); padding: 14px; min-width: 0; }
@@ -1055,3 +1057,19 @@ button, a, .btn, [role="button"], input[type="checkbox"], input[type="radio"], l
 ::view-transition-group(sm-tabbar), ::view-transition-group(sm-sidebar) { animation: none; }
 ::view-transition-old(sm-tabbar), ::view-transition-old(sm-sidebar) { display: none; }
 ::view-transition-new(sm-tabbar), ::view-transition-new(sm-sidebar) { animation: none; }
+
+/* owner dashboard: AI provider switch */
+.ai-list { display: grid; gap: 8px; }
+.ai-row { display: flex; align-items: flex-start; gap: 12px; padding: 12px 14px; border: 1px solid var(--sm-rule); border-radius: 14px; cursor: pointer; background: var(--sm-paper); }
+.ai-row.on { border-color: var(--sm-hema); box-shadow: 0 0 0 3px var(--sm-hema-soft, rgba(74,63,143,.12)); }
+.ai-row.off { opacity: .7; cursor: default; }
+.ai-row .form-check-input { margin-top: 4px; flex: 0 0 auto; }
+.ai-main { flex: 1 1 auto; min-width: 0; display: grid; gap: 3px; }
+.ai-status { font-size: .85rem; display: inline-flex; gap: 6px; align-items: baseline; }
+.ai-status.ok { color: var(--sm-green, #2e7d52); }
+.ai-status.warn { color: #a15c00; }
+.ai-status.bad { color: var(--sm-red, #b3261e); font-weight: 600; }
+.ai-status.muted { color: var(--sm-muted); }
+.ai-balance { font-size: .85rem; color: var(--sm-ink); }
+.ai-balance.low { color: var(--sm-red, #b3261e); font-weight: 700; }
+.ai-counts { flex: 0 0 auto; font-size: .78rem; color: var(--sm-muted); font-variant-numeric: tabular-nums; }

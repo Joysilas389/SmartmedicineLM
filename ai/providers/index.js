@@ -2,6 +2,7 @@ import { createAnthropicProvider } from './anthropic.js';
 import { createOpenAICompatibleProvider } from './openai-compatible.js';
 import { createHuggingFaceProvider } from './huggingface.js';
 import { createDemoProvider } from './demo.js';
+import { createDeepSeekProvider } from './deepseek.js';
 
 const OPENAI_ALIASES = ['openai', 'openai-compatible', 'groq', 'openrouter', 'ollama', 'vllm'];
 const HF_ALIASES = ['huggingface', 'hf', 'medgemma'];
@@ -9,18 +10,23 @@ const HF_ALIASES = ['huggingface', 'hf', 'medgemma'];
 const hfToken = (env) => env.HF_TOKEN || env.HUGGINGFACE_API_KEY || env.HUGGING_FACE_HUB_TOKEN;
 
 function byName(name, env) {
-  if (name === 'anthropic') return createAnthropicProvider(env);
+  if (name === 'anthropic' || name === 'claude') return createAnthropicProvider(env);
+  if (name === 'deepseek') return createDeepSeekProvider(env);
   if (OPENAI_ALIASES.includes(name)) return createOpenAICompatibleProvider(env);
   if (HF_ALIASES.includes(name)) return createHuggingFaceProvider(env);
   if (name === 'demo') return createDemoProvider();
   return null;
 }
 
+/** One provider by name (for the owner's status panel). */
+export const providerById = (id, env) => byName(id, env);
+
 /** First provider that has a key, in the app's order of preference. */
 function autoPick(env, exclude) {
   const order = [
     ['anthropic', env.ANTHROPIC_API_KEY],
     ['openai', env.OPENAI_API_KEY],
+    ['deepseek', env.DEEPSEEK_API_KEY],
     ['huggingface', hfToken(env) && env.HF_ENDPOINT_URL],
   ];
   for (const [name, key] of order) if (key && name !== exclude) return byName(name, env);
@@ -79,4 +85,78 @@ export function getProvider(env = {}, task = '') {
   let fallback = fb === 'auto' ? autoPick(env, primary.id === 'openai-compatible' ? 'openai' : primary.id) : byName(fb, env);
   if (!fallback || fallback.id === primary.id || !fallback.configured) return primary;
   return withFallback(primary, fallback);
+}
+
+/* ------------------------------------------------------------------ owner's choice + failover */
+
+/** The providers the owner can choose between, with whether each has its key set. */
+export const SWITCHABLE = [
+  { id: 'anthropic', label: 'Claude (Anthropic)', key: 'ANTHROPIC_API_KEY' },
+  { id: 'deepseek', label: 'DeepSeek', key: 'DEEPSEEK_API_KEY' },
+  { id: 'openai', label: 'OpenAI', key: 'OPENAI_API_KEY' },
+];
+const normal = (id) => (id === 'openai-compatible' ? 'openai' : id === 'claude' ? 'anthropic' : id);
+
+/**
+ * The order to try providers in: the owner's choice first, then every other configured
+ * provider as a backup (in the owner's backup order if given, else the default order).
+ * Providers known to be out of credit or failing right now are moved to the end, so they
+ * are tried only if nothing else works.
+ */
+export function providerOrder(env, { primary = '', order = [], down = new Set() } = {}) {
+  const configured = SWITCHABLE.filter((p) => env[p.key]).map((p) => p.id);
+  const wanted = [normal(primary), ...order.map(normal), ...configured].filter((id, i, a) => id && configured.includes(id) && a.indexOf(id) === i);
+  return [...wanted.filter((id) => !down.has(id)), ...wanted.filter((id) => down.has(id))];
+}
+
+/**
+ * One provider that tries each in turn when one fails before answering (out of credit,
+ * rate-limited, down). The learner just gets an answer; `servedBy` names who gave it and
+ * `onResult(id, ok, error)` lets the server keep the owner's health panel up to date.
+ */
+export function withChain(list, { onResult } = {}) {
+  if (list.length === 1 && !onResult) return list[0];
+  const [first] = list;
+  const wrapper = {
+    ...first,
+    chain: list.map((p) => ({ id: p.id, name: p.name, model: p.model })),
+    fallback: list[1] ? { id: list[1].id, name: list[1].name, model: list[1].model } : undefined,
+    fallbackProvider: list.find((p, i) => i > 0 && p.supportsVision),
+    servedBy: first.id,
+    async stream(args) {
+      let lastErr;
+      for (const p of list) {
+        if (args?.messages?.at?.(-1)?.images?.length && !p.supportsVision) continue; // a text-only model cannot read the image
+        try {
+          const s = await p.stream(args);
+          wrapper.servedBy = p.id;
+          onResult?.(normal(p.id), true);
+          return s;
+        } catch (err) {
+          lastErr = err;
+          await onResult?.(normal(p.id), false, err);
+        }
+      }
+      throw lastErr || new Error('No AI provider is available right now.');
+    },
+  };
+  wrapper.vision = (args) => wrapper.stream(args);
+  wrapper.generate = async (args) => {
+    const { streamToString } = await import('./base.js');
+    return streamToString(await wrapper.stream(args));
+  };
+  return wrapper;
+}
+
+/**
+ * The provider for a request, honouring the owner's live choice ({ primary, order }) and the
+ * current health ({ down }). Environment-only setups behave exactly as getProvider().
+ */
+export function resolveProvider(env = {}, task = '', choice = null, { down = new Set(), onResult } = {}) {
+  const override = task ? env[`${task.toUpperCase()}_PROVIDER`] : '';
+  if (!choice?.primary || override) return getProvider(env, task);
+  const ids = providerOrder(env, { primary: choice.primary, order: choice.order || [], down });
+  const list = ids.map((id) => byName(id, env)).filter((p) => p?.configured);
+  if (!list.length) return getProvider(env, task);
+  return withChain(list, { onResult });
 }

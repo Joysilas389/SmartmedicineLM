@@ -8,13 +8,13 @@ import { mountMonitor } from './monitor.js';
 import { mountReviews } from './review-carousel.js';
 import { refreshInstallButtons } from './install.js';
 import { shareButtonsHtml, initShare, wireShare } from './social-share.js';
-import { USMLE_SUBJECTS } from './subjects.js';
+import { USMLE_SUBJECTS, CLINICAL_SUBJECTS } from './subjects.js';
 import { renderStrip, annotateStrip } from './ecg-gen.js';
 import { stripSvg } from './ecg-draw.js';
 
 const DEMO_Q = 'A 24-year-old with type 1 diabetes has polyuria, fruity breath and deep, rapid breathing. Why is she breathing like that?';
 const DEMO_A = [
-  ['h', 'Start from first principles'],
+  ['h', 'Start from the basics'],
   ['p', 'No insulin → cells cannot take up glucose → the liver burns fat → <b>ketoacids</b> pile up in the blood.'],
   ['p', 'Acid lowers bicarbonate → <b>metabolic acidosis</b>.'],
   ['p', 'The brainstem answers by blowing off CO₂: deep, rapid <b>Kussmaul breathing</b> is respiratory compensation.'],
@@ -89,10 +89,10 @@ export function renderLanding(el, { onAuth, donate = null } = {}) {
   <main class="ld" id="top">
     <section class="ld-hero">
       <div class="ld-hero-copy">
-        <span class="ld-pill reveal"><span class="dot"></span>Early access · shaped by your feedback</span>
+        <span class="ld-pill reveal"><span class="dot"></span>Early access. Tell us what to fix</span>
         <div class="ld-steps-pills reveal" aria-label="Exams covered"><span>USMLE Step 1</span><span>Step 2 CK</span><span>Step 3</span></div>
-        <h1 class="reveal">Understand it.<br><span class="ld-grad">Then remember it.</span></h1>
-        <p class="ld-lead reveal">USMLE material is hyper-condensed. SmartMedicineLM turns those dense resources into clear teaching built from first principles, from the sources <em>you</em> choose, and makes abstract concepts easy to picture. No oversimplification, and no getting lost in detail.</p>
+        <h1 class="reveal">Understand it first.<br><span class="ld-grad">The memorising gets easier.</span></h1>
+        <p class="ld-lead reveal">USMLE review books squeeze a whole lecture into one line. SmartMedicineLM unpacks it. Upload your notes or review book pages and it explains each topic from the basics, using <em>your</em> material, with a diagram when words aren't enough.</p>
         <div class="ld-ctas reveal">
           <button class="btn btn-primary btn-lg" type="button" data-auth="signup">Create free account <i class="bi bi-arrow-right ms-1"></i></button>
           <button class="btn btn-lg ld-ghost" type="button" data-auth="login">Sign in</button>
@@ -111,8 +111,8 @@ export function renderLanding(el, { onAuth, donate = null } = {}) {
     </section>
 
     <section class="ld-section ld-qa" id="try" aria-labelledby="qaTitle">
-      <div class="ld-kicker reveal">Think first, then see why</div>
-      <h2 class="reveal wipe" id="qaTitle">Every answer comes with the <span class="ld-mark">why</span>.</h2>
+      <div class="ld-kicker reveal">Try one</div>
+      <h2 class="reveal wipe" id="qaTitle">Have a guess. Then we'll show you <span class="ld-mark">why</span>.</h2>
       <div class="qa-stage reveal" id="qaStage" aria-live="polite">
         <div class="qa-card">
           <div class="qa-top"><span class="qa-tag" id="qaTag"></span><span class="qa-count" id="qaCount"></span></div>
@@ -122,80 +122,80 @@ export function renderLanding(el, { onAuth, donate = null } = {}) {
             <div class="qa-curtain left" aria-hidden="true"></div>
             <div class="qa-curtain right" aria-hidden="true"></div>
             <div class="qa-valance" aria-hidden="true"></div>
-            <div class="qa-think" id="qaThink" aria-hidden="true"><span>Think about it…</span><i></i></div>
+            <div class="qa-think" id="qaThink" aria-hidden="true"><span>Have a guess…</span><i></i></div>
           </div>
           <div class="qa-controls">
             <div class="qa-dots" id="qaDots" role="tablist" aria-label="Questions"></div>
-            <button type="button" class="qa-btn" id="qaReveal"><i class="bi bi-eye"></i> Reveal now</button>
+            <button type="button" class="qa-btn" id="qaReveal"><i class="bi bi-eye"></i> Show me</button>
           </div>
         </div>
       </div>
-      <p class="qa-note reveal"><i class="bi bi-puzzle"></i> <b>Complementary to your question bank.</b> Use SmartMedicineLM to understand the topic, then test yourself with your question bank.</p>
+      <p class="qa-note reveal"><i class="bi bi-puzzle"></i> <b>Use it alongside your question bank.</b> Learn the topic here, then go and test yourself there.</p>
     </section>
 
     <section class="ld-section ld-why" id="why">
       <div class="ld-kicker reveal">The problem</div>
-      <h2 class="reveal wipe">Most review material is built for <s>memorising</s>,<br>not for understanding.</h2>
+      <h2 class="reveal wipe">Review books are great for revising.<br>They're hard to learn from.</h2>
       <div class="ld-cards">
-        <article class="ld-card reveal"><i class="bi bi-layers-half"></i><h3>Synthesises dense resources</h3><p>Upload your notes, PDFs and review books. SmartMedicineLM pulls the scattered facts together into one coherent explanation, with page-level citations back to your source.</p></article>
-        <article class="ld-card reveal"><i class="bi bi-shield-check"></i><h3>Teaches from sources you control</h3><p>Lock it to your own library, or let it check reputable guidelines and references when your library has nothing on a topic. You always see where each claim comes from.</p></article>
-        <article class="ld-card reveal"><i class="bi bi-diagram-3"></i><h3>First principles, the right depth</h3><p>Every topic is rebuilt from the mechanism up: never oversimplified, never buried in trivia. You learn why, so the what sticks.</p></article>
-        <article class="ld-card reveal"><i class="bi bi-lightbulb"></i><h3>Abstract made concrete</h3><p>Acid–base, pressure–volume loops, receptor signalling, immune cascades: the hard-to-picture topics are shown with diagrams, live models and everyday analogies until they click.</p></article>
+        <article class="ld-card reveal"><i class="bi bi-layers-half"></i><h3>Brings your sources together</h3><p>Upload your notes, PDFs and review books. Ask a question and you get one explanation drawn from all of them, with the page each point came from.</p></article>
+        <article class="ld-card reveal"><i class="bi bi-shield-check"></i><h3>You decide what it reads</h3><p>Keep it to your own files, or let it check trusted references when your notes don't cover something. Either way, it shows where each point comes from.</p></article>
+        <article class="ld-card reveal"><i class="bi bi-diagram-3"></i><h3>Starts from the basics</h3><p>Each topic begins with how the body normally works, then what goes wrong. Once the reason makes sense, the facts are much easier to keep.</p></article>
+        <article class="ld-card reveal"><i class="bi bi-lightbulb"></i><h3>Pictures for the hard topics</h3><p>Acid–base, pressure–volume loops, receptor signalling, immune cascades. The topics that are hard to picture come with diagrams and models you can move.</p></article>
       </div>
     </section>
 
     <section class="ld-dense" id="dense" aria-labelledby="denseTitle">
       <div class="dense-sticky">
         <div class="ld-section dense-inner">
-          <div class="ld-kicker">What SmartMedicineLM does</div>
-          <h2 id="denseTitle">From hyper-condensed <span class="dense-arrow">→</span> <span class="ld-grad">clear</span>.</h2>
+          <div class="ld-kicker">Same topic, two ways</div>
+          <h2 id="denseTitle">One line from a review book, <span class="ld-grad">unpacked</span>.</h2>
           <div class="dense-stage">
             <p class="dense-block" aria-label="The same topic as a review book crams it">${DENSE}</p>
             <ol class="clear-list" aria-label="The same topic as SmartMedicineLM teaches it">${CLEAR.map(([i, t], k) => `<li style="--k:${k}"><i class="bi ${i}"></i><span>${t}</span></li>`).join('')}</ol>
           </div>
-          <p class="dense-hint"><i class="bi bi-mouse"></i> Keep scrolling: watch it untangle.</p>
+          <p class="dense-hint"><i class="bi bi-mouse"></i> Scroll down to unpack it.</p>
         </div>
       </div>
     </section>
 
     <section class="ld-section ld-how" id="how">
       <div class="ld-kicker reveal">How it works</div>
-      <h2 class="reveal wipe">Understand first. Then commit it to memory.</h2>
+      <h2 class="reveal wipe">How students use it</h2>
       <ol class="ld-steps">
-        <li class="reveal"><span class="ld-step-n">1</span><div><h3>Understand</h3><p>Ask anything or paste a vignette. Get a step-by-step lesson from first principles, illustrated notes and diagrams.</p></div></li>
-        <li class="reveal"><span class="ld-step-n">2</span><div><h3>Connect</h3><p>See how concepts link across systems on your concept map, and where your understanding is weak.</p></div></li>
-        <li class="reveal"><span class="ld-step-n">3</span><div><h3>Recall</h3><p>Lock it in with flashcards on spaced repetition, active-recall prompts and USMLE-style questions.</p></div></li>
+        <li class="reveal"><span class="ld-step-n">1</span><div><h3>Understand</h3><p>Ask a question or paste a vignette. You get a lesson that starts from the basics, with notes and diagrams.</p></div></li>
+        <li class="reveal"><span class="ld-step-n">2</span><div><h3>Connect</h3><p>Your concept map shows how topics link across systems, and which ones you're still shaky on.</p></div></li>
+        <li class="reveal"><span class="ld-step-n">3</span><div><h3>Recall</h3><p>Flashcards, quick recall questions and USMLE-style blocks bring it back just before you'd forget it.</p></div></li>
       </ol>
       <svg class="ld-steps-line" viewBox="0 0 1000 60" preserveAspectRatio="none" aria-hidden="true"><path d="M0 40 L330 40 L350 40 L362 10 L374 54 L386 40 L660 40 L680 40 L692 10 L704 54 L716 40 L1000 40"/></svg>
     </section>
 
     <section class="ld-section ld-ecgdemo" id="ecgdemo" aria-labelledby="ecgTitle">
-      <div class="ld-kicker reveal">See it, don't imagine it</div>
-      <h2 class="reveal wipe" id="ecgTitle">Tap the strip. Watch it <span class="ld-mark">explain itself</span>.</h2>
+      <div class="ld-kicker reveal">ECG practice</div>
+      <h2 class="reveal wipe" id="ecgTitle">Tap the strip to see <span class="ld-mark">what to look for</span>.</h2>
       <button type="button" class="ecgdemo-card reveal" id="ecgDemo" aria-pressed="false" aria-label="Show the teaching labels on this ECG strip">
         <span class="ecgdemo-svg" id="ecgDemoSvg"></span>
-        <span class="ecgdemo-cta"><i class="bi bi-hand-index-thumb"></i> <span id="ecgDemoText">Tap to label this strip</span></span>
+        <span class="ecgdemo-cta"><i class="bi bi-hand-index-thumb"></i> <span id="ecgDemoText">Tap to add the labels</span></span>
       </button>
-      <p class="qa-note reveal">Every ECG in Practice is drawn from its case, and after you answer, arrows point at the real waves: the app computes them from the strip itself.</p>
+      <p class="qa-note reveal">In ECG practice, each strip is drawn for its case. After you answer, arrows show you exactly which waves gave it away.</p>
     </section>
 
     <section class="ld-section ld-flips" id="flips" aria-labelledby="flipTitle">
-      <div class="ld-kicker reveal">Active recall</div>
-      <h2 class="reveal wipe" id="flipTitle">Think of your answer, then <span class="ld-mark">flip</span>.</h2>
+      <div class="ld-kicker reveal">Quick quiz</div>
+      <h2 class="reveal wipe" id="flipTitle">Answer in your head, then <span class="ld-mark">tap to check</span>.</h2>
       <div class="flip-row">${FLIPS.map((f, k) => `<button type="button" class="flip reveal" aria-pressed="false" style="--k:${k}"><span class="flip-in"><span class="flip-face front"><small>Question ${k + 1}</small><b>${f.q}</b><em><i class="bi bi-arrow-repeat"></i> Tap to flip</em></span><span class="flip-face back"><small>Answer</small><span>${f.a}</span><em><i class="bi bi-arrow-repeat"></i> Tap to flip back</em></span></span></button>`).join('')}</div>
     </section>
 
     <section class="ld-section ld-inside" id="inside">
       <div class="ld-kicker reveal">What's inside</div>
-      <h2 class="reveal wipe">Everything you need to revise for the USMLE</h2>
+      <h2 class="reveal wipe">What you get</h2>
       <div class="ld-grid">
         ${[
-          ['bi-mortarboard', 'Tutor-style lessons', 'Explained at your level, from zero to exam-ready.'],
-          ['bi-journal-richtext', 'Illustrated notes', 'Sketch-note or Netter-style booklets, ready to print.'],
-          ['bi-ui-checks', 'Vignettes & questions', 'Exam-style practice with explanations for every option.'],
-          ['bi-stack', 'Flashcards that adapt', 'Spaced repetition schedules each card for you.'],
-          ['bi-activity', 'ECG & physiology lab', 'Generated rhythm strips, pressure loops and blood gases.'],
-          ['bi-journal-check', 'Evidence you can check', 'Citations to your pages, or to reputable references.'],
+          ['bi-mortarboard', 'Lessons at your level', 'From "never heard of it" to exam week.'],
+          ['bi-journal-richtext', 'Illustrated notes', 'Hand-drawn or textbook-style pages you can print.'],
+          ['bi-ui-checks', 'Vignettes and questions', 'Exam-style questions, with every option explained.'],
+          ['bi-stack', 'Flashcards that adapt', 'Each card comes back when you\'re about to forget it.'],
+          ['bi-activity', 'ECG and physiology lab', 'Rhythm strips, pressure–volume loops and blood gases to practise on.'],
+          ['bi-journal-check', 'Sources you can check', 'Each point links to your page or a trusted reference.'],
         ]
           .map(([i, t, d]) => `<div class="ld-feature reveal"><i class="bi ${i}"></i><div><h3>${t}</h3><p>${d}</p></div></div>`)
           .join('')}
@@ -203,23 +203,24 @@ export function renderLanding(el, { onAuth, donate = null } = {}) {
     </section>
 
     <section class="ld-section ld-subjects" id="subjects">
-      <div class="ld-kicker reveal">Built for every step</div>
-      <h2 class="reveal wipe">Study for Step 1, Step 2 CK and Step 3</h2>
+      <div class="ld-kicker reveal">Step 1, Step 2 CK, Step 3</div>
+      <h2 class="reveal wipe">Whichever Step you're on</h2>
       <div class="ld-exams">
-        <article class="ld-exam reveal"><b>Step 1</b><p>Mechanisms and the basic sciences behind disease, organised by subject and organ system.</p></article>
-        <article class="ld-exam reveal"><b>Step 2 CK</b><p>Clinical reasoning: diagnosis, next best step and management, with the science that explains it.</p></article>
-        <article class="ld-exam reveal"><b>Step 3</b><p>Patient management over time: long-term care, prognosis and practice-based decisions.</p></article>
+        <article class="ld-exam reveal"><b>Step 1</b><p>The basic science behind disease, by subject and by organ system.</p></article>
+        <article class="ld-exam reveal"><b>Step 2 CK</b><p>Diagnosis, next best step and management, with the science behind them.</p></article>
+        <article class="ld-exam reveal"><b>Step 3</b><p>Looking after patients over time, from follow-up to prognosis.</p></article>
       </div>
-      <p class="ld-subjects-lead reveal">Step 1 subjects, grouped the way question banks list them:</p>
-      <div class="ld-subject-chips reveal">${USMLE_SUBJECTS.map((s) => `<span>${s}</span>`).join('')}</div>
+      <p class="ld-subjects-lead reveal">Subjects are grouped the same way your question bank groups them.</p>
+      <div class="ld-subject-group reveal"><b>Step 1</b><div class="ld-subject-chips">${USMLE_SUBJECTS.map((s) => `<span>${s}</span>`).join('')}</div></div>
+      <div class="ld-subject-group reveal"><b>Step 2 CK and Step 3</b><div class="ld-subject-chips">${CLINICAL_SUBJECTS.map((s) => `<span>${s}</span>`).join('')}</div></div>
     </section>
 
     <section class="ld-section ld-early reveal">
       <div class="ld-early-card">
         <i class="bi bi-stars"></i>
-        <div><h2>We're just getting started</h2>
-          <p>SmartMedicineLM is in its early stages. Every suggestion, bug report and review from learners is read, and it decides what gets built next. Use it, then tell us what would make it better.</p>
-          <button class="btn btn-primary" type="button" data-auth="signup">Join and send feedback</button></div>
+        <div><h2>It's early days</h2>
+          <p>SmartMedicineLM is new and changes every week. We read every suggestion, bug report and review, and they decide what we build next. Try it, then tell us what's missing.</p>
+          <button class="btn btn-primary" type="button" data-auth="signup">Join and tell us</button></div>
       </div>
     </section>
 
@@ -232,7 +233,7 @@ export function renderLanding(el, { onAuth, donate = null } = {}) {
     <section class="ld-section ld-support ${donate ? '' : 'd-none'}" id="support" data-donate-section>
       <div class="ld-support-card reveal">
         <span class="ld-heart" aria-hidden="true"><i class="bi bi-heart-fill"></i></span>
-        <div><h2>Keep it free for every student</h2><p>SmartMedicineLM is free. Donations pay for the AI that writes the lessons, questions and illustrations. Any amount helps, by mobile money or card.</p>
+        <div><h2>Help keep it free</h2><p>SmartMedicineLM is free to use. Donations cover the running costs of the lessons, questions and drawings. Any amount helps, by mobile money or card.</p>
           <a class="btn btn-light" data-donate href="${donate || '#'}" target="_blank" rel="noopener noreferrer"><i class="bi bi-heart me-1"></i>Support SmartMedicineLM</a></div>
       </div>
     </section>
@@ -248,20 +249,20 @@ export function renderLanding(el, { onAuth, donate = null } = {}) {
       <div class="ld-note"><i class="bi bi-info-circle"></i><div>
         <h2 id="disclaimerTitle">Please read</h2>
         <ul>
-          <li><b>A companion to your question bank, not a replacement.</b> SmartMedicineLM is for medical students who want to understand topics from first principles. Its questions and cases are written by AI; for exam readiness, keep testing yourself with an established question bank written and reviewed by physicians.</li>
+          <li><b>A companion to your question bank, not a replacement.</b> SmartMedicineLM is for medical students who want to really understand a topic. Its questions and cases are written by AI, so keep testing yourself with an established question bank written and checked by physicians.</li>
           <li><b>For education only.</b> SmartMedicineLM helps you learn and revise. It is not medical advice and must not be used to diagnose or treat real patients.</li>
           <li><b>AI can make mistakes.</b> Answers are generated by AI and may be incomplete, out of date or wrong. Check important facts against your textbooks, guidelines and the cited sources, and use "Report an error" when you find one.</li>
           <li><b>Not affiliated.</b> SmartMedicineLM is independent. It is not affiliated with or endorsed by the USMLE program (FSMB and NBME), UWorld or any other question bank or publisher. USMLE is a registered trademark of the FSMB and NBME.</li>
-          <li><b>Answers grounded in sources you control.</b> When you teach from your own library, answers are built from your documents and cite the page, so you can check every point. This makes mistakes much rarer, but not impossible: the AI can still misread or oversimplify, and a source can itself be out of date.</li>
+          <li><b>Answers from your own sources.</b> When it teaches from your library, answers come from your documents and show the page, so you can check every point. Mistakes are much rarer this way, but still possible. The AI can misread a passage, and a book can be out of date.</li>
           <li><b>Your materials stay yours.</b> The original file stays on your device. When you are signed in, the text read from it is saved to your private account so your library works on your other devices, and only the passages needed to answer you are sent to the AI. It is never shown to other learners. Upload only content you have the right to use.</li>
         </ul></div></div>
     </section>
   </main>
 
   <footer class="ld-foot">
-    <div><b>SmartMedicine<span class="lm">LM</span></b> · learn medicine from first principles</div>
+    <div><b>SmartMedicine<span class="lm">LM</span></b> · medicine, explained from the basics</div>
     <div class="ld-foot-links"><a href="#why">Why</a><a href="#how">How it works</a><a data-donate class="${donate ? '' : 'd-none'}" href="${donate || '#'}" target="_blank" rel="noopener noreferrer">Support</a><button type="button" data-auth="login">Sign in</button></div>
-    <p class="ld-disclaimer">An educational companion to your question bank, not a replacement and not medical advice. AI answers can be wrong; verify with trusted sources. Not affiliated with the USMLE program, NBME, FSMB or UWorld. <a href="#disclaimer">Full disclaimer</a></p>
+    <p class="ld-disclaimer">A study companion to use alongside your question bank. Not medical advice. AI answers can be wrong, so check them against trusted sources. Not affiliated with the USMLE program, NBME, FSMB or UWorld. <a href="#disclaimer">Full disclaimer</a></p>
     <p class="ld-copy">© <span data-year>${new Date().getFullYear()}</span> SmartMedicineLM. All rights reserved.</p>
   </footer>`;
 
@@ -466,7 +467,7 @@ function playCurtains(stage, still) {
   stage.addEventListener('pointerenter', () => (paused = true));
   stage.addEventListener('pointerleave', () => (paused = false));
   if ('IntersectionObserver' in window) new IntersectionObserver((es) => (visible = es.some((e) => e.isIntersecting))).observe(stage);
-  const sync = () => ($('#qaReveal').innerHTML = stage.classList.contains('open') ? '<i class="bi bi-arrow-right"></i> Next question' : '<i class="bi bi-eye"></i> Reveal now');
+  const sync = () => ($('#qaReveal').innerHTML = stage.classList.contains('open') ? '<i class="bi bi-arrow-right"></i> Next one' : '<i class="bi bi-eye"></i> Show me');
   new MutationObserver(sync).observe(stage, { attributes: true, attributeFilter: ['class'] });
   show(0);
   cycle();
@@ -504,7 +505,7 @@ function mountEcgDemo(btn, still) {
   let on = false;
   const draw = () => {
     svgHost.innerHTML = stripSvg(strip.samples, on ? ann : null, { animate: on && !still });
-    text.textContent = on ? 'Atrial fibrillation. Tap again to clear the labels' : 'Tap to label this strip';
+    text.textContent = on ? 'This is atrial fibrillation. Tap again to hide the labels' : 'Tap to add the labels';
     btn.setAttribute('aria-pressed', String(on));
   };
   btn.addEventListener('click', () => {

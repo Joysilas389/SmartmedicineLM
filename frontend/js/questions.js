@@ -12,7 +12,7 @@ import { parseQuestions, countStems, parseClues, markStem } from './question-par
 import { graph, records, loadKnowledge, recordEvidence } from './knowledge-store.js';
 import { ERROR_TYPES, mastery, status, bottlenecks, errorBreakdown } from './learner-model.js';
 import { SYSTEMS } from './graph-seed.js';
-import { USMLE_SUBJECTS } from './subjects.js';
+import { subjectsFor } from './subjects.js';
 import { search } from './retrieval.js';
 import { renderMessage } from './render.js';
 import { addCards } from './flashcards.js';
@@ -150,7 +150,7 @@ function sourceFields(docs, unseen, missedCount) {
       <div><label class="form-label small" for="qSystem">System</label>
         <select class="form-select form-select-sm" id="qSystem"><option value="">All systems</option>${SYSTEMS.map((s) => `<option ${form.system === s ? 'selected' : ''}>${escapeHtml(s)}</option>`).join('')}</select></div>
       <div><label class="form-label small" for="qSubject">Subject</label>
-        <select class="form-select form-select-sm" id="qSubject"><option value="">All subjects</option>${USMLE_SUBJECTS.map((s) => `<option ${form.subject === s ? 'selected' : ''}>${escapeHtml(s)}</option>`).join('')}</select></div>
+        <select class="form-select form-select-sm" id="qSubject"><option value="">All subjects</option>${subjectsFor(form.exam || currentExam()).map((s) => `<option ${form.subject === s ? 'selected' : ''}>${escapeHtml(s)}</option>`).join('')}</select></div>
     </div>`;
   if (form.source === 'weak') {
     const weak = weakTopics();
@@ -184,6 +184,12 @@ function bindHome() {
   );
   $('#qMode', p)?.addEventListener('change', () => {
     readForm();
+    renderHome();
+  });
+  // Step 1 lists basic-science subjects; Step 2 CK and Step 3 list clinical disciplines.
+  $('#qExam', p)?.addEventListener('change', () => {
+    readForm();
+    if (!subjectsFor(form.exam).includes(form.subject)) form.subject = '';
     renderHome();
   });
   $$('[data-q]', p).forEach((b) => b.addEventListener('click', () => homeAction(b.dataset.q, b.dataset.id)));

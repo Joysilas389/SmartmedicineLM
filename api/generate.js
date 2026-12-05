@@ -4,7 +4,7 @@
  * The model's JSON is streamed through as text so long generations never hit the edge
  * function's time-to-first-byte limit; the browser parses and validates it.
  */
-import { getProvider } from '../ai/providers/index.js';
+import { liveProvider } from './_ai.js';
 import { streamToString } from '../ai/providers/base.js';
 import { buildQuestionRequest } from '../ai/tasks/questions.js';
 import { DEMO_QUESTIONS } from '../ai/tasks/demo-questions.js';
@@ -38,7 +38,7 @@ export default async function handler(req) {
   if (request.error) return json({ error: request.error }, 400);
 
   const headers = { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' };
-  const provider = getProvider(process.env, 'questions');
+  const provider = await liveProvider(process.env, 'questions');
 
   if (provider.id === 'demo') {
     // Demo mode: items written for the chosen exam first.
@@ -64,7 +64,7 @@ export default async function handler(req) {
 async function runTool(body) {
   const request = TOOL_TASKS[body.task](body);
   if (request.error) return json({ error: request.error }, 400);
-  const provider = getProvider(process.env, 'questions');
+  const provider = await liveProvider(process.env, 'questions');
   if (provider.id === 'demo') return json({ error: 'Connect an AI model to use this (Settings → AI explains how).', code: 'DEMO' }, 503);
   // Answers are buffered so a cut-off one can be retried with double the room before the
   // learner sees anything; a space every few seconds keeps the connection alive meanwhile

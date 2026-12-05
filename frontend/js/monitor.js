@@ -14,7 +14,8 @@ const CH = [
 
 export function mountMonitor(host) {
   host.innerHTML = `<div class="mon" role="img" aria-label="Animated patient monitor showing a normal heart rhythm, oxygen saturation and breathing">
-    <div class="mon-screen"><canvas></canvas><div class="mon-tag" aria-live="polite"><i class="bi bi-activity"></i> Atrial fibrillation · irregularly irregular</div></div>
+    <div class="mon-status" aria-live="polite"><span class="ms-nsr"><i class="bi bi-heart-pulse"></i> Normal sinus rhythm</span><span class="ms-af"><i class="bi bi-activity"></i> Atrial fibrillation · irregularly irregular</span></div>
+    <div class="mon-screen"><canvas></canvas></div>
     <div class="mon-vitals" aria-hidden="true">
       <div class="v ecg"><small>HR</small><b data-v="hr">72</b><i>bpm</i></div>
       <div class="v pleth"><small>SpO₂</small><b data-v="spo2">98</b><i>%</i></div>

@@ -1,0 +1,137 @@
+/*
+ * The live AI provider for a request: the owner's choice (stored in app_settings, applies to
+ * everyone) plus automatic failover, and a small health record per provider so the owner can
+ * see which one is serving, failing or out of credit. Settings and health are cached for a
+ * minute per server instance, so switching never interrupts answers already being written.
+ */
+import { getProvider, resolveProvider, providerById, SWITCHABLE } from '../ai/providers/index.js';
+import { isCreditError } from '../ai/providers/base.js';
+import { getDb, dbConfigured, ensureSchema } from './_db.js';
+
+const TTL = 60 * 1000;
+let cache = { at: 0, choice: null, down: new Set() };
+const okSeen = new Map(); // provider → last time a success was written (throttled)
+
+export function invalidateAiCache() {
+  cache = { at: 0, choice: null, down: new Set() };
+}
+
+/** Which providers to skip for now: out of credit in the last 30 min, or failing in the last 5. */
+export function downFrom(rows, now = Date.now()) {
+  const down = new Set();
+  for (const r of rows) {
+    const errAt = Number(r.last_error_at) || 0;
+    const okAt = Number(r.last_ok) || 0;
+    if (errAt > okAt && ((r.credit_out && now - errAt < 30 * 60 * 1000) || now - errAt < 5 * 60 * 1000)) down.add(r.provider);
+  }
+  return down;
+}
+
+async function load(db) {
+  if (Date.now() - cache.at < TTL) return cache;
+  try {
+    await ensureSchema(db);
+    const [setting] = await db.query(`SELECT value FROM app_settings WHERE key = 'ai'`);
+    const health = await db.query(`SELECT provider, last_ok, last_error_at, credit_out FROM ai_health`);
+    cache = { at: Date.now(), choice: setting?.value || null, down: downFrom(health) };
+  } catch {
+    cache = { at: Date.now(), choice: null, down: new Set() }; // database asleep: environment defaults
+  }
+  return cache;
+}
+
+/** Records how a provider did. Failures are written at once; successes at most every 5 min. */
+export async function recordResult(db, provider, ok, err) {
+  try {
+    const now = Date.now();
+    if (ok) {
+      if (now - (okSeen.get(provider) || 0) < 5 * 60 * 1000) return;
+      okSeen.set(provider, now);
+      if (cache.down.has(provider)) cache.down.delete(provider);
+      await db.query(
+        `INSERT INTO ai_health (provider, last_ok, ok_count) VALUES ($1, $2, 1)
+         ON CONFLICT (provider) DO UPDATE SET last_ok = $2, ok_count = ai_health.ok_count + 1, credit_out = false`,
+        [provider, now],
+      );
+    } else {
+      const message = String(err?.message || 'Request failed').slice(0, 300);
+      const credit = isCreditError(err?.status, message);
+      cache.down.add(provider); // this instance stops sending work there straight away
+      await db.query(
+        `INSERT INTO ai_health (provider, last_error, last_error_at, credit_out, error_count) VALUES ($1, $2, $3, $4, 1)
+         ON CONFLICT (provider) DO UPDATE SET last_error = $2, last_error_at = $3, credit_out = $4, error_count = ai_health.error_count + 1`,
+        [provider, message, now, credit],
+      );
+    }
+  } catch {
+    /* health is best effort; never block an answer on it */
+  }
+}
+
+/** The provider for this request (async: reads the owner's choice). */
+export async function liveProvider(env, task) {
+  if (!dbConfigured()) return getProvider(env, task);
+  const db = getDb();
+  const { choice, down } = await load(db);
+  return resolveProvider(env, task, choice, { down, onResult: (id, ok, err) => recordResult(db, id, ok, err) });
+}
+
+/** Everything the owner's AI panel shows. */
+export async function aiStatus(env) {
+  const db = getDb();
+  await ensureSchema(db);
+  const [setting] = await db.query(`SELECT value, updated_at FROM app_settings WHERE key = 'ai'`);
+  const health = await db.query(`SELECT * FROM ai_health`);
+  const byId = Object.fromEntries(health.map((h) => [h.provider, h]));
+  const down = downFrom(health);
+  const providers = await Promise.all(
+    SWITCHABLE.map(async (p) => {
+      const h = byId[p.id] || {};
+      let balance = null;
+      if (p.id === 'deepseek' && env.DEEPSEEK_API_KEY) {
+        try {
+          balance = await providerById('deepseek', env).balance();
+        } catch {
+          balance = null;
+        }
+      }
+      return {
+        id: p.id,
+        label: p.label,
+        keyName: p.key,
+        configured: Boolean(env[p.key]),
+        model: env[p.key] ? providerById(p.id, env)?.model || null : null,
+        lastOk: Number(h.last_ok) || null,
+        lastError: h.last_error || null,
+        lastErrorAt: Number(h.last_error_at) || null,
+        creditOut: Boolean(h.credit_out),
+        okCount: Number(h.ok_count) || 0,
+        errorCount: Number(h.error_count) || 0,
+        skipping: down.has(p.id),
+        balance,
+      };
+    }),
+  );
+  const fallbackDefault = getProvider(env, 'chat');
+  return {
+    choice: setting?.value || null,
+    updatedAt: Number(setting?.updated_at) || null,
+    envDefault: fallbackDefault.id === 'openai-compatible' ? 'openai' : fallbackDefault.id,
+    providers,
+  };
+}
+
+export async function saveChoice(env, { primary, order }) {
+  const ids = SWITCHABLE.map((p) => p.id);
+  if (!ids.includes(primary)) throw Object.assign(new Error('Unknown provider.'), { status: 400 });
+  if (!env[SWITCHABLE.find((p) => p.id === primary).key]) throw Object.assign(new Error(`Add ${SWITCHABLE.find((p) => p.id === primary).key} in Vercel first.`), { status: 400 });
+  const clean = (Array.isArray(order) ? order : []).filter((x) => ids.includes(x) && x !== primary);
+  const db = getDb();
+  await ensureSchema(db);
+  await db.query(
+    `INSERT INTO app_settings (key, value, updated_at) VALUES ('ai', $1, $2) ON CONFLICT (key) DO UPDATE SET value = $1, updated_at = $2`,
+    [JSON.stringify({ primary, order: clean }), Date.now()],
+  );
+  invalidateAiCache();
+  return { primary, order: clean };
+}

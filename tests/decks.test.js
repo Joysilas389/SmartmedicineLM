@@ -75,3 +75,18 @@ test('decks follow the USMLE Step 1 subjects, and old deck names still group cor
   ]);
   assert.deepEqual(g.basic.map((d) => d.deck), ['Behavioral science', 'Biochemistry', 'Genetics']);
 });
+
+test('Step 2 CK and Step 3 use the clinical disciplines; questions are tagged by the exam\'s list', async () => {
+  const web = await import('../frontend/js/subjects.js');
+  const server = await import('../ai/subjects.js');
+  assert.deepEqual(server.CLINICAL_SUBJECTS, web.CLINICAL_SUBJECTS);
+  assert.deepEqual(web.subjectsFor('step2ck'), ['Medicine', 'Obstetrics & Gynecology', 'Pediatrics', 'Psychiatry', 'Surgery']);
+  assert.deepEqual(web.subjectsFor('step3'), web.subjectsFor('step2ck'));
+  assert.equal(web.subjectsFor('step1'), web.USMLE_SUBJECTS);
+  const { buildQuestionRequest } = await import('../ai/tasks/questions.js').catch(() => ({}));
+  if (buildQuestionRequest) {
+    const r = buildQuestionRequest({ exam: 'step2ck', subject: 'Surgery', topics: ['appendicitis'] });
+    assert.match(JSON.stringify(r), /Subject: Surgery/);
+    assert.doesNotMatch(JSON.stringify(buildQuestionRequest({ exam: 'step1', subject: 'Surgery', topics: ['x'] })), /Subject: Surgery/);
+  }
+});

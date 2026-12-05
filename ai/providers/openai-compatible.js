@@ -5,11 +5,13 @@ import { ProviderError, sseToText, streamToString, upstreamError, postWithFallba
  * OpenAI, Groq, OpenRouter, Together, DeepInfra, a self-hosted vLLM server,
  * or Ollama (http://host:11434/v1). This is the path to open-weight models (spec §39).
  */
-export function createOpenAICompatibleProvider(env) {
-  const apiKey = env.OPENAI_API_KEY;
-  const model = env.OPENAI_MODEL || 'gpt-4o-mini';
-  const baseUrl = (env.OPENAI_BASE_URL || 'https://api.openai.com/v1').replace(/\/$/, '');
-  const supportsVision = String(env.OPENAI_VISION ?? 'true').toLowerCase() !== 'false';
+export function createOpenAICompatibleProvider(env, opts = {}) {
+  const apiKey = opts.apiKey ?? env.OPENAI_API_KEY;
+  const model = opts.model || env.OPENAI_MODEL || 'gpt-4o-mini';
+  const baseUrl = (opts.baseUrl || env.OPENAI_BASE_URL || 'https://api.openai.com/v1').replace(/\/$/, '');
+  const supportsVision = opts.vision ?? String(env.OPENAI_VISION ?? 'true').toLowerCase() !== 'false';
+  const maxOutput = opts.maxOutput || Number(env.OPENAI_MAX_OUTPUT) || 16000; // the model's own ceiling for one answer
+  const label = opts.label || 'Model API';
 
   const toOpenAI = (system, messages) => [
     { role: 'system', content: system },
@@ -35,12 +37,12 @@ export function createOpenAICompatibleProvider(env) {
 
   async function stream({ system, messages, maxTokens = 4000, temperature = 0.4 }) {
     if (!apiKey && !/localhost|127\.0\.0\.1/.test(baseUrl))
-      throw new ProviderError('OPENAI_API_KEY is not set.', 500);
+      throw new ProviderError(`${opts.keyName || 'OPENAI_API_KEY'} is not set.`, 500);
     const res = await postWithFallback(
       `${baseUrl}/chat/completions`,
       headers(),
-      { model, stream: true, temperature, max_tokens: maxTokens, messages: toOpenAI(system, messages) },
-      'Model API',
+      { model, stream: true, temperature, max_tokens: Math.min(maxTokens, maxOutput), messages: toOpenAI(system, messages) },
+      label,
     );
     let wroteText = false;
     return sseToText(res.body, (evt) => {
@@ -55,9 +57,10 @@ export function createOpenAICompatibleProvider(env) {
   }
 
   return {
-    id: 'openai-compatible',
-    name: 'OpenAI-compatible',
+    id: opts.id || 'openai-compatible',
+    name: opts.name || 'OpenAI-compatible',
     model,
+    maxOutput,
     supportsVision,
     configured: Boolean(apiKey),
     stream,

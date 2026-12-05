@@ -20,7 +20,6 @@ const DEFAULTS = {
   knowledgeMode: 'hybrid',
   webMode: 'fallback', // web evidence: off | fallback (only when the library has nothing) | always
   theme: 'auto',
-  ghanaContext: false,
   exam: 'step1',
   level: 'auto',
   rotation: 'none',

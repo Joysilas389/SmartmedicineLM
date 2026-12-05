@@ -89,7 +89,6 @@ export const ACTIVE_RECALL_END = `Finish with an "Active recall" section of thre
 
 export const SAFETY = `You are an educational tool. If the learner describes a real patient and asks what to do, teach the reasoning but state briefly that this does not replace clinical judgement, local guidelines or senior review.`;
 
-export const GHANA = `Where it adds value, add a short "In a resource-limited setting" note (for example Ghana): affordable investigations, delayed presentations, common local differentials, practical constraints. Keep standard USMLE teaching unchanged.`;
 
 export function layersFor(policy, exam = 'step1') {
   exam = examOf(exam);

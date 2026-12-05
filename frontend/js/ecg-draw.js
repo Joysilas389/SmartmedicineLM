@@ -107,7 +107,7 @@ export function normalBeatSvg() {
   const pT = r.p.find((x) => x < b.t0 && x > b.t0 - 0.4);
   const tT = b.t0 + b.qt - 0.1;
   const lab = (x, y, ty, text, sub) =>
-    `<line x1="${x}" y1="${y + 18}" x2="${x}" y2="${ty - 6}" class="eg-lead-line" marker-end="url(#nbArrow)"/><text x="${x}" y="${y}" text-anchor="middle" class="nb-t">${text}</text><text x="${x}" y="${y + 14}" text-anchor="middle" class="nb-s">${sub}</text>`;
+    `<line x1="${x}" y1="${y + 22}" x2="${x}" y2="${ty - 6}" class="eg-lead-line" marker-end="url(#nbArrow)"/><text x="${x}" y="${y}" text-anchor="middle" class="nb-t">${text}</text><text x="${x}" y="${y + 17}" text-anchor="middle" class="nb-s">${sub}</text>`;
   const span = (a, z, y, text) => `<path d="M${a} ${y - 5} v10 M${a} ${y} H${z} M${z} ${y - 5} v10" class="eg-span"/><text x="${(a + z) / 2}" y="${y + 16}" text-anchor="middle" class="nb-s">${text}</text>`;
   return `<svg viewBox="0 0 ${W} ${H}" class="nb-svg" role="img" aria-label="One normal heartbeat, labelled">
     <defs><marker id="nbArrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0,0 L10,5 L0,10 z" class="eg-ah"/></marker></defs>

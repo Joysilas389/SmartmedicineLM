@@ -1,6 +1,7 @@
 /*
- * The USMLE Step 1 subjects, grouped the way major question banks (UWorld and others) list
- * them. Used for flashcard decks and to focus generated questions. Kept identical to
+ * USMLE subjects, grouped the way major question banks (UWorld and others) list them.
+ * Step 1 is organised by basic-science subject; Step 2 CK and Step 3 by clinical discipline.
+ * Used for flashcard decks and to focus generated questions. Kept identical to
  * ai/subjects.js (a test checks they match).
  */
 export const USMLE_SUBJECTS = [
@@ -18,3 +19,14 @@ export const USMLE_SUBJECTS = [
   'Pharmacology',
   'Physiology',
 ];
+
+/** Step 2 CK and Step 3 share the same clinical disciplines. */
+export const CLINICAL_SUBJECTS = ['Medicine', 'Obstetrics & Gynecology', 'Pediatrics', 'Psychiatry', 'Surgery'];
+
+export const SUBJECTS_BY_EXAM = { step1: USMLE_SUBJECTS, step2ck: CLINICAL_SUBJECTS, step3: CLINICAL_SUBJECTS };
+
+/** The subject list for an exam key (Step 1 when unknown). */
+export const subjectsFor = (exam) => SUBJECTS_BY_EXAM[exam] || USMLE_SUBJECTS;
+
+/** Every subject any exam uses (for reading back saved questions). */
+export const ALL_SUBJECTS = [...USMLE_SUBJECTS, ...CLINICAL_SUBJECTS.filter((s) => !USMLE_SUBJECTS.includes(s))];
