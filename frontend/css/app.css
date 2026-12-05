@@ -1314,3 +1314,32 @@ html.theme-fade, html.theme-fade body, html.theme-fade .card, html.theme-fade .v
 .gps-chip { display: inline-flex; align-items: center; gap: 5px; padding: 2px 8px; border-radius: 999px; background: var(--sm-panel); font-size: .78rem; max-width: 100%; }
 @media (max-width: 720px) { .gps-sheet { left: 0; right: 0; bottom: 0; width: auto; border-radius: 18px 18px 0 0; padding-bottom: calc(14px + env(safe-area-inset-bottom)); } }
 @media (prefers-reduced-motion: reduce) { .gps-crack-ring { animation: none; } }
+
+/* ---------- Case simulator: Talk to the patient ---------- */
+.sim-modes { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 8px; }
+.sim-mode { display: flex; gap: 10px; align-items: flex-start; padding: 12px 14px; border: 1px solid var(--sm-rule); border-radius: 14px; background: var(--sm-paper); cursor: pointer; }
+.sim-mode:has(input:checked) { border-color: var(--sm-hema); box-shadow: 0 0 0 3px var(--sm-hema-soft); }
+.sim-mode input { margin-top: 4px; flex: 0 0 auto; }
+.sim-mode span { display: grid; gap: 2px; min-width: 0; } .sim-mode small { color: var(--sm-muted); font-size: .82rem; }
+.sim-say { display: grid; gap: 2px; max-width: 86%; padding: 8px 12px; border-radius: 14px; margin: 6px 0; font-size: .92rem; position: relative; }
+.sim-say small { font-size: .72rem; color: var(--sm-muted); }
+.sim-say.me { margin-left: auto; background: var(--sm-hema); color: #fff; border-bottom-right-radius: 4px; }
+.sim-say.patient { background: var(--sm-panel); border-bottom-left-radius: 4px; padding-right: 36px; }
+.sim-say.exam { background: var(--sm-anchor-soft); border-bottom-left-radius: 4px; }
+.sim-say.nurse { background: var(--sm-amber-soft); border-bottom-left-radius: 4px; }
+.sim-hear { position: absolute; right: 6px; top: 6px; }
+.sim-talk { padding: 12px; border: 1px solid var(--sm-rule); border-radius: 14px; background: var(--sm-paper); margin-bottom: 10px; display: grid; gap: 8px; }
+.sim-ask-row { display: flex; gap: 6px; } .sim-ask-row input { flex: 1 1 auto; min-width: 0; }
+#simMic.listening { background: var(--sm-eosin); color: #fff; animation: gps-crack 1.2s ease-in-out infinite; }
+.sim-commit input { max-width: 520px; }
+.sim-verdict { padding: 10px 12px; border-radius: 12px; margin: 8px 0; }
+.sim-verdict p { margin: 4px 0 0; font-size: .9rem; } .sim-verdict span { color: var(--sm-muted); font-size: .88rem; }
+.sim-verdict.v-correct { background: var(--sm-green-soft); } .sim-verdict.v-correct b { color: var(--sm-green); }
+.sim-verdict.v-partly-correct { background: var(--sm-amber-soft); } .sim-verdict.v-partly-correct b { color: var(--sm-amber); }
+.sim-verdict.v-incorrect, .sim-verdict.v-not-given { background: var(--sm-eosin-soft); } .sim-verdict.v-incorrect b, .sim-verdict.v-not-given b { color: var(--sm-eosin); }
+.sim-replay { padding-left: 0; list-style: none; counter-reset: rp; display: grid; gap: 8px; }
+.sim-replay li { counter-increment: rp; display: grid; gap: 2px; padding: 8px 12px 8px 40px; border-radius: 12px; border: 1px solid var(--sm-rule); position: relative; font-size: .9rem; }
+.sim-replay li::before { content: counter(rp); position: absolute; left: 10px; top: 8px; width: 22px; height: 22px; border-radius: 50%; display: grid; place-content: center; font-size: .75rem; font-weight: 700; background: var(--sm-green-soft); color: var(--sm-green); }
+.sim-replay li.off { border-color: color-mix(in srgb, var(--sm-eosin) 40%, transparent); }
+.sim-replay li.off::before { background: var(--sm-eosin-soft); color: var(--sm-eosin); }
+.sim-replay span { color: var(--sm-ink); } .sim-replay em { color: var(--sm-muted); font-style: normal; font-size: .84rem; }

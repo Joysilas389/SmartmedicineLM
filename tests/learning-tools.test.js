@@ -4,7 +4,7 @@ import { p50, saturation, o2Content, O2_DEFAULTS, pvState, pvLoop, PV_DEFAULTS, 
 import { renderStrip, ventricularRate, normaliseSpec } from '../frontend/js/ecg-gen.js';
 import { CALCS, cleanValues, problemFrom, checkAnswer } from '../frontend/js/calc.js';
 import { splitSentences, parseErrors, matchErrors, gradeSpot } from '../frontend/js/spot-pure.js';
-import { parseJsonObject, validatePairs, pairToCard, validateSimState, validateDebrief, validateDialogue, vitalFlag, validateEcgCase, validatePhysioScenario, cleanPhysioParams } from '../frontend/js/ai-tasks.js';
+import { parseJsonObject, validatePairs, pairToCard, validateSimState, validateDebrief, validateAsk, validateDialogue, vitalFlag, validateEcgCase, validatePhysioScenario, cleanPhysioParams } from '../frontend/js/ai-tasks.js';
 import { lessonForDialogue } from '../frontend/js/dialogue-pure.js';
 import { buildPairsRequest, buildSimRequest, buildDialogueRequest, buildEcgRequest, buildPhysioRequest, buildCalcRequest, TOOL_TASKS } from '../ai/tasks/tools.js';
 import { buildTeachingRequest } from '../ai/teacher/controller.js';
@@ -227,4 +227,29 @@ test('donate link accepts only Paystack payment pages', () => {
   assert.equal(donateUrl({ PAYSTACK_DONATE_URL: 'https://paystack.com.evil.example/pay/x' }), null);
   assert.equal(donateUrl({ PAYSTACK_DONATE_URL: 'https://example.com/pay/x' }), null);
   assert.equal(donateUrl({ PAYSTACK_DONATE_URL: 'not a url' }), null);
+});
+
+test('case simulator: talk to the patient (ask turn, interview start, committed diagnosis)', () => {
+  const h = [{ role: 'assistant', content: '{"title":"Chest pain"}' }];
+  const ask = buildSimRequest({ turn: 'ask', mode: 'interview', question: 'When did the pain start?', history: h });
+  assert.ok(!ask.error);
+  assert.match(ask.messages.at(-1).content, /When did the pain start\?/);
+  assert.equal(ask.maxTokens, 600);
+  assert.ok(buildSimRequest({ turn: 'ask', question: '  ', history: h }).error, 'an empty question is refused');
+  const start = buildSimRequest({ turn: 'start', mode: 'interview' });
+  assert.match(start.messages.at(-1).content, /own words/);
+  assert.doesNotMatch(buildSimRequest({ turn: 'start', mode: 'full' }).messages.at(-1).content, /own words/);
+  const end = buildSimRequest({ turn: 'end', diagnosis: 'Inferior STEMI', plan: 'Cath lab', history: h });
+  assert.match(end.messages.at(-1).content, /Inferior STEMI/);
+  assert.match(end.messages.at(-1).content, /history_missed/);
+
+  assert.deepEqual(validateAsk({ speaker: 'patient', reply: 'About two hours ago.', clock: 3 }), { speaker: 'patient', reply: 'About two hours ago.', clock: 3 });
+  assert.equal(validateAsk({ speaker: 'robot', reply: 'Hi' }).speaker, 'patient');
+  assert.equal(validateAsk({ reply: '' }), null);
+
+  const d = validateDebrief({ diagnosis: 'STEMI', your_diagnosis: 'Partly Correct', history_asked: ['Onset'], history_missed: ['Radiation'], reasoning: [{ step: 'Asked onset', learned: '2 h', note: 'on track' }, { learned: 'no step' }] });
+  assert.equal(d.yourDiagnosis, 'partly correct');
+  assert.deepEqual(d.historyMissed, ['Radiation']);
+  assert.equal(d.reasoning.length, 1);
+  assert.equal(validateDebrief({ diagnosis: 'X', your_diagnosis: 'maybe' }).yourDiagnosis, null);
 });
