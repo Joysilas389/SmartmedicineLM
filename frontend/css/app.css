@@ -1215,3 +1215,10 @@ button, a, .btn, [role="button"], input[type="checkbox"], input[type="radio"], l
 .acc-code > div { display: grid; gap: 2px; min-width: 0; }
 .acc-code b { font: 700 1.6rem/1.1 ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: .08em; color: var(--sm-hema); }
 .acc-code small { color: var(--sm-muted); font-size: .8rem; }
+
+/* Learn: on phones the topic box gets its own line, the two buttons share the line below */
+@media (max-width: 600px) {
+  .learn-custom { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .learn-custom > .form-control { grid-column: 1 / -1; width: 100%; border-radius: var(--bs-border-radius) !important; }
+  .learn-custom > .btn { border-radius: var(--bs-border-radius) !important; margin-left: 0 !important; white-space: nowrap; }
+}
