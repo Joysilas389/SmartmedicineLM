@@ -61,3 +61,13 @@ test('health: skip a provider that is out of credit (30 min) or just failed (5 m
   ];
   assert.deepEqual([...downFrom(rows, now)], ['deepseek'], 'failed long enough ago or recovered since: back in rotation');
 });
+
+test('Illustrated notes are drawn by Claude unless the owner turns that off', async () => {
+  const { choiceFor } = await import('../api/_ai.js');
+  const env = { ANTHROPIC_API_KEY: 'a', DEEPSEEK_API_KEY: 'd' };
+  const ds = { primary: 'deepseek', order: [] };
+  assert.deepEqual(choiceFor(ds, env, { drawing: true }), { primary: 'anthropic', order: ['deepseek'] });
+  assert.equal(choiceFor(ds, env, { drawing: false }), ds, 'text answers stay on DeepSeek');
+  assert.equal(choiceFor({ ...ds, drawWithClaude: false }, env, { drawing: true }).primary, 'deepseek', 'owner switched it off');
+  assert.equal(choiceFor(ds, { DEEPSEEK_API_KEY: 'd' }, { drawing: true }).primary, 'deepseek', 'no Claude key: unchanged');
+});

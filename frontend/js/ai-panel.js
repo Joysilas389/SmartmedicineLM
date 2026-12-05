@@ -48,12 +48,14 @@ export async function renderAiPanel(box) {
         </label>`;
       })
       .join('')}</div>
+    ${active !== 'anthropic' && data.providers.find((p) => p.id === 'anthropic')?.configured ? `<label class="ai-draw"><span><b>Draw Illustrated notes with Claude</b><small>Claude draws far clearer medical illustrations. Only Illustrated notes use it; everything else stays on ${escapeHtml(data.providers.find((p) => p.id === active)?.label || 'your choice')}. Drawings cost more than text.</small></span>
+      <span class="form-check form-switch m-0"><input class="form-check-input" type="checkbox" role="switch" id="aiDraw" ${data.choice?.drawWithClaude !== false ? 'checked' : ''}></span></label>` : ''}
     <p class="small text-body-secondary mt-2 mb-0"><i class="bi bi-info-circle me-1"></i>DeepSeek shows its live balance here. Claude and OpenAI don't publish balances to apps, so check them on <a href="https://console.anthropic.com/settings/billing" target="_blank" rel="noopener noreferrer">console.anthropic.com</a> and <a href="https://platform.openai.com/settings/organization/billing" target="_blank" rel="noopener noreferrer">platform.openai.com</a>; "Out of credit" appears here the moment one runs dry. DeepSeek cannot read images, so image questions always go to Claude or OpenAI.</p>`;
   box.querySelectorAll('input[name="aiPrimary"]').forEach((r) =>
     r.addEventListener('change', async () => {
       box.querySelectorAll('input[name="aiPrimary"]').forEach((x) => (x.disabled = true));
       try {
-        const res = await fetch('/api/ai-settings', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ primary: r.value, order: data.choice?.order || [] }) });
+        const res = await fetch('/api/ai-settings', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ primary: r.value, order: data.choice?.order || [], drawWithClaude: data.choice?.drawWithClaude !== false }) });
         const j = await res.json();
         if (!res.ok) throw new Error(j.error || 'Could not switch.');
         toast(`Switched. ${data.providers.find((p) => p.id === r.value)?.label} now answers for everyone.`, 'success');
@@ -63,4 +65,15 @@ export async function renderAiPanel(box) {
       renderAiPanel(box);
     }),
   );
+  box.querySelector('#aiDraw')?.addEventListener('change', async (e) => {
+    try {
+      const res = await fetch('/api/ai-settings', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ primary: active, order: data.choice?.order || [], drawWithClaude: e.target.checked }) });
+      const j = await res.json();
+      if (!res.ok) throw new Error(j.error || 'Could not save.');
+      toast(e.target.checked ? 'Illustrated notes will be drawn by Claude.' : `Illustrated notes will use ${data.providers.find((p) => p.id === active)?.label}.`, 'success');
+    } catch (err) {
+      e.target.checked = !e.target.checked;
+      toast(err.message, 'danger', 5000);
+    }
+  });
 }

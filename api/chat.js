@@ -69,7 +69,7 @@ export default async function handler(req) {
     return new Response(teaching.refusal, { headers: { ...headers, 'x-source-locked': 'no-support' } });
   }
 
-  let provider = await liveProvider(process.env, 'chat');
+  let provider = await liveProvider(process.env, 'chat', { drawing: teaching.mode === 'booklet' });
   // A text-only model (e.g. MedGemma 27B text) hands image questions to the fallback model.
   if (teaching.messages.at(-1)?.images?.length && !provider.supportsVision && provider.fallbackProvider?.supportsVision)
     provider = provider.fallbackProvider;

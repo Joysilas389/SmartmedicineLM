@@ -69,11 +69,21 @@ export async function recordResult(db, provider, ok, err) {
 }
 
 /** The provider for this request (async: reads the owner's choice). */
-export async function liveProvider(env, task) {
+/**
+ * The choice for one request. Illustrated notes are drawn by Claude when the owner chose another
+ * provider (DeepSeek, OpenAI) and left "Draw illustrations with Claude" on: the drawings are much
+ * better, and the owner's main choice stays the backup.
+ */
+export function choiceFor(choice, env, { drawing = false } = {}) {
+  if (!drawing || !choice?.primary || choice.primary === 'anthropic' || choice.drawWithClaude === false || !env.ANTHROPIC_API_KEY) return choice;
+  return { ...choice, primary: 'anthropic', order: [choice.primary, ...(choice.order || []).filter((x) => x !== 'anthropic')] };
+}
+
+export async function liveProvider(env, task, opts = {}) {
   if (!dbConfigured()) return getProvider(env, task);
   const db = getDb();
   const { choice, down } = await load(db);
-  return resolveProvider(env, task, choice, { down, onResult: (id, ok, err) => recordResult(db, id, ok, err) });
+  return resolveProvider(env, task, choiceFor(choice, env, opts), { down, onResult: (id, ok, err) => recordResult(db, id, ok, err) });
 }
 
 /** Everything the owner's AI panel shows. */
@@ -121,7 +131,7 @@ export async function aiStatus(env) {
   };
 }
 
-export async function saveChoice(env, { primary, order }) {
+export async function saveChoice(env, { primary, order, drawWithClaude }) {
   const ids = SWITCHABLE.map((p) => p.id);
   if (!ids.includes(primary)) throw Object.assign(new Error('Unknown provider.'), { status: 400 });
   if (!env[SWITCHABLE.find((p) => p.id === primary).key]) throw Object.assign(new Error(`Add ${SWITCHABLE.find((p) => p.id === primary).key} in Vercel first.`), { status: 400 });
@@ -130,8 +140,8 @@ export async function saveChoice(env, { primary, order }) {
   await ensureSchema(db);
   await db.query(
     `INSERT INTO app_settings (key, value, updated_at) VALUES ('ai', $1, $2) ON CONFLICT (key) DO UPDATE SET value = $1, updated_at = $2`,
-    [JSON.stringify({ primary, order: clean }), Date.now()],
+    [JSON.stringify({ primary, order: clean, drawWithClaude: drawWithClaude !== false }), Date.now()],
   );
   invalidateAiCache();
-  return { primary, order: clean };
+  return { primary, order: clean, drawWithClaude: drawWithClaude !== false };
 }

@@ -310,6 +310,61 @@ function snapArrowTips(svg, labelBoxes) {
   }
 }
 
+/**
+ * Plain label lines (no arrowhead) that stop in empty space are extended to the nearest
+ * structure in front of them, so "tumour" ends on the tumour, not beside it.
+ */
+function snapLabelLines(svg, labelBoxes) {
+  const vb = svg.viewBox.baseVal;
+  const canvas = vb.width * vb.height;
+  const reach = Math.max(vb.width, vb.height) * 0.12;
+  const shapes = [...svg.querySelectorAll('rect, circle, ellipse, polygon, path')].filter((el) => {
+    if (el.closest('marker, defs') || typeof el.isPointInFill !== 'function') return false;
+    const f = el.getAttribute('fill') ?? el.closest('[fill]')?.getAttribute('fill');
+    if (!f || f === 'none' || f === 'transparent') return false;
+    const b = userBox(svg, el);
+    return b && b.w * b.h < canvas * 0.25; // panels and backgrounds are never the target
+  });
+  const boxes = new Map(shapes.map((el) => [el, userBox(svg, el)]));
+  for (const L of leaders(svg)) {
+    const el = L.el;
+    if (el.getAttribute('marker-end') || el.getAttribute('marker-start') || el.closest('[marker-end], [marker-start]')) continue;
+    const aLabel = labelBoxes.some((lb) => near(L.a, lb, 12));
+    const bLabel = labelBoxes.some((lb) => near(L.b, lb, 12));
+    if (aLabel === bLabel) continue; // a label line has a label at exactly one end
+    const which = aLabel ? 'b' : 'a';
+    const tip = L[which];
+    const from = which === 'b' ? L.a : L.b;
+    const area = (sh) => boxes.get(sh).w * boxes.get(sh).h;
+    const under = shapes.filter((sh) => onShape(svg, sh, boxes.get(sh), tip)).sort((p, q) => area(p) - area(q))[0];
+    const ahead = { x: tip.x - from.x, y: tip.y - from.y };
+    const len = Math.hypot(ahead.x, ahead.y) || 1;
+    if (!under) {
+      const hit = marchToTarget(tip, ahead, (pt) => shapes.some((sh) => onShape(svg, sh, boxes.get(sh), pt)), { maxAhead: reach, step: 2 });
+      if (hit) {
+        setEnd(svg, L, which, hit);
+        continue;
+      }
+    }
+    // Ending in empty space, or only on a big structure (a lumen, an organ) while a much smaller
+    // structure sits close by: the label is meant for the small one.
+    let best = null;
+    for (const sh of shapes) {
+      if (sh === under || (under && area(sh) > area(under) / 5)) continue;
+      const b = boxes.get(sh);
+      const cx = Math.max(b.x, Math.min(tip.x, b.x + b.w));
+      const cy = Math.max(b.y, Math.min(tip.y, b.y + b.h));
+      const d = Math.hypot(cx - tip.x, cy - tip.y);
+      if (d > reach * 1.5 || (best && d >= best.d)) continue;
+      best = { d, sh, b };
+    }
+    if (!best) continue;
+    const c = { x: best.b.x + best.b.w / 2, y: best.b.y + best.b.h / 2 };
+    const p = marchToTarget(tip, { x: c.x - tip.x, y: c.y - tip.y }, (pt) => onShape(svg, best.sh, best.b, pt), { maxAhead: Math.hypot(c.x - tip.x, c.y - tip.y) + 2, step: 1.5 });
+    if (p && len > 4) setEnd(svg, L, which, p);
+  }
+}
+
 function onShape(svg, sh, b, pt) {
   if (!b || !near(pt, b, 1)) return false;
   const p = toLocal(svg, sh, pt.x, pt.y);
@@ -442,6 +497,7 @@ export function repairSvgLayout(svg, { paper = '#fffdf6' } = {}) {
 
   // 3b. arrow tips land exactly on what they point at
   snapArrowTips(svg, items.map((it) => userBox(svg, it.t) || it.box));
+  snapLabelLines(svg, items.map((it) => userBox(svg, it.t) || it.box));
 
   // 4. halo: a label that crosses the drawing stays readable
   for (const it of items) {
