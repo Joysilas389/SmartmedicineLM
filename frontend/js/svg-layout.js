@@ -273,7 +273,7 @@ export function marchToTarget(tip, dir, isOn, { maxAhead = 45, maxBack = 14, ste
  * extended to touch it, and one that runs deep into it is pulled back to its edge. Tips near
  * a label (an arrow pointing at text) and tips with nothing in line ahead are left alone.
  */
-function snapArrowTips(svg, labelBoxes) {
+function snapArrowTips(svg, labelBoxes, attached = new Set()) {
   const vb = svg.viewBox.baseVal;
   const canvas = vb.width * vb.height;
   const shapes = [...svg.querySelectorAll('rect, circle, ellipse, polygon, path')].filter((el) => {
@@ -286,6 +286,7 @@ function snapArrowTips(svg, labelBoxes) {
   const boxes = new Map(shapes.map((el) => [el, userBox(svg, el)]));
   for (const L of leaders(svg)) {
     const el = L.el;
+    if (attached.has(el)) continue;
     const endMarker = el.getAttribute('marker-end') || el.closest('[marker-end]')?.getAttribute('marker-end');
     const startMarker = el.getAttribute('marker-start') || el.closest('[marker-start]')?.getAttribute('marker-start');
     for (const [which, has] of [['b', endMarker], ['a', startMarker]]) {
@@ -311,10 +312,52 @@ function snapArrowTips(svg, labelBoxes) {
 }
 
 /**
+ * Exact pointing: a label line or arrow that names its structure (data-for="tumour", with
+ * id="tumour" on the shape or group) is attached to that structure: its pointing end moves to
+ * the nearest point of the structure on the way from the label, wherever the model left it.
+ * Returns the lines it attached, so the guessing repairs below leave them alone.
+ */
+function attachToTargets(svg) {
+  const done = new Set();
+  for (const L of leaders(svg)) {
+    const id = L.el.getAttribute('data-for') || L.el.closest('[data-for]')?.getAttribute('data-for');
+    if (!id) continue;
+    const target = [...svg.querySelectorAll('[id]')].find((n) => n.id === id);
+    if (!target) continue;
+    const parts = (target.matches('rect, circle, ellipse, polygon, path, polyline, line') ? [target] : [...target.querySelectorAll('rect, circle, ellipse, polygon, path')])
+      .filter((sh) => typeof sh.isPointInFill === 'function')
+      .map((sh) => ({ sh, b: userBox(svg, sh) }))
+      .filter((p) => p.b);
+    if (!parts.length) continue;
+    const tb = userBox(svg, target) || parts[0].b;
+    const c = { x: tb.x + tb.w / 2, y: tb.y + tb.h / 2 };
+    // the label end is the one farther from the structure; the other end is the one that points
+    const da = Math.hypot(L.a.x - c.x, L.a.y - c.y);
+    const db = Math.hypot(L.b.x - c.x, L.b.y - c.y);
+    const which = da > db ? 'b' : 'a';
+    const from = which === 'b' ? L.a : L.b;
+    const on = (pt) => parts.some((p) => onShape(svg, p.sh, p.b, pt));
+    if (on(L[which]) && !on(from)) {
+      done.add(L.el);
+      continue; // already on its structure
+    }
+    const dist = Math.hypot(c.x - from.x, c.y - from.y);
+    const hit = marchToTarget(from, { x: c.x - from.x, y: c.y - from.y }, on, { maxAhead: dist + 4, step: 1 });
+    if (hit) {
+      // one step inside the outline, so a thin line visibly touches the structure
+      const k = 1.5 / (dist || 1);
+      setEnd(svg, L, which, { x: hit.x + (c.x - from.x) * k, y: hit.y + (c.y - from.y) * k });
+    } else setEnd(svg, L, which, c);
+    done.add(L.el);
+  }
+  return done;
+}
+
+/**
  * Plain label lines (no arrowhead) that stop in empty space are extended to the nearest
  * structure in front of them, so "tumour" ends on the tumour, not beside it.
  */
-function snapLabelLines(svg, labelBoxes) {
+function snapLabelLines(svg, labelBoxes, attached = new Set()) {
   const vb = svg.viewBox.baseVal;
   const canvas = vb.width * vb.height;
   const reach = Math.max(vb.width, vb.height) * 0.12;
@@ -328,7 +371,7 @@ function snapLabelLines(svg, labelBoxes) {
   const boxes = new Map(shapes.map((el) => [el, userBox(svg, el)]));
   for (const L of leaders(svg)) {
     const el = L.el;
-    if (el.getAttribute('marker-end') || el.getAttribute('marker-start') || el.closest('[marker-end], [marker-start]')) continue;
+    if (attached.has(el) || el.getAttribute('marker-end') || el.getAttribute('marker-start') || el.closest('[marker-end], [marker-start]')) continue;
     const aLabel = labelBoxes.some((lb) => near(L.a, lb, 12));
     const bLabel = labelBoxes.some((lb) => near(L.b, lb, 12));
     if (aLabel === bLabel) continue; // a label line has a label at exactly one end
@@ -496,8 +539,9 @@ export function repairSvgLayout(svg, { paper = '#fffdf6' } = {}) {
   });
 
   // 3b. arrow tips land exactly on what they point at
-  snapArrowTips(svg, items.map((it) => userBox(svg, it.t) || it.box));
-  snapLabelLines(svg, items.map((it) => userBox(svg, it.t) || it.box));
+  const attached = attachToTargets(svg);
+  snapArrowTips(svg, items.map((it) => userBox(svg, it.t) || it.box), attached);
+  snapLabelLines(svg, items.map((it) => userBox(svg, it.t) || it.box), attached);
 
   // 4. halo: a label that crosses the drawing stays readable
   for (const it of items) {

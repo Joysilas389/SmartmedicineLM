@@ -28,7 +28,8 @@ export function namespaceSvgIds(svg = '', prefix = 'sv') {
   return svg
     .replace(/(\sid\s*=\s*)(["'])([^"']+)\2/g, (_, a, q, id) => `${a}${q}${map(id)}${q}`)
     .replace(/url\(\s*(["']?)#([^"')\s]+)\1\s*\)/g, (_, q, id) => `url(#${map(id)})`)
-    .replace(/((?:xlink:)?href\s*=\s*)(["'])#([^"']+)\2/g, (_, a, q, id) => `${a}${q}#${map(id)}${q}`);
+    .replace(/((?:xlink:)?href\s*=\s*)(["'])#([^"']+)\2/g, (_, a, q, id) => `${a}${q}#${map(id)}${q}`)
+    .replace(/(\sdata-for\s*=\s*)(["'])([^"']+)\2/g, (_, a, q, id) => `${a}${q}${map(id)}${q}`);
 }
 
 /** DOMPurify settings for model-drawn illustrations: shapes, gradients and text only. */
