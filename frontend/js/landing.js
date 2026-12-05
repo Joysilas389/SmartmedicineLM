@@ -19,13 +19,48 @@ const DEMO_A = [
   ['k', 'Exam hook: DKA = high anion gap metabolic acidosis with appropriate respiratory compensation.'],
 ];
 
+/* Five "why" questions for the curtain showcase: question first, then the curtains part on a
+   first-principles answer. Kept short, accurate and in plain words. */
+export const CURTAIN_QA = [
+  {
+    tag: 'Renal',
+    q: 'Why do people with nephrotic syndrome get swollen ankles?',
+    a: 'Albumin leaks out through damaged kidney filters.',
+    why: ['Albumin is the protein that holds water inside blood vessels', 'Less albumin → that pull (oncotic pressure) falls', 'Fluid seeps into the tissues → oedema'],
+  },
+  {
+    tag: 'Pharmacology',
+    q: 'Why do loop diuretics lower potassium?',
+    a: 'More sodium reaches the collecting duct, and it is swapped for potassium there.',
+    why: ['Blocking sodium uptake in the loop sends extra sodium downstream', 'The collecting duct reabsorbs it through sodium channels (helped by aldosterone)', 'Potassium is pushed out into the urine in exchange'],
+  },
+  {
+    tag: 'Physiology',
+    q: 'Why is carbon monoxide deadly when the arterial PO₂ is normal?',
+    a: 'PO₂ measures oxygen dissolved in plasma, not oxygen carried by haemoglobin.',
+    why: ['CO grips haemoglobin over 200 times more tightly than oxygen', 'Less haemoglobin is free to carry oxygen', 'What is carried is released less easily (left shift) → tissues starve'],
+  },
+  {
+    tag: 'Cardiology',
+    q: 'Why does atrial fibrillation cause strokes?',
+    a: 'Quivering atria let blood sit still long enough to clot.',
+    why: ['The atria quiver instead of squeezing', 'Blood pools, especially in the left atrial appendage', 'A clot forms, breaks off and travels to the brain'],
+  },
+  {
+    tag: 'Biochemistry',
+    q: 'Why does vitamin B12 deficiency damage nerves, but folate deficiency does not?',
+    a: 'B12 runs a second enzyme that folate has nothing to do with.',
+    why: ['Both are needed to make DNA → both cause large red cells', 'B12 alone helps methylmalonyl-CoA mutase', 'Without it, methylmalonic acid builds up and myelin is damaged (subacute combined degeneration)'],
+  },
+];
+
 export function renderLanding(el, { onAuth, donate = null } = {}) {
   el.classList.add('landing');
   el.innerHTML = `
   <header class="ld-head" id="ldHead">
     <a class="ld-brand" href="#top" aria-label="SmartMedicineLM">
       <img src="assets/icons/icon.svg" width="30" height="30" alt=""><span>SmartMedicine<span class="lm">LM</span></span></a>
-    <nav class="ld-links" aria-label="Page sections"><a href="#why">Why</a><a href="#how">How it works</a><a href="#subjects">Step 1 · 2 · 3</a><a href="#reviews">Reviews</a></nav>
+    <nav class="ld-links" aria-label="Page sections"><a href="#try">Try it</a><a href="#why">Why</a><a href="#how">How it works</a><a href="#subjects">Step 1 · 2 · 3</a><a href="#reviews">Reviews</a></nav>
     <div class="ld-head-actions">
       <a class="ld-support ${donate ? '' : 'd-none'}" data-donate href="${donate || '#'}" target="_blank" rel="noopener noreferrer" title="Support SmartMedicineLM"><i class="bi bi-heart-fill"></i><span>Support</span></a>
       <button class="btn btn-sm ld-ghost" type="button" data-auth="login">Sign in</button>
@@ -56,9 +91,32 @@ export function renderLanding(el, { onAuth, donate = null } = {}) {
       </div>
     </section>
 
+    <section class="ld-section ld-qa" id="try" aria-labelledby="qaTitle">
+      <div class="ld-kicker reveal">Think first, then see why</div>
+      <h2 class="reveal wipe" id="qaTitle">Every answer comes with the <span class="ld-mark">why</span>.</h2>
+      <div class="qa-stage reveal" id="qaStage" aria-live="polite">
+        <div class="qa-card">
+          <div class="qa-top"><span class="qa-tag" id="qaTag"></span><span class="qa-count" id="qaCount"></span></div>
+          <p class="qa-q" id="qaQ"></p>
+          <div class="qa-window">
+            <div class="qa-answer" id="qaA"></div>
+            <div class="qa-curtain left" aria-hidden="true"></div>
+            <div class="qa-curtain right" aria-hidden="true"></div>
+            <div class="qa-valance" aria-hidden="true"></div>
+            <div class="qa-think" id="qaThink" aria-hidden="true"><span>Think about it…</span><i></i></div>
+          </div>
+          <div class="qa-controls">
+            <div class="qa-dots" id="qaDots" role="tablist" aria-label="Questions"></div>
+            <button type="button" class="qa-btn" id="qaReveal"><i class="bi bi-eye"></i> Reveal now</button>
+          </div>
+        </div>
+      </div>
+      <p class="qa-note reveal"><i class="bi bi-puzzle"></i> <b>Complementary to your question bank.</b> Use SmartMedicineLM to understand the topic, then test yourself with your question bank.</p>
+    </section>
+
     <section class="ld-section ld-why" id="why">
       <div class="ld-kicker reveal">The problem</div>
-      <h2 class="reveal">Most review material is built for <s>memorising</s>,<br>not for understanding.</h2>
+      <h2 class="reveal wipe">Most review material is built for <s>memorising</s>,<br>not for understanding.</h2>
       <div class="ld-cards">
         <article class="ld-card reveal"><i class="bi bi-layers-half"></i><h3>Synthesises dense resources</h3><p>Upload your notes, PDFs and review books. SmartMedicineLM pulls the scattered facts together into one coherent explanation, with page-level citations back to your source.</p></article>
         <article class="ld-card reveal"><i class="bi bi-shield-check"></i><h3>Teaches from sources you control</h3><p>Lock it to your own library, or let it check reputable guidelines and references when your library has nothing on a topic. You always see where each claim comes from.</p></article>
@@ -141,10 +199,12 @@ export function renderLanding(el, { onAuth, donate = null } = {}) {
       <div class="ld-note"><i class="bi bi-info-circle"></i><div>
         <h2 id="disclaimerTitle">Please read</h2>
         <ul>
+          <li><b>A companion to your question bank, not a replacement.</b> SmartMedicineLM is for medical students who want to understand topics from first principles. Its questions and cases are written by AI; for exam readiness, keep testing yourself with an established question bank written and reviewed by physicians.</li>
           <li><b>For education only.</b> SmartMedicineLM helps you learn and revise. It is not medical advice and must not be used to diagnose or treat real patients.</li>
           <li><b>AI can make mistakes.</b> Answers are generated by AI and may be incomplete, out of date or wrong. Check important facts against your textbooks, guidelines and the cited sources, and use "Report an error" when you find one.</li>
           <li><b>Not affiliated.</b> SmartMedicineLM is independent. It is not affiliated with or endorsed by the USMLE program (FSMB and NBME), UWorld or any other question bank or publisher. USMLE is a registered trademark of the FSMB and NBME.</li>
-          <li><b>Your materials stay yours.</b> Upload only content you have the right to use; it is used to teach you, not shown to other learners.</li>
+          <li><b>Answers grounded in sources you control.</b> When you teach from your own library, answers are built from your documents and cite the page, so you can check every point. This makes mistakes much rarer, but not impossible: the AI can still misread or oversimplify, and a source can itself be out of date.</li>
+          <li><b>Your materials stay yours.</b> The original file stays on your device. When you are signed in, the text read from it is saved to your private account so your library works on your other devices, and only the passages needed to answer you are sent to the AI. It is never shown to other learners. Upload only content you have the right to use.</li>
         </ul></div></div>
     </section>
   </main>
@@ -152,7 +212,7 @@ export function renderLanding(el, { onAuth, donate = null } = {}) {
   <footer class="ld-foot">
     <div><b>SmartMedicine<span class="lm">LM</span></b> · learn medicine from first principles</div>
     <div class="ld-foot-links"><a href="#why">Why</a><a href="#how">How it works</a><a data-donate class="${donate ? '' : 'd-none'}" href="${donate || '#'}" target="_blank" rel="noopener noreferrer">Support</a><button type="button" data-auth="login">Sign in</button></div>
-    <p class="ld-disclaimer">An educational tool, not medical advice. AI answers can be wrong; verify with trusted sources. Not affiliated with the USMLE program, NBME, FSMB or UWorld. <a href="#disclaimer">Full disclaimer</a></p>
+    <p class="ld-disclaimer">An educational companion to your question bank, not a replacement and not medical advice. AI answers can be wrong; verify with trusted sources. Not affiliated with the USMLE program, NBME, FSMB or UWorld. <a href="#disclaimer">Full disclaimer</a></p>
     <p class="ld-copy">© <span data-year>${new Date().getFullYear()}</span> SmartMedicineLM. All rights reserved.</p>
   </footer>`;
 
@@ -201,6 +261,7 @@ export function renderLanding(el, { onAuth, donate = null } = {}) {
   wireShare();
   mountMonitor(el.querySelector('#ldMonitor'));
   playDemo(el.querySelector('#ldDemo'), still);
+  playCurtains(el.querySelector('#qaStage'), still);
   refreshInstallButtons();
   fetch('/api/reviews', { cache: 'no-store' })
     .then((r) => (r.ok ? r.json() : { reviews: [] }))
@@ -265,4 +326,68 @@ function playDemo(box, still) {
       while (!alive) await wait(500);
     }
   })();
+}
+
+/* ---- the curtain showcase: a question, a moment to think, then the curtains part ---- */
+function playCurtains(stage, still) {
+  if (!stage) return;
+  const $ = (id) => stage.querySelector(id);
+  const dots = $('#qaDots');
+  let i = 0;
+  let timer = null;
+  let paused = false;
+  let visible = true;
+  dots.innerHTML = CURTAIN_QA.map((x, k) => `<button type="button" role="tab" aria-label="Question ${k + 1}: ${x.tag}" data-qa="${k}"></button>`).join('');
+  const THINK = 3600;
+  const SHOW = 6500;
+  const show = (k, open = false) => {
+    i = (k + CURTAIN_QA.length) % CURTAIN_QA.length;
+    const it = CURTAIN_QA[i];
+    stage.classList.remove('open');
+    stage.classList.add('swap');
+    setTimeout(() => {
+      $('#qaTag').textContent = it.tag;
+      $('#qaCount').textContent = `${i + 1} / ${CURTAIN_QA.length}`;
+      $('#qaQ').textContent = it.q;
+      $('#qaA').innerHTML = `<p class="qa-a-line"><i class="bi bi-check2-circle"></i> ${it.a}</p><ol class="qa-why">${it.why.map((w) => `<li>${w}</li>`).join('')}</ol>`;
+      dots.querySelectorAll('button').forEach((b, n) => b.classList.toggle('on', n === i));
+      stage.classList.remove('swap');
+      if (open || still) stage.classList.add('open');
+    }, still ? 0 : 380);
+  };
+  const cycle = () => {
+    clearTimeout(timer);
+    if (still) return;
+    timer = setTimeout(
+      () => {
+        if (paused || !visible) return cycle();
+        if (!stage.classList.contains('open')) {
+          stage.classList.add('open');
+          cycle();
+        } else {
+          show(i + 1);
+          cycle();
+        }
+      },
+      stage.classList.contains('open') ? SHOW : THINK,
+    );
+  };
+  $('#qaReveal').addEventListener('click', () => {
+    if (stage.classList.contains('open')) show(i + 1);
+    else stage.classList.add('open');
+    cycle();
+  });
+  dots.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-qa]');
+    if (!b) return;
+    show(Number(b.dataset.qa));
+    cycle();
+  });
+  stage.addEventListener('pointerenter', () => (paused = true));
+  stage.addEventListener('pointerleave', () => (paused = false));
+  if ('IntersectionObserver' in window) new IntersectionObserver((es) => (visible = es.some((e) => e.isIntersecting))).observe(stage);
+  const sync = () => ($('#qaReveal').innerHTML = stage.classList.contains('open') ? '<i class="bi bi-arrow-right"></i> Next question' : '<i class="bi bi-eye"></i> Reveal now');
+  new MutationObserver(sync).observe(stage, { attributes: true, attributeFilter: ['class'] });
+  show(0);
+  cycle();
 }
