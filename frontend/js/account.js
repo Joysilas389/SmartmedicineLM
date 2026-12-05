@@ -164,7 +164,8 @@ export function showAuthScreen(mode = 'login', notice = '', { open = true } = {}
   }
   if (!open) return;
   const signup = mode === 'signup';
-  el.dataset.mode = signup ? 'signup' : 'login';
+  const reset = mode === 'reset';
+  el.dataset.mode = signup ? 'signup' : reset ? 'reset' : 'login';
   const modal = $('#authModal');
   const wasOpen = !modal.hidden;
   modal.hidden = false;
@@ -179,34 +180,39 @@ export function showAuthScreen(mode = 'login', notice = '', { open = true } = {}
     <form class="auth-card" id="authForm" novalidate>
       <button type="button" class="btn-close auth-close" data-close-auth aria-label="Close"></button>
       <div ${st()}><div class="auth-brand"><span class="brand-mark"><i class="bi bi-heart-pulse"></i></span><span class="wm">SmartMedicine<span class="text-eosin">LM</span></span></div></div>
-      <h1 class="auth-title st" style="--i:${i++}" id="authTitle">${signup ? 'Create your account' : 'Welcome back'}</h1>
-      <p class="auth-sub st" style="--i:${i++}">${signup ? 'Your lessons, questions, flashcards and progress will sync across your phone and computer.' : 'Sign in to continue learning. Your progress syncs across devices.'}</p>
+      <h1 class="auth-title st" style="--i:${i++}" id="authTitle">${signup ? 'Create your account' : reset ? 'Reset your password' : 'Welcome back'}</h1>
+      <p class="auth-sub st" style="--i:${i++}">${signup ? 'Your lessons, questions, flashcards and progress will sync across your phone and computer.' : reset ? 'Ask the person who invited you for a reset code. It works once, for one hour.' : 'Sign in to continue learning. Your progress syncs across devices.'}</p>
       ${notice ? `<div class="alert alert-warning py-2 small st" style="--i:${i++}">${escapeHtml(notice)}</div>` : ''}
       <div class="alert alert-danger py-2 small" id="authError" hidden></div>
       ${signup ? `<div ${st()}><div class="field"><label class="form-label small" for="authName">Name <span class="text-body-secondary">(optional)</span></label><input class="form-control mb-3" id="authName" autocomplete="name" maxlength="80"></div></div>` : ''}
       <div ${st()}><div class="field"><label class="form-label small" for="authEmail">Email</label>
       <input class="form-control mb-3" id="authEmail" type="email" autocomplete="email" inputmode="email" required></div></div>
-      <div ${st()}><div class="field"><label class="form-label small" for="authPassword">Password</label>
+      ${reset ? `<div ${st()}><div class="field"><label class="form-label small" for="authReset">Reset code</label><input class="form-control mb-3" id="authReset" autocomplete="one-time-code" autocapitalize="characters" placeholder="e.g. K7P-29Q" required></div></div>` : ''}
+      <div ${st()}><div class="field"><label class="form-label small" for="authPassword">${reset ? 'New password' : 'Password'}</label>
       <div class="input-group mb-3">
-        <input class="form-control" id="authPassword" type="password" autocomplete="${signup ? 'new-password' : 'current-password'}" minlength="${signup ? 8 : 1}" required>
+        <input class="form-control" id="authPassword" type="password" autocomplete="${signup || reset ? 'new-password' : 'current-password'}" minlength="${signup || reset ? 8 : 1}" required>
         <button class="btn btn-outline-secondary" type="button" id="authShow" aria-label="Show password"><i class="bi bi-eye"></i></button>
       </div></div>
-      ${signup ? '<div class="auth-strength" aria-hidden="true"><span id="authStrength"></span></div><div class="form-text mb-3" id="authStrengthText">At least 8 characters.</div>' : ''}</div>
+      ${signup || reset ? '<div class="auth-strength" aria-hidden="true"><span id="authStrength"></span></div><div class="form-text mb-3" id="authStrengthText">At least 8 characters.</div>' : '<div class="text-end mt-n2 mb-3"><a href="#" class="small" id="authForgot">Forgot password?</a></div>'}</div>
       ${signup && state.account.signupCode ? `<div ${st()}><label class="form-label small" for="authCode">Sign-up code</label><input class="form-control mb-3" id="authCode" autocomplete="off" required><div class="form-text mt-n2 mb-3">The owner of this site shares this code with invited learners.</div></div>` : ''}
-      <div ${st()}><button class="btn btn-primary w-100" type="submit" id="authSubmit">${signup ? 'Create account' : 'Sign in'}</button></div>
-      <p class="small text-center mt-3 mb-0 st" style="--i:${i++}">${signup ? 'Already have an account?' : 'New here?'} <a href="#" id="authSwitch">${signup ? 'Sign in' : 'Create an account'}</a></p>
+      <div ${st()}><button class="btn btn-primary w-100" type="submit" id="authSubmit">${signup ? 'Create account' : reset ? 'Set new password' : 'Sign in'}</button></div>
+      <p class="small text-center mt-3 mb-0 st" style="--i:${i++}">${reset ? 'Remembered it?' : signup ? 'Already have an account?' : 'New here?'} <a href="#" id="authSwitch">${signup || reset ? 'Sign in' : 'Create an account'}</a></p>
     </form>`;
     $('#authSwitch').addEventListener('click', (e) => {
       e.preventDefault();
-      showAuthScreen(signup ? 'login' : 'signup');
+      showAuthScreen(signup || reset ? 'login' : 'signup');
+    });
+    $('#authForgot')?.addEventListener('click', (e) => {
+      e.preventDefault();
+      showAuthScreen('reset');
     });
     $('#authShow').addEventListener('click', () => {
       const p = $('#authPassword');
       p.type = p.type === 'password' ? 'text' : 'password';
       $('#authShow i').className = p.type === 'password' ? 'bi bi-eye' : 'bi bi-eye-slash';
     });
-    if (signup) $('#authPassword').addEventListener('input', (e) => showStrength(e.target.value));
-    $('#authForm').addEventListener('submit', (e) => submitAuth(e, signup));
+    if (signup || reset) $('#authPassword').addEventListener('input', (e) => showStrength(e.target.value));
+    $('#authForm').addEventListener('submit', (e) => submitAuth(e, signup, reset));
     setTimeout(() => $('#authEmail')?.focus({ preventScroll: true }), 50);
   };
   if (old && wasOpen && !reducedMotion()) {
@@ -261,26 +267,27 @@ function shakeCard() {
   card.classList.add('shake');
 }
 
-async function submitAuth(e, signup) {
+async function submitAuth(e, signup, reset = false) {
   e.preventDefault();
   const err = $('#authError');
   const btn = $('#authSubmit');
   err.hidden = true;
   const body = {
-    action: signup ? 'signup' : 'login',
+    action: signup ? 'signup' : reset ? 'reset' : 'login',
+    code: $('#authReset')?.value.trim(),
     email: $('#authEmail').value.trim(),
     password: $('#authPassword').value,
     name: $('#authName')?.value.trim(),
     signupCode: $('#authCode')?.value.trim(),
   };
-  if (!body.email || !body.password) {
-    err.textContent = 'Enter your email and password.';
+  if (!body.email || !body.password || (reset && !body.code)) {
+    err.textContent = reset ? 'Enter your email, the reset code and a new password.' : 'Enter your email and password.';
     err.hidden = false;
     shakeCard();
     return;
   }
   btn.disabled = true;
-  btn.innerHTML = `<span class="spinner-border spinner-border-sm me-2"></span>${signup ? 'Creating account…' : 'Signing in…'}`;
+  btn.innerHTML = `<span class="spinner-border spinner-border-sm me-2"></span>${signup ? 'Creating account…' : reset ? 'Saving…' : 'Signing in…'}`;
   try {
     const res = await fetch('/api/auth', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
     const j = await res.json().catch(() => ({}));
@@ -291,7 +298,7 @@ async function submitAuth(e, signup) {
     err.hidden = false;
     shakeCard();
     btn.disabled = false;
-    btn.textContent = signup ? 'Create account' : 'Sign in';
+    btn.textContent = signup ? 'Create account' : reset ? 'Set new password' : 'Sign in';
   }
 }
 

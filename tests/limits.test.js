@@ -94,3 +94,36 @@ test('owner endpoint: only the owner, and changes take effect', { skip: !URL_ &&
   assert.equal((await auth(post({ action: 'signup', email: 'c@x.co', password: 'nephron-2026', signupCode: 'grp-2026' }))).status, 403, 'old code stops working');
   assert.equal((await auth(post({ action: 'signup', email: 'c@x.co', password: 'nephron-2026', signupCode: 'new-code-1' }))).status, 200);
 });
+
+test('reset codes: readable, one use, expire, limited guesses', async () => {
+  const { newResetCode, normaliseCode } = await import('../api/_limits.js');
+  const c = newResetCode();
+  assert.match(c, /^[A-HJ-NP-Z2-9]{3}-[A-HJ-NP-Z2-9]{3}$/, 'no 0, O, 1, I or L');
+  assert.equal(normaliseCode(' k7p 29q '), 'K7P29Q', 'typed in any case, with or without the dash');
+});
+
+test('forgot password: the owner creates a code, the learner sets a new password once', { skip: !URL_ && 'TEST_DATABASE_URL not set' }, async () => {
+  const oc = cookieOf(await auth(post({ action: 'login', email: 'owner@example.com', password: 'owner-pass-1' })));
+  const old = cookieOf(await auth(post({ action: 'login', email: 'a@x.co', password: 'nephron-2026' })));
+  const mk = (body, cookie = oc) => access(new Request(HOST + '/api/access', { method: 'POST', headers: { cookie, 'content-type': 'application/json' }, body: JSON.stringify(body) }));
+  assert.equal((await mk({ action: 'reset', email: 'a@x.co' }, old)).status, 403, 'learners cannot create codes');
+  assert.equal((await mk({ action: 'reset', email: 'nobody@x.co' })).status, 404);
+  const { code } = await (await mk({ action: 'reset', email: 'A@X.co' })).json();
+  assert.equal((await auth(post({ action: 'reset', email: 'a@x.co', code: 'AAA-AAA', password: 'brand-new-pass' }))).status, 400, 'wrong code');
+  assert.equal((await auth(post({ action: 'reset', email: 'a@x.co', code, password: 'short' }))).status, 400, 'weak password');
+  const ok = await auth(post({ action: 'reset', email: 'a@x.co', code: code.toLowerCase().replace('-', ''), password: 'brand-new-pass' }));
+  assert.equal(ok.status, 200);
+  assert.equal((await ok.json()).user.email, 'a@x.co', 'signed straight in');
+  assert.equal((await auth(post({ action: 'reset', email: 'a@x.co', code, password: 'another-pass-9' }))).status, 400, 'one use only');
+  assert.equal((await auth(post({ action: 'login', email: 'a@x.co', password: 'brand-new-pass' }))).status, 200);
+  assert.equal((await auth(post({ action: 'login', email: 'a@x.co', password: 'nephron-2026' }))).status, 401, 'old password gone');
+  assert.equal((await (await auth(new Request(HOST + '/api/auth', { headers: { cookie: old } }))).json()).user, null, 'other sessions signed out');
+  // guesses are limited
+  const { code: c2 } = await (await mk({ action: 'reset', email: 'a@x.co' })).json();
+  for (let i = 0; i < 5; i++) await auth(post({ action: 'reset', email: 'a@x.co', code: 'ZZZ-ZZZ', password: 'brand-new-pass' }));
+  assert.equal((await auth(post({ action: 'reset', email: 'a@x.co', code: c2, password: 'brand-new-pass' }))).status, 400, 'blocked after 5 wrong tries');
+  // expired
+  const { code: c3 } = await (await mk({ action: 'reset', email: 'a@x.co' })).json();
+  await pool.query(`UPDATE password_resets SET expires_at = now() - interval '1 minute'`);
+  assert.equal((await auth(post({ action: 'reset', email: 'a@x.co', code: c3, password: 'brand-new-pass' }))).status, 400, 'expired');
+});

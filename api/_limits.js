@@ -70,3 +70,51 @@ export async function spendOne(db, user, env = process.env) {
     code: 'DAILY_LIMIT',
   };
 }
+
+/* ------------------------------ owner-assisted password reset ------------------------------ */
+// No 0/O or 1/I/L, so a code read out or typed from WhatsApp is never ambiguous.
+const ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+export const RESET_MINUTES = 60;
+export const RESET_ATTEMPTS = 5;
+
+export function newResetCode(rand = () => crypto.getRandomValues(new Uint32Array(1))[0]) {
+  let s = '';
+  for (let i = 0; i < 6; i++) s += ALPHABET[rand() % ALPHABET.length];
+  return `${s.slice(0, 3)}-${s.slice(3)}`;
+}
+
+export const normaliseCode = (c) => String(c || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+
+export async function hashResetCode(userId, code) {
+  const data = new TextEncoder().encode(`${userId}:${normaliseCode(code)}`);
+  return [...new Uint8Array(await crypto.subtle.digest('SHA-256', data))].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+/** Creates (or replaces) a one-time reset code for this email. Returns { code, expiresAt } or null. */
+export async function createReset(db, email) {
+  const [user] = await db.query('SELECT id FROM users WHERE email = $1', [String(email || '').trim().toLowerCase()]);
+  if (!user) return null;
+  const code = newResetCode();
+  const expiresAt = new Date(Date.now() + RESET_MINUTES * 60000);
+  await db.query(
+    `INSERT INTO password_resets (user_id, code_hash, expires_at, attempts) VALUES ($1, $2, $3, 0)
+     ON CONFLICT (user_id) DO UPDATE SET code_hash = $2, expires_at = $3, attempts = 0`,
+    [user.id, await hashResetCode(user.id, code), expiresAt.toISOString()],
+  );
+  return { code, expiresAt: expiresAt.getTime() };
+}
+
+/** Checks a reset code. Returns the user row when it is right; otherwise { error }. One use only. */
+export async function useReset(db, email, code) {
+  const wrong = { error: 'That email and reset code do not match. Ask for a new code if it has expired.' };
+  const [user] = await db.query('SELECT * FROM users WHERE email = $1', [String(email || '').trim().toLowerCase()]);
+  if (!user) return wrong;
+  const [r] = await db.query('SELECT * FROM password_resets WHERE user_id = $1', [user.id]);
+  if (!r || new Date(r.expires_at) < new Date() || r.attempts >= RESET_ATTEMPTS) return wrong;
+  if (r.code_hash !== (await hashResetCode(user.id, code))) {
+    await db.query('UPDATE password_resets SET attempts = attempts + 1 WHERE user_id = $1', [user.id]);
+    return wrong;
+  }
+  await db.query('DELETE FROM password_resets WHERE user_id = $1', [user.id]);
+  return { user };
+}

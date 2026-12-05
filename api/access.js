@@ -6,7 +6,7 @@ import { json } from './_http.js';
 import { authEnabled, currentUser } from './_auth.js';
 import { isOwner } from './_feedback.js';
 import { getDb, ensureSchema } from './_db.js';
-import { loadAccess, invalidateAccess, today, DEFAULT_DAILY } from './_limits.js';
+import { loadAccess, invalidateAccess, today, DEFAULT_DAILY, createReset } from './_limits.js';
 
 export const config = { runtime: 'edge' };
 
@@ -46,7 +46,14 @@ export default async function handler(req) {
   const db = getDb();
   await ensureSchema(db);
   if (req.method === 'GET') return json(await status(db));
-  if (req.method !== 'PUT') return json({ error: 'Use GET or PUT.' }, 405);
+  if (req.method === 'POST') {
+    const body = await req.json().catch(() => ({}));
+    if (body?.action !== 'reset') return json({ error: 'Unknown action.' }, 400);
+    const r = await createReset(db, body.email);
+    if (!r) return json({ error: 'No account uses that email.' }, 404);
+    return json({ ok: true, ...r });
+  }
+  if (req.method !== 'PUT') return json({ error: 'Use GET, POST or PUT.' }, 405);
   const body = await req.json().catch(() => ({}));
   const [row] = await db.query(`SELECT value FROM app_settings WHERE key = 'access'`);
   const next = { ...(row?.value || {}) };
