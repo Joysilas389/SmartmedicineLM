@@ -75,7 +75,6 @@ export function renderSettings() {
       ${row('setDepth', 'Default depth', 'Used when a full lesson is requested.',
         select('setDepth', s.depth, [['quick', 'Quick'], ['standard', 'Standard'], ['deep', 'Deep'], ['comprehensive', 'Comprehensive']]))}
       ${row('setAutoCards', 'Add lesson flashcards to my deck automatically', 'Cards at the end of an answer go straight into Flashcards (duplicates are skipped). Turn off to add them yourself with "Add to my deck".', toggle('setAutoCards', s.autoAddCards !== false))}
-      ${row('setGhana', 'Ghana / resource-limited context', 'Adds local differentials and practical constraints when relevant. Never changes standard USMLE teaching.', toggle('setGhana', s.ghanaContext))}
       <details class="settings-more">
         <summary>More teaching options</summary>
         ${row('setMode', 'Response mode', 'Auto adapts to how you ask (short question, from zero, review, test me).',
@@ -194,7 +193,6 @@ export function renderSettings() {
     e.target.disabled = false;
   });
   on('setDepth', 'change', (e) => saveSettings({ depth: e.target.value }));
-  on('setGhana', 'change', (e) => saveSettings({ ghanaContext: e.target.checked }));
   on('setKnow', 'change', (e) => saveSettings({ knowledgeMode: e.target.value }));
   on('setK', 'change', (e) => saveSettings({ retrievalK: Number(e.target.value) }));
   on('setSem', 'change', (e) => {

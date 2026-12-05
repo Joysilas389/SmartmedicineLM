@@ -133,3 +133,15 @@ export function selectDialog(title, label, options, value = '') {
     collect: () => document.getElementById('dlgSelect').value,
   });
 }
+
+/**
+ * Placeholder shapes shown instantly while content loads (instead of a spinner): the layout
+ * appears at once and fills in, which feels much faster. Kinds: 'page', 'strip', 'lines'.
+ */
+export function skeleton(kind = 'page', label = '') {
+  const lines = (n, w = [92, 78, 85, 64]) => Array.from({ length: n }, (_, i) => `<span class="sk sk-line" style="width:${w[i % w.length]}%"></span>`).join('');
+  const say = label ? `<span class="sk-label" role="status">${label.replace(/[<>&]/g, '')}</span>` : '<span class="visually-hidden" role="status">Loading…</span>';
+  if (kind === 'strip') return `<div class="sk-wrap" aria-busy="true">${say}<span class="sk sk-line" style="width:88%"></span><span class="sk sk-strip"></span>${lines(2)}<div class="sk-grid">${'<span class="sk sk-btn"></span>'.repeat(4)}</div></div>`;
+  if (kind === 'lines') return `<div class="sk-wrap" aria-busy="true">${say}${lines(4)}</div>`;
+  return `<div class="sk-wrap" aria-busy="true">${say}<span class="sk sk-title"></span>${lines(2)}<div class="sk-cards">${'<span class="sk sk-card"></span>'.repeat(3)}</div></div>`;
+}

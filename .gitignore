@@ -8,3 +8,4 @@ node_modules/
 # improvement pipeline output (anonymised, but keep it off GitHub)
 tools/improve/out/
 __pycache__/
+frontend/asset-manifest.json

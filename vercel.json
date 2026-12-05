@@ -6,11 +6,20 @@
       "main": true
     }
   },
-  "buildCommand": "echo 'No build step: static frontend + serverless API'",
+  "buildCommand": "node tools/build-manifest.mjs",
   "outputDirectory": "frontend",
   "headers": [
     {
       "source": "/sw.js",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "no-cache, no-store, must-revalidate"
+        }
+      ]
+    },
+    {
+      "source": "/asset-manifest.json",
       "headers": [
         {
           "key": "Cache-Control",

@@ -617,7 +617,7 @@ async function runAssistant(chat, userMsg, images, pinned) {
       exam: s.exam || 'step1',
       level: s.level || 'auto',
       temperature: s.temperature,
-      policy: { ...s.policy, ghana_context: s.ghanaContext },
+      policy: s.policy,
       imageKind: userMsg.imageKind || imageSource?.imageKind || 'auto',
       imageTask: userMsg.imageTask || 'explain',
       imageEval,
@@ -853,7 +853,7 @@ async function continueInPlace(node, { auto = 0 } = {}) {
       exam: s.exam || 'step1',
       level: s.level || 'auto',
       temperature: s.temperature,
-      policy: { ...s.policy, ghana_context: s.ghanaContext },
+      policy: s.policy,
       rotation: s.rotation || 'none',
     },
   };

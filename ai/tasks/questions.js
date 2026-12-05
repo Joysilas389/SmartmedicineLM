@@ -3,7 +3,7 @@
  * USMLE-style single-best-answer vignettes as strict JSON. The browser parses,
  * validates and shuffles them (frontend/js/question-parse.js).
  */
-import { USMLE_SUBJECTS } from '../subjects.js';
+import { subjectsFor } from '../subjects.js';
 import { SYSTEMS, EXAMS, examOf } from '../teacher/modules.js';
 import { prepareSources } from '../teacher/controller.js';
 
@@ -44,7 +44,7 @@ Output ONLY valid JSON (no markdown fences, no commentary) of this shape:
 {"questions":[{
  "concept": "canonical name of the concept tested",
  "system": "<one of: ${SYSTEMS.join(' | ')}>",
- "subject": "<one of: ${USMLE_SUBJECTS.join(' | ')}>",
+ "subject": "<one of: ${subjectsFor(exam).join(' | ')}>",
  "difficulty": "easy|medium|hard",
  "stem": "...",
  "options": [
@@ -84,7 +84,7 @@ export function buildQuestionRequest(body = {}) {
   const sourceLocked = Boolean(body.sourceLocked) && sources.length > 0;
   const avoid = cleanList(body.avoid, 30, 90);
   const focusErrors = cleanList(body.focusErrors, 4, 40).filter((e) => TRAPS.includes(e) || e === 'recall_failure');
-  const subject = USMLE_SUBJECTS.includes(body.subject) ? body.subject : '';
+  const subject = subjectsFor(examOf(body.exam)).includes(body.subject) ? body.subject : '';
 
   if (!topics.length && !sources.length && !subject) return { error: 'Choose at least one topic or document.' };
   const exam = examOf(body.exam);

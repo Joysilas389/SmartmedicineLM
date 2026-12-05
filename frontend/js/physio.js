@@ -7,7 +7,7 @@
 import { escapeHtml, toast } from './ui.js';
 import { state } from './state.js';
 import { recordEvidence } from './knowledge-store.js';
-import { generateJson, validatePhysioScenario } from './ai-tasks.js';
+import { validatePhysioScenario, generateJsonPrefetched, prefetchJson } from './ai-tasks.js';
 import { O2_DEFAULTS, p50, saturation, o2Content, PV_DEFAULTS, pvState, pvLoop, edpvr, DISORDERS, bloodGas, readGas } from './physio-models.js';
 
 const NS = 'http://www.w3.org/2000/svg';
@@ -227,6 +227,8 @@ function renderLabTab(body) {
 const MODEL_LABEL = { any: 'Any model', o2: 'Oxygen curve', pv: 'Pressure–volume loop', ab: 'Acid–base' };
 const DEFAULTS = { o2: O2_DEFAULTS, pv: PV_DEFAULTS, ab: { disorder: 'normal', severity: 0, extraCO2: 0, extraHCO3: 0 } };
 
+const physioBody = () => ({ model: lab.sc.model === 'any' ? '' : lab.sc.model, topic: lab.sc.topic, exam: state.settings.exam || 'step1', avoid: lab.sc.recent });
+
 async function fetchScenario(host) {
   const sc = lab.sc;
   sc.busy = true;
@@ -234,7 +236,7 @@ async function fetchScenario(host) {
   sc.answered = null;
   renderPhysioLab(host);
   try {
-    const obj = await generateJson('physio', { model: sc.model === 'any' ? '' : sc.model, topic: sc.topic, exam: state.settings.exam || 'step1', avoid: sc.recent }, { accessCode: state.settings.accessCode });
+    const obj = await generateJsonPrefetched('physio', physioBody(), { accessCode: state.settings.accessCode });
     const item = validatePhysioScenario(obj);
     if (!item) throw new Error('The scenario came back incomplete. Try again.');
     sc.item = item;
@@ -317,6 +319,7 @@ export function renderPhysioLab(host) {
       const it = lab.sc.item;
       lab.sc.answered = Number(b.dataset.sc);
       lab.sc.recent = [...lab.sc.recent, it.title].slice(-15);
+      prefetchJson('physio', physioBody(), { accessCode: state.settings.accessCode }); // next scenario, ready when they are
       recordEvidence(it.title || 'Physiology', { kind: 'question', correct: lab.sc.answered === it.correct, confidence: 'unsure' }).catch(() => {});
       lab.tab = it.model;
       if (it.model === 'ab') {

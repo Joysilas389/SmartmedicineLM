@@ -14,9 +14,9 @@ export function mountReviews(host, reviews, { onReview } = {}) {
   if (!reviews.length) {
     host.innerHTML = `<div class="rv-empty reveal">
       <div class="rv-empty-card"><span class="rv-quote" aria-hidden="true">“</span>
-        <p>SmartMedicineLM is brand new. Real reviews from learners will appear here, after we have read them.</p>
-        <b>Be among the first to review it.</b>
-        <button class="btn btn-sm btn-primary mt-2" type="button" data-review>Create a free account and share your thoughts</button></div></div>`;
+        <p>No reviews yet. When students send one, we read it and put it up here.</p>
+        <b>Yours could be the first.</b>
+        <button class="btn btn-sm btn-primary mt-2" type="button" data-review>Sign up and leave a review</button></div></div>`;
     host.querySelector('[data-review]')?.addEventListener('click', () => onReview?.());
     return () => {};
   }

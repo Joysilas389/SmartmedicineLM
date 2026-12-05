@@ -1,4 +1,4 @@
-import { getProvider } from '../ai/providers/index.js';
+import { liveProvider } from './_ai.js';
 import { buildTeachingRequest } from '../ai/teacher/controller.js';
 import { json, checkAccess } from './_http.js';
 import { requireUser } from './_auth.js';
@@ -64,7 +64,7 @@ export default async function handler(req) {
     return new Response(teaching.refusal, { headers: { ...headers, 'x-source-locked': 'no-support' } });
   }
 
-  let provider = getProvider(process.env, 'chat');
+  let provider = await liveProvider(process.env, 'chat');
   // A text-only model (e.g. MedGemma 27B text) hands image questions to the fallback model.
   if (teaching.messages.at(-1)?.images?.length && !provider.supportsVision && provider.fallbackProvider?.supportsVision)
     provider = provider.fallbackProvider;

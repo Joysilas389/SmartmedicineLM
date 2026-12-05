@@ -58,6 +58,17 @@ export const SCHEMA = [
   )`,
   `CREATE INDEX IF NOT EXISTS sync_records_seq_idx ON sync_records (user_id, seq)`,
   ...IMPROVE_SCHEMA, // opt-in improvement learning (tools/improve)
+  // the owner's AI provider choice (applies to everyone) and each provider's recent health
+  `CREATE TABLE IF NOT EXISTS app_settings (key text PRIMARY KEY, value jsonb NOT NULL, updated_at bigint NOT NULL)`,
+  `CREATE TABLE IF NOT EXISTS ai_health (
+    provider text PRIMARY KEY,
+    last_ok bigint,
+    last_error text,
+    last_error_at bigint,
+    credit_out boolean NOT NULL DEFAULT false,
+    ok_count integer NOT NULL DEFAULT 0,
+    error_count integer NOT NULL DEFAULT 0
+  )`,
 ];
 
 /** A fingerprint of SCHEMA: when the statements change, the next request migrates once. */

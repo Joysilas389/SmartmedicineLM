@@ -1,4 +1,4 @@
-import { getProvider } from '../ai/providers/index.js';
+import { liveProvider } from './_ai.js';
 import { json } from './_http.js';
 import { donateUrl } from './_donate.js';
 import { loginRequired } from './_auth.js';
@@ -6,8 +6,8 @@ import { loginRequired } from './_auth.js';
 export const config = { runtime: 'edge' };
 
 export default async function handler() {
-  const p = getProvider(process.env, 'chat');
-  const q = getProvider(process.env, 'questions');
+  const p = await liveProvider(process.env, 'chat');
+  const q = await liveProvider(process.env, 'questions');
   return json({
     provider: p.id,
     name: p.name,

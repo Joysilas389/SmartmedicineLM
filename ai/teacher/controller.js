@@ -21,7 +21,6 @@ export const DEFAULT_POLICY = Object.freeze({
   source_citation: true,
   prerequisite_detection: true,
   mermaid_diagrams: true,
-  ghana_context: false,
 });
 
 export const MODES = ['learn', 'review', 'recall', 'concise', 'standard', 'compare', 'case', 'reexplain', 'explainback', 'image', 'image_quiz', 'image_eval', 'continue', 'booklet', 'spoterror', 'vignette'];
@@ -300,7 +299,6 @@ export function buildTeachingRequest(body = {}) {
   const cardModes = ['learn', 'standard', 'compare', 'reexplain', 'image', 'image_eval'];
   if (wantsCards || (policy.flashcards && cardModes.includes(mode) && !(mode === 'standard' && depth === 'quick'))) parts.push(M.FLASHCARDS);
   if (policy.active_recall && mode === 'learn') parts.push(M.ACTIVE_RECALL_END);
-  if (policy.ghana_context) parts.push(M.GHANA);
   if (mode === 'recall' || mode === 'case') parts.push(P.QUESTION_LEVELS);
   if (mode === 'vignette') parts.push(ACCURACY_CHECKLIST);
   if (full && ['deep', 'comprehensive'].includes(depth)) parts.push(P.RETENTION_PLAN);

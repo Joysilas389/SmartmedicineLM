@@ -1,7 +1,7 @@
 /* SmartMedicineLM entry point: hash router, theme, sidebar, model status. */
 import { state, saveSettings, isOwnerView } from './state.js';
 import { requestPersistence } from './store.js';
-import { $, $$, toast } from './ui.js';
+import { $, $$, toast, skeleton } from './ui.js';
 import { initMermaid } from './render.js';
 import { initChat, loadChats, renderChatList, openChat, startNewChat, updateTopbar, closeOffcanvas, currentChat } from './chat.js';
 import { initLibrary, loadDocuments, renderLibrary, renderSourcesPage } from './library.js';
@@ -9,22 +9,15 @@ import { initViewer, openViewer } from './viewer.js';
 import { renderFlashcards, updateDueBadge } from './flashcards.js';
 import { initLearn } from './learn.js';
 import { renderSettings, applyTheme } from './settings.js';
-import { renderQuestions } from './questions.js';
-import { renderProgress } from './progress.js';
-import { renderKnowledge } from './knowledge.js';
 import { loadKnowledge, reloadKnowledge } from './knowledge-store.js';
 import { repairStoredText } from './ingestion.js';
 import { initAccount, renderAccountPill, earlyAuthScreen, restoreAccount } from './account.js';
 import { initLocalFiles, renderBackupPill } from './data-ui.js';
 import { scheduleIndexing, invalidateVectors } from './embeddings.js';
-import { renderWhiteboard } from './whiteboard.js';
-import { renderNotebook } from './notebook.js';
-import { renderToday, renderSearch, renderPractice, renderImport } from './pages.js';
 import { invalidateIndex } from './retrieval.js';
 import { initNav, updateNav } from './nav.js';
 import { initInstall } from './install.js';
 import { navFor } from './nav-items.js';
-import { renderFeedbackInbox } from './feedback.js';
 
 const TITLES = { library: 'Library', learn: 'Learn', flashcards: 'Flashcards', settings: 'Settings', questions: 'Questions', progress: 'Progress', whiteboard: 'Whiteboard', today: 'Today', notebook: 'Notebook', practice: 'Practice', search: 'Search', import: 'Shared with you', feedback: 'Owner dashboard', knowledge: 'Progress', sources: 'Library' };
 
@@ -39,6 +32,9 @@ function showView(name, nav = navFor(name)) {
   });
   document.body.dataset.view = name;
   if (name !== 'chat') $('#chatMenu').classList.add('d-none');
+  // an empty page shows its placeholder shapes at once while its content loads
+  const host = $(`#view-${name} .page`);
+  if (host && !host.children.length) host.innerHTML = skeleton('page');
 }
 
 function setTitle(text) {
@@ -46,7 +42,45 @@ function setTitle(text) {
   document.title = text && text !== 'New chat' ? `${text} · SmartMedicineLM` : 'SmartMedicineLM';
 }
 
+/*
+ * Page changes animate with the browser's View Transitions (where supported): the old page
+ * fades and slides away as the new one arrives, and a tapped card (marked by the click
+ * handler below) grows into the page it opens. The snapshot is taken as soon as the new
+ * page shows (its placeholder shapes, at worst after 250 ms), so a slow page never freezes.
+ */
+let growFrom = null;
+document.addEventListener(
+  'click',
+  (e) => {
+    const card = e.target.closest('.today-task, .ld-feature, .practice-card, .deck-card, [data-grow]');
+    growFrom = card && document.startViewTransition ? card : null;
+  },
+  true,
+);
+const canAnimate = () => document.startViewTransition && document.body.classList.contains('ready') && !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+
 async function route() {
+  if (!canAnimate()) return routeSafely();
+  const from = growFrom;
+  growFrom = null;
+  if (from) from.style.viewTransitionName = 'sm-grow';
+  let done;
+  const vt = document.startViewTransition(() => {
+    if (from) from.style.viewTransitionName = '';
+    done = routeSafely();
+    const page = document.querySelector('.view:not([hidden]) .page') || document.querySelector('.view:not([hidden])');
+    return Promise.race([done, new Promise((r) => setTimeout(r, 250))]).then(() => {
+      if (from && page) {
+        page.style.viewTransitionName = 'sm-grow';
+        vt.finished.finally(() => (page.style.viewTransitionName = ''));
+      }
+    });
+  });
+  vt.ready.catch(() => {});
+  await done;
+}
+
+async function routeSafely() {
   try {
     await routeView();
   } catch (err) {
@@ -60,6 +94,25 @@ async function route() {
         <p class="mb-2">${storage ? 'The app cannot reach its storage in this browser. Close any other tabs of SmartMedicineLM and reload.' : 'Something went wrong loading this page.'}</p>
         <button class="btn btn-sm btn-primary" onclick="location.reload()">Reload</button></div>`;
   }
+}
+
+/*
+ * Pages that are not needed to start are loaded the first time they open (smaller first
+ * download on mobile data); after the first screen is up, the rest is warmed in the background.
+ */
+const PAGES = {
+  questions: () => import('./questions.js'),
+  progress: () => import('./progress.js'),
+  knowledge: () => import('./knowledge.js'),
+  whiteboard: () => import('./whiteboard.js'),
+  notebook: () => import('./notebook.js'),
+  pages: () => import('./pages.js'),
+  feedback: () => import('./feedback.js'),
+};
+const page = (name) => PAGES[name]();
+export function warmPages() {
+  const idle = window.requestIdleCallback || ((f) => setTimeout(f, 1200));
+  idle(() => Object.values(PAGES).forEach((load) => load().catch(() => {})));
 }
 
 async function routeView() {
@@ -116,52 +169,52 @@ async function routeView() {
     case 'questions':
       showView('questions');
       setTitle(TITLES.questions);
-      await renderQuestions(params);
+      await (await page('questions')).renderQuestions(params);
       break;
     case 'progress':
       showView('progress');
       setTitle(TITLES.progress);
-      await renderProgress();
+      await (await page('progress')).renderProgress();
       break;
     case 'knowledge':
       showView('knowledge');
       setTitle(TITLES.knowledge);
-      await renderKnowledge(a, params);
+      await (await page('knowledge')).renderKnowledge(a, params);
       break;
     case 'today':
       showView('today');
       setTitle(TITLES.today);
-      await renderToday();
+      await (await page('pages')).renderToday();
       break;
     case 'notebook':
       showView('notebook');
       setTitle(TITLES.notebook);
-      await renderNotebook(params);
+      await (await page('notebook')).renderNotebook(params);
       break;
     case 'practice':
       showView('practice');
       setTitle(TITLES.practice);
-      await renderPractice(params);
+      await (await page('pages')).renderPractice(params);
       break;
     case 'search':
       showView('search');
       setTitle(TITLES.search);
-      await renderSearch(params);
+      await (await page('pages')).renderSearch(params);
       break;
     case 'import':
       showView('import');
       setTitle(TITLES.import);
-      await renderImport(params);
+      await (await page('pages')).renderImport(params);
       break;
     case 'feedback':
       showView('feedback');
       setTitle(TITLES.feedback);
-      await renderFeedbackInbox();
+      await (await page('feedback')).renderFeedbackInbox();
       break;
     case 'whiteboard':
       showView('whiteboard');
       setTitle(TITLES.whiteboard);
-      await renderWhiteboard(a);
+      await (await page('whiteboard')).renderWhiteboard(a);
       break;
     default:
       location.replace('#/chat');
@@ -321,6 +374,7 @@ async function boot() {
   restoreAccount(); // a signed-in device shows its account and starts syncing right away
   await route();
   document.body.classList.add('ready');
+  warmPages();
   // documents uploaded before the letter repair existed are fixed once, in the background
   setTimeout(repairStoredText, 5000);
 
@@ -351,10 +405,30 @@ async function boot() {
     if (!document.querySelector('#view-chat:not([hidden]) .msg') && !document.querySelector('.q-card')) route();
   });
   setTimeout(scheduleIndexing, 3000); // index existing documents by meaning in the background
-  // Offline support for reviews (network-first, so updates are never hidden by a cache).
+  // Instant repeat visits and offline use: the app is served from the phone (sw.js); a new
+  // version downloads in the background as a complete set, then a "Refresh" offer appears.
   if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
     navigator.serviceWorker.register('/sw.js').catch(() => {});
+    navigator.serviceWorker.addEventListener('message', (e) => {
+      if (e.data?.type === 'sm-update-ready') showUpdateReady();
+    });
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') navigator.serviceWorker.controller?.postMessage({ type: 'sm-check' });
+    });
   }
+}
+
+/** A quiet offer to switch to the newer version that has just finished downloading. */
+function showUpdateReady() {
+  if (document.getElementById('updateReady')) return;
+  const bar = document.createElement('div');
+  bar.id = 'updateReady';
+  bar.className = 'update-ready';
+  bar.setAttribute('role', 'status');
+  bar.innerHTML = '<i class="bi bi-stars"></i><span>A new version of SmartMedicineLM is ready.</span><button type="button" class="btn btn-sm btn-light">Refresh</button><button type="button" class="btn-close btn-close-white" aria-label="Later"></button>';
+  bar.querySelector('.btn-light').addEventListener('click', () => location.reload());
+  bar.querySelector('.btn-close').addEventListener('click', () => bar.remove());
+  document.body.appendChild(bar);
 }
 
 boot().catch((err) => {
