@@ -2,6 +2,7 @@ import { liveProvider } from './_ai.js';
 import { buildTeachingRequest } from '../ai/teacher/controller.js';
 import { json, checkAccess } from './_http.js';
 import { requireUser } from './_auth.js';
+import { spendOne } from './_limits.js';
 import { getDb, dbConfigured } from './_db.js';
 import { matchImprovements, improvementsInstructions } from './_improve.js';
 
@@ -46,6 +47,10 @@ export default async function handler(req) {
   }
   if (!Array.isArray(body?.messages) || !body.messages.length)
     return json({ error: 'messages must be a non-empty array.' }, 400);
+  if (auth.user) {
+    const over = await spendOne(getDb(), auth.user).catch(() => null); // never block an answer on the counter itself
+    if (over) return json(over, 429);
+  }
 
   const teaching = buildTeachingRequest(body);
   if (!['continue', 'image_quiz'].includes(teaching.mode)) {

@@ -5,6 +5,7 @@
  *   supportCardHtml()     – the gentle monthly Support card on Today
  */
 import { renderAiPanel } from './ai-panel.js';
+import { renderAccessPanel } from './access-panel.js';
 import { state, saveSettings } from './state.js';
 import { $, $$, escapeHtml, toast, formatDate } from './ui.js';
 import { supportCardState } from './nav-items.js';
@@ -151,6 +152,7 @@ export async function renderFeedbackInbox() {
   }
   page.innerHTML = `<div class="page-head"><div><h2 class="page-title">Owner dashboard</h2><p class="page-sub">How many people use SmartMedicineLM, and what they tell you. For visits, page views and countries, open <a href="https://vercel.com/dashboard" target="_blank" rel="noopener noreferrer">Vercel → your project → Analytics</a>.</p></div></div>
     <div class="stat-grid mb-4" id="ownerStats">${['Total accounts', 'New this week', 'Active this week', 'Active this month'].map((l) => `<div class="stat-tile"><b>…</b><small>${l}</small></div>`).join('')}</div>
+    <div id="accessBox" class="mb-4"></div>
     <div id="aiBox" class="mb-4"></div>
     <div id="ownerActivity"></div>
     <div id="improveBox"></div>
@@ -171,6 +173,7 @@ export async function renderFeedbackInbox() {
     }),
   );
   loadOwnerStats();
+  renderAccessPanel($('#accessBox'));
   renderAiPanel($('#aiBox'));
   loadImprovements();
   let items = [];

@@ -59,6 +59,18 @@ export const SCHEMA = [
   `CREATE INDEX IF NOT EXISTS sync_records_seq_idx ON sync_records (user_id, seq)`,
   ...IMPROVE_SCHEMA, // opt-in improvement learning (tools/improve)
   // the owner's AI provider choice (applies to everyone) and each provider's recent health
+  `CREATE TABLE IF NOT EXISTS password_resets (
+    user_id uuid PRIMARY KEY,
+    code_hash text NOT NULL,
+    expires_at timestamptz NOT NULL,
+    attempts int NOT NULL DEFAULT 0
+  )`,
+  `CREATE TABLE IF NOT EXISTS ai_usage (
+    user_id uuid NOT NULL,
+    day date NOT NULL,
+    count int NOT NULL DEFAULT 0,
+    PRIMARY KEY (user_id, day)
+  )`,
   `CREATE TABLE IF NOT EXISTS app_settings (key text PRIMARY KEY, value jsonb NOT NULL, updated_at bigint NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS ai_health (
     provider text PRIMARY KEY,
