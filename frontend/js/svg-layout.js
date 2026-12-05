@@ -440,6 +440,79 @@ const fillOf = (el) => {
   return /^#[0-9a-f]{3,8}$/i.test(f) ? f : '';
 };
 
+/* ---- highlighter strips: translucent yellow or green bars drawn behind a key word ---- */
+function rgbOf(c = '') {
+  const m = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(String(c).trim());
+  if (!m) return null;
+  const h = m[1].length === 3 ? m[1].replace(/./g, (x) => x + x) : m[1];
+  return [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16) / 255);
+}
+function isHighlighter(svg, r, bounds) {
+  const rgb = rgbOf(r.getAttribute('fill') || r.closest('[fill]')?.getAttribute('fill'));
+  if (!rgb) return false;
+  const see = (k) => parseFloat(r.getAttribute(k) ?? r.closest(`[${k}]`)?.getAttribute(k) ?? '1');
+  if (Math.min(see('opacity'), see('fill-opacity')) >= 0.95) return false; // highlighter ink is see-through
+  const [R, G, B] = rgb;
+  const max = Math.max(R, G, B);
+  const min = Math.min(R, G, B);
+  const light = (max + min) / 2;
+  let hue = 0;
+  if (max !== min) {
+    const d = max - min;
+    hue = max === R ? 60 * (((G - B) / d) % 6) : max === G ? 60 * ((B - R) / d + 2) : 60 * ((R - G) / d + 4);
+  }
+  hue = (hue + 360) % 360;
+  if (light < 0.55 || hue < 35 || hue > 170) return false; // pale yellow to pale green
+  const b = userBox(svg, r);
+  return Boolean(b && b.h <= 70 && b.w < bounds.w * 0.7);
+}
+const overlap = (a, b) => Math.max(0, Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x)) * Math.max(0, Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y));
+
+/** Pairs each strip with the word it was drawn behind. Strips behind no word are removed. */
+function pairHighlighters(svg, texts, bounds) {
+  const pairs = [];
+  for (const r of [...svg.querySelectorAll('rect')].filter((el) => !el.closest('defs, marker') && isHighlighter(svg, el, bounds))) {
+    const rb = userBox(svg, r);
+    let best = null;
+    for (const t of texts) {
+      const tb = userBox(svg, t);
+      if (!tb) continue;
+      // behind the word, or drawn a little above or below it (a strip one line-height off)
+      const across = Math.max(0, Math.min(rb.x + rb.w, tb.x + tb.w) - Math.max(rb.x, tb.x)) / Math.min(rb.w, tb.w || 1);
+      const gap = Math.max(0, Math.max(rb.y, tb.y) - Math.min(rb.y + rb.h, tb.y + tb.h)); // 0 when they overlap vertically
+      const share = overlap(rb, tb) / Math.min(rb.w * rb.h, tb.w * tb.h || 1);
+      const score = share > 0.2 ? 2 + share : across >= 0.5 && gap <= Math.max(rb.h, tb.h) ? 1 + across - gap / 100 : 0;
+      if (score && (!best || score > best.score)) best = { t, score };
+    }
+    if (best) {
+      pairs.push({ r, t: best.t });
+      r.setAttribute('display', 'none'); // out of the way while labels look for free space
+    } else r.remove(); // a strip over a drawing, with no word under it, only hides the drawing
+  }
+  return pairs;
+}
+
+/** After the labels have moved, each strip sits exactly behind its word again. */
+function placeHighlighters(svg, pairs) {
+  for (const { r, t } of pairs) {
+    if (!r.isConnected || !t.isConnected) continue;
+    r.removeAttribute('display');
+    t.parentNode.insertBefore(r, t); // same group as the word, painted just beneath it
+    r.removeAttribute('transform');
+    const tb = userBox(svg, t);
+    if (!tb) continue;
+    const pad = Math.max(3, tb.h * 0.12);
+    const a = toLocal(svg, r, tb.x - pad, tb.y + tb.h * 0.08);
+    const b = toLocal(svg, r, tb.x + tb.w + pad, tb.y + tb.h * 0.98);
+    r.setAttribute('x', Math.min(a.x, b.x).toFixed(1));
+    r.setAttribute('y', Math.min(a.y, b.y).toFixed(1));
+    r.setAttribute('width', Math.abs(b.x - a.x).toFixed(1));
+    r.setAttribute('height', Math.abs(b.y - a.y).toFixed(1));
+    r.setAttribute('rx', (pad * 0.8).toFixed(1));
+    t.dataset.highlighted = '1';
+  }
+}
+
 /** Runs every repair on an illustration that is on screen. Safe to call more than once. */
 export function repairSvgLayout(svg, { paper = '#fffdf6' } = {}) {
   if (!svg?.isConnected || svg.dataset.laidOut) return;
@@ -448,7 +521,10 @@ export function repairSvgLayout(svg, { paper = '#fffdf6' } = {}) {
   svg.dataset.laidOut = '1';
   const bounds = { x: vb.x, y: vb.y, w: vb.width, h: vb.height };
   const texts = [...svg.querySelectorAll('text')].filter((t) => t.textContent.trim());
+  const highlights = pairHighlighters(svg, texts, bounds);
+  const strips = new Set(highlights.map((h) => h.r));
   const boxes = [...svg.querySelectorAll('rect')]
+    .filter((r) => !strips.has(r)) // a highlighter strip is not a box a label must fit inside
     .map((r) => ({ el: r, b: userBox(svg, r) }))
     .filter(({ el, b }) => b && b.w >= 70 && b.h >= 34 && b.w < bounds.w * 0.9 && el.getAttribute('fill') !== 'none');
 
@@ -543,10 +619,13 @@ export function repairSvgLayout(svg, { paper = '#fffdf6' } = {}) {
   snapArrowTips(svg, items.map((it) => userBox(svg, it.t) || it.box), attached);
   snapLabelLines(svg, items.map((it) => userBox(svg, it.t) || it.box), attached);
 
+  // 3c. highlighter strips follow their words
+  placeHighlighters(svg, highlights);
+
   // 4. halo: a label that crosses the drawing stays readable
   for (const it of items) {
     const t = it.t;
-    if (t.getAttribute('stroke') && t.getAttribute('stroke') !== 'none') continue;
+    if (t.dataset.highlighted || (t.getAttribute('stroke') && t.getAttribute('stroke') !== 'none')) continue; // a halo would cut white holes in the highlight
     const fs = parseFloat(t.getAttribute('font-size') || getComputedStyle(t).fontSize) || 18;
     t.setAttribute('stroke', it.inBox ? it.fill || 'none' : paper);
     t.setAttribute('stroke-width', (fs * 0.22).toFixed(1));
