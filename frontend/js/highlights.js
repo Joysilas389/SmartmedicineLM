@@ -178,10 +178,8 @@ function showBar(rect) {
     el.classList.add('docked');
     el.style.left = '';
     el.style.top = '';
-    // Sit above the message box when there is one, otherwise near the bottom edge.
-    const composer = document.querySelector('.view:not([hidden]) .composer, .composer');
-    const rectC = composer?.offsetParent ? composer.getBoundingClientRect() : null;
-    el.style.bottom = rectC && rectC.top < innerHeight ? `${Math.max(12, innerHeight - rectC.top + 10)}px` : '';
+    // Docked near the top: Chrome on Android slides its own search panel up from the bottom.
+    el.style.bottom = '';
     return;
   }
   el.classList.remove('docked');

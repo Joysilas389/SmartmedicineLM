@@ -35,6 +35,27 @@ export function initViewer() {
     if (b) go(Number(b.dataset.page));
   });
   $$('[data-page-action]').forEach((b) => b.addEventListener('click', () => pageAction(b.dataset.pageAction)));
+  // Select words on the page and "Explain this page" becomes "Explain selection". The action row is
+  // never covered by the browser's own menus, so this always works on phones.
+  let clearSel;
+  document.addEventListener('selectionchange', () => {
+    if ($('#view-viewer').hidden) return;
+    const sel = getSelection();
+    const text = String(sel || '').replace(/\s+/g, ' ').trim();
+    const inside = text && sel.rangeCount && $('#stage').contains(sel.getRangeAt(0).commonAncestorContainer);
+    if (inside) {
+      clearTimeout(clearSel);
+      cur.selection = text.slice(0, 1200);
+      setExplainLabel();
+    } else if (cur.selection) {
+      // the tap on the button itself clears the selection first, so remember it a moment longer
+      clearTimeout(clearSel);
+      clearSel = setTimeout(() => {
+        cur.selection = '';
+        setExplainLabel();
+      }, 1500);
+    }
+  });
   document.addEventListener('keydown', (e) => {
     if ($('#view-viewer').hidden || e.target.closest('input, textarea')) return;
     if (e.key === 'ArrowRight' || e.key === 'PageDown') turn(1);
@@ -177,6 +198,8 @@ function go(n) {
   if (p === cur.page && cur.pdf) return;
   history.replaceState(null, '', `#/viewer/${cur.doc.id}/${p}`);
   cur.page = p;
+  cur.selection = '';
+  setExplainLabel();
   if (cur.pdf) renderPage();
   else if (cur.doc.fileType !== 'image') renderTextPage();
 }
@@ -281,6 +304,14 @@ async function attachOriginal(file) {
   openViewer(doc.id, cur.page);
 }
 
+function setExplainLabel() {
+  const b = $('#viewerActions [data-page-action="explain"]');
+  if (!b || cur.doc?.fileType === 'image') return;
+  b.classList.toggle('btn-primary', Boolean(cur.selection));
+  b.classList.toggle('btn-outline-primary', !cur.selection);
+  b.innerHTML = `<i class="bi bi-lightbulb me-1"></i>${cur.selection ? 'Explain selection' : 'Explain this page'}`;
+}
+
 function buildThumbs() {
   const box = $('#thumbs');
   cur.thumbObserver?.disconnect();
@@ -316,7 +347,14 @@ function toggleText() {
   if (!cur.pdf) return;
   const box = $('#pageText');
   box.hidden = !box.hidden;
-  if (!box.hidden) fillText();
+  const stage = $('#stage');
+  stage.classList.toggle('text-on', !box.hidden);
+  $('#viewerTextToggle').classList.toggle('active', !box.hidden);
+  if (!box.hidden) {
+    stage.scrollTop = 0; // the text view sits at the top of the page area
+    box.scrollTop = 0;
+    fillText();
+  }
 }
 
 async function runSearch() {
@@ -365,6 +403,14 @@ const IMAGE_PROMPTS = {
 async function pageAction(action) {
   const doc = cur.doc;
   if (!doc) return;
+  if (action === 'explain' && cur.selection) {
+    const text = cur.selection;
+    cur.selection = '';
+    setExplainLabel();
+    getSelection().removeAllRanges();
+    const { openExplain } = await import('./explain-sheet.js');
+    return openExplain({ text, docId: doc.id, page: cur.page });
+  }
   try {
     if (doc.fileType === 'image') {
       composeAndSend(IMAGE_PROMPTS[action], { images: [await imageFromLibrary(doc)] });
