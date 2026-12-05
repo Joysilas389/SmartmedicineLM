@@ -66,10 +66,27 @@ export function validateSimState(obj, turn = 'act') {
   return state;
 }
 
+/** A patient's answer, examination findings or a nurse's reply in the case interview. */
+export function validateAsk(obj) {
+  const reply = str(obj?.reply, 700);
+  if (!reply) return null;
+  const speaker = ['patient', 'exam', 'nurse'].includes(obj?.speaker) ? obj.speaker : 'patient';
+  return { speaker, reply, clock: num(obj?.clock) };
+}
+
 export function validateDebrief(obj) {
   if (!obj?.diagnosis) return null;
   const list = (x) => (Array.isArray(x) ? x.map((y) => str(y, 300)).filter(Boolean).slice(0, 12) : []);
+  const verdicts = ['correct', 'partly correct', 'incorrect', 'not given'];
   return {
+    yourDiagnosis: verdicts.includes(String(obj.your_diagnosis || '').toLowerCase()) ? String(obj.your_diagnosis).toLowerCase() : null,
+    diagnosisFeedback: str(obj.diagnosis_feedback, 500),
+    historyAsked: list(obj.history_asked),
+    historyMissed: list(obj.history_missed),
+    reasoning: (Array.isArray(obj.reasoning) ? obj.reasoning : [])
+      .map((r) => ({ step: str(r?.step, 200), learned: str(r?.learned, 300), note: str(r?.note, 300) }))
+      .filter((r) => r.step)
+      .slice(0, 12),
     diagnosis: str(obj.diagnosis, 160),
     outcome: str(obj.outcome, 400),
     score: Math.min(100, Math.max(0, Math.round(num(obj.score) ?? 0))),

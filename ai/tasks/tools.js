@@ -42,7 +42,8 @@ const SETTINGS = ['emergency department', 'inpatient ward', 'outpatient clinic',
 
 export function buildSimRequest(body = {}) {
   const exam = examOf(body.exam);
-  const turn = ['start', 'act', 'end'].includes(body.turn) ? body.turn : 'start';
+  const turn = ['start', 'act', 'ask', 'end'].includes(body.turn) ? body.turn : 'start';
+  const interview = body.mode === 'interview'; // take the history and examine before ordering (Step 2 CK style)
   const setting = SETTINGS.includes(body.setting) ? body.setting : 'emergency department';
   const topic = line(body.topic, 140);
   // The conversation so far: the model's previous JSON states and the learner's orders.
@@ -52,6 +53,10 @@ export function buildSimRequest(body = {}) {
     .filter((m) => m.content);
   if (turn !== 'start' && !history.length) return { error: 'The case has not started.' };
   const orders = text(body.orders, 2000);
+  const question = line(body.question, 300);
+  if (turn === 'ask' && !question) return { error: 'Ask the patient something.' };
+  const myDiagnosis = line(body.diagnosis, 200);
+  const myPlan = line(body.plan, 300);
   const advance = line(body.advance, 40) || '15 minutes';
 
   const system = `You run a realistic clinical case simulation in the style of the USMLE Step 3 Computer-based Case Simulations, for ${EXAMS[exam].label} preparation. The learner is the physician; you are the patient, the nurses and the results system.
@@ -62,21 +67,28 @@ Simulation rules:
 - If the learner's orders are vague, unsafe or impossible, the nurse asks for clarification or declines, briefly.
 - Keep every turn short and clinical: the learner reads it on a phone.
 - Track: simulated clock (minutes from the start), location, vital signs (heart rate, blood pressure, respiratory rate, temperature in °C, oxygen saturation), and every order with its time.
+- When the learner talks to the patient, the patient answers in character, in plain everyday words (no medical terms a patient would not use), only what was asked, consistent with the true diagnosis and with everything said before. A vague or leading question gets a natural, vague answer. Examination requests return only the findings for the part examined.
 ${JSON_ONLY}`;
 
   const shapes = {
-    start: `Start a new case${topic ? ` involving ${topic}` : ' (choose a common, high-yield presentation)'} in the ${setting}. Shape:
+    start: interview
+      ? `Start a new case${topic ? ` involving ${topic}` : ' (choose a common, high-yield presentation)'} in the ${setting}. The learner will take the history and examine the patient themselves, so reveal only the opening: who the patient is and their main complaint in their own words, plus triage vital signs. Decide the full history, examination and results now and keep them consistent, but do not reveal them. Shape:
+{"title":"neutral title without the diagnosis","clock":0,"location":"${setting}","patient":"age, sex, one-line context","presentation":"the main complaint in the patient's own words, in quotation marks, 1–2 sentences","vitals":{"hr":0,"bp":"120/80","rr":0,"temp":37.0,"spo2":98},"exam":"","status":"stable | unstable | critical","nurse":"one short line from the triage nurse"}`
+      : `Start a new case${topic ? ` involving ${topic}` : ' (choose a common, high-yield presentation)'} in the ${setting}. Shape:
 {"title":"neutral title without the diagnosis","clock":0,"location":"${setting}","patient":"age, sex, one-line context","presentation":"what the patient and nurse tell you, 2–4 sentences","vitals":{"hr":0,"bp":"120/80","rr":0,"temp":37.0,"spo2":98},"exam":"focused examination findings, 2–4 sentences","status":"stable | unstable | critical","nurse":"one short line, e.g. what the nurse is asking for"}`,
+    ask: `The learner says to the patient or does at the bedside: "${question}"
+Answer as the patient (history), or give the findings (examination), or as the nurse if it is for the nurse. About one to three minutes pass. Shape:
+{"speaker":"patient | exam | nurse","reply":"the answer or findings, 1–3 short sentences","clock":<minutes from start>}`,
     act: `The learner wrote these orders:
 ${orders || '(no new orders)'}
 Then the clock advances by ${advance}. Apply the orders (in order) and advance time. Shape:
 {"clock":<minutes from start>,"location":"...","events":"what happened during this interval, 1–3 sentences","results":[{"order":"name of the test or treatment","result":"the result, or its effect, or 'pending' with the expected time"}],"vitals":{"hr":0,"bp":"...","rr":0,"temp":0,"spo2":0},"status":"stable | unstable | critical | improving | resolved","nurse":"one short line","done":false}
 Set "done": true only when the case has reached a natural end (definitive treatment given and the patient handed over or discharged appropriately, or the patient has died).`,
-    end: `The case is over. Write the debrief. Shape:
-{"diagnosis":"the true diagnosis","outcome":"how the patient ended up and why","score":<0–100 for safety, timeliness and appropriateness>,"good":["orders that were right and timely"],"missed":["important actions that were missed or late, with why they mattered"],"harmful":["harmful or unnecessary orders, with why"],"ideal":["the ideal sequence of actions, in order, with timing"],"teaching":"3–5 sentences on the reasoning: the clues, the mechanism, and the decision points","high_yield":"one-sentence exam takeaway"}`,
+    end: `The case is over.${myDiagnosis ? ` The learner's final diagnosis: "${myDiagnosis}".` : ''}${myPlan ? ` Their next step: "${myPlan}".` : ''} Write the debrief. Judge the history-taking from the questions they asked the patient, if any. Shape:
+{"diagnosis":"the true diagnosis","your_diagnosis":"correct | partly correct | incorrect | not given","diagnosis_feedback":"one or two sentences on the learner's diagnosis and next step","history_asked":["key questions the learner asked that mattered, and what each revealed"],"history_missed":["key questions they did not ask, and what the answer would have revealed"],"reasoning":[{"step":"what the learner did, in order","learned":"what it showed","note":"on track, or off track and why"}],"outcome":"how the patient ended up and why","score":<0–100 for history, safety, timeliness and appropriateness>,"good":["orders that were right and timely"],"missed":["important actions that were missed or late, with why they mattered"],"harmful":["harmful or unnecessary orders, with why"],"ideal":["the ideal sequence of actions, in order, with timing"],"teaching":"3–5 sentences on the reasoning: the clues, the mechanism, and the decision points","high_yield":"one-sentence exam takeaway"}`,
   };
   const messages = turn === 'start' ? [{ role: 'user', content: shapes.start }] : [...history, { role: 'user', content: shapes[turn] }];
-  return { system, messages, maxTokens: turn === 'end' ? 4000 : 2600, temperature: turn === 'start' ? 0.8 : 0.4 };
+  return { system, messages, maxTokens: turn === 'end' ? 4500 : turn === 'ask' ? 600 : 2600, temperature: turn === 'start' ? 0.8 : 0.4 };
 }
 
 /* ------------------------------------------------------------------ tutor dialogue */

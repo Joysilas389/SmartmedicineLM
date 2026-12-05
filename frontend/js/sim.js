@@ -2,13 +2,16 @@
  * Practice → Case simulator: a patient who evolves with time and with your orders, in the
  * style of the Step 3 computer-based case simulations. Each turn: write orders, choose how far
  * to advance the clock, see results, vital signs and events; end the case for a debrief.
- * Cases are kept on this device so one can be resumed.
+ * "Talk to the patient" mode starts with only the complaint: the learner takes the history and
+ * examines (typed or spoken), commits to a diagnosis, and the debrief scores the history and
+ * replays their reasoning. Cases are kept on this device so one can be resumed.
  */
 import { db } from './store.js';
 import { state } from './state.js';
 import { escapeHtml, toast, uid, confirmDialog, skeleton } from './ui.js';
 import { recordEvidence } from './knowledge-store.js';
-import { generateJson, validateSimState, validateDebrief, vitalFlag } from './ai-tasks.js';
+import { generateJson, validateSimState, validateDebrief, validateAsk, vitalFlag } from './ai-tasks.js';
+import { say, canSpeak } from './speak.js';
 
 const SETTINGS = [
   ['emergency department', 'Emergency department'],
@@ -19,6 +22,7 @@ const SETTINGS = [
 const ADVANCE = ['5 minutes', '15 minutes', '30 minutes', '1 hour', '4 hours', '12 hours', '1 day'];
 const QUICK = ['IV access', 'Cardiac monitor', 'Pulse oximetry', 'Oxygen', 'Complete blood count', 'Basic metabolic panel', 'ECG', 'Chest radiograph', 'Blood cultures', 'Urinalysis', 'Point-of-care glucose', 'Troponin'];
 const KEY = 'sim:current';
+const ASK_QUICK = ['When did it start?', 'Describe it for me', 'Anything make it better or worse?', 'Any other symptoms?', 'Past medical history?', 'Medications?', 'Allergies?', 'Smoking, alcohol, drugs?', 'Family history?', 'Examine the heart', 'Examine the lungs', 'Examine the abdomen'];
 
 let sim = null; // { id, exam, setting, topic, turns: [{ role, content, state? }], start, last, debrief, busy }
 
@@ -59,11 +63,11 @@ function vitalsHtml(v = {}) {
 
 async function call(turn, extra = {}) {
   const history = sim.turns.map((t) => ({ role: t.role, content: t.content }));
-  return generateJson('sim', { turn, exam: sim.exam, setting: sim.setting, topic: sim.topic, history, ...extra }, { accessCode: state.settings.accessCode });
+  return generateJson('sim', { turn, exam: sim.exam, setting: sim.setting, topic: sim.topic, mode: sim.mode, history, ...extra }, { accessCode: state.settings.accessCode });
 }
 
 async function start(host, opts) {
-  sim = { id: uid('sim'), exam: state.settings.exam || 'step3', setting: opts.setting, topic: opts.topic, turns: [], busy: true };
+  sim = { id: uid('sim'), exam: state.settings.exam || 'step3', setting: opts.setting, topic: opts.topic, mode: opts.mode || 'full', voice: false, turns: [], busy: true };
   renderSim(host);
   try {
     const obj = await call('start');
@@ -102,12 +106,37 @@ async function act(host, orders, advance) {
   renderSim(host);
 }
 
-async function end(host) {
-  if (sim.busy) return;
+/** One question to the patient (or an examination request). */
+async function ask(host, question) {
+  if (sim.busy || !question) return;
   sim.busy = true;
+  sim.pendingQuestion = question;
   renderSim(host);
   try {
-    const d = validateDebrief(await call('end'));
+    const obj = await call('ask', { question });
+    const r = validateAsk(obj);
+    if (!r) throw new Error('No answer came back. Try asking again.');
+    sim.turns.push({ role: 'user', content: `Asks: ${question}`, kind: 'ask', question });
+    sim.turns.push({ role: 'assistant', content: JSON.stringify(obj), kind: 'reply', reply: r });
+    if (r.clock != null) sim.last = { ...sim.last, clock: r.clock };
+    sim.pendingQuestion = '';
+    if (sim.voice && r.speaker === 'patient') say(r.reply);
+  } catch (err) {
+    toast(err.message, 'warning', 5000);
+  }
+  sim.busy = false;
+  await save();
+  renderSim(host);
+}
+
+async function end(host, commit = {}) {
+  if (sim.busy) return;
+  sim.busy = true;
+  sim.committing = false;
+  sim.commit = commit;
+  renderSim(host);
+  try {
+    const d = validateDebrief(await call('end', commit));
     if (!d) throw new Error('The debrief came back incomplete. Try again.');
     sim.debrief = d;
     recordEvidence(d.diagnosis, { kind: 'question', correct: d.score >= 70, confidence: 'unsure' }).catch(() => {});
@@ -120,22 +149,32 @@ async function end(host) {
 }
 
 function startForm(host) {
-  host.innerHTML = `<p class="small text-body-secondary">A patient who changes over time and with what you order, like the Step 3 computer-based case simulations. Write orders the way you would on the ward, choose how far to move the clock, and end the case for a debrief. Each turn is one short AI request.</p>
+  host.innerHTML = `<p class="small text-body-secondary">A patient who changes over time and with what you say and order. Talk to the patient to take the history and examine them (typing or speaking), write orders, move the clock, then commit to a diagnosis for a debrief that replays your reasoning. Each turn is one short AI request.</p>
+    <div class="sim-modes mb-3" role="radiogroup" aria-label="How the case starts">
+      <label class="sim-mode"><input type="radio" name="simMode" value="interview" checked><span><b><i class="bi bi-chat-heart me-1"></i>Talk to the patient</b><small>Start with only the complaint. Take the history and examine yourself (Step 2 CK style).</small></span></label>
+      <label class="sim-mode"><input type="radio" name="simMode" value="full"><span><b><i class="bi bi-clipboard2-pulse me-1"></i>Full presentation</b><small>History and examination given; go straight to orders (Step 3 CCS style).</small></span></label>
+    </div>
     <div class="builder-grid mb-3">
       <div><label class="form-label small" for="simSetting">Where</label><select class="form-select form-select-sm" id="simSetting">${SETTINGS.map(([v, l]) => `<option value="${v}">${l}</option>`).join('')}</select></div>
       <div class="span-2"><label class="form-label small" for="simTopic">Topic (optional)</label><input class="form-control form-control-sm" id="simTopic" placeholder="e.g. chest pain, diabetic ketoacidosis, or leave blank for a surprise"></div>
     </div>
     <button class="btn btn-primary" id="simStart"><i class="bi bi-play-fill me-1"></i>Start a case</button>`;
-  host.querySelector('#simStart').addEventListener('click', () => start(host, { setting: host.querySelector('#simSetting').value, topic: host.querySelector('#simTopic').value.trim() }));
+  host.querySelector('#simStart').addEventListener('click', () => start(host, { setting: host.querySelector('#simSetting').value, topic: host.querySelector('#simTopic').value.trim(), mode: host.querySelector('input[name="simMode"]:checked')?.value || 'interview' }));
 }
 
 function timeline() {
   return sim.turns
     .map((t) => {
+      if (t.kind === 'ask') return `<div class="sim-say me"><span>${escapeHtml(t.question)}</span></div>`;
+      if (t.kind === 'reply') {
+        const r = t.reply;
+        const who = { patient: ['bi-person', 'Patient'], exam: ['bi-stethoscope', 'Examination'], nurse: ['bi-chat-dots', 'Nurse'] }[r.speaker];
+        return `<div class="sim-say ${r.speaker}"><small><i class="bi ${who[0]} me-1"></i>${who[1]}</small><span>${escapeHtml(r.reply)}</span>${r.speaker === 'patient' && canSpeak() ? `<button type="button" class="btn-icon sim-hear" data-hear="${escapeHtml(r.reply)}" aria-label="Hear the patient"><i class="bi bi-volume-up"></i></button>` : ''}</div>`;
+      }
       if (t.role === 'user') return `<div class="sim-orders"><b><i class="bi bi-pencil-square me-1"></i>Your orders</b><div>${escapeHtml(t.orders || '(no new orders)').replace(/\n/g, '<br>')}</div><small>then advance ${escapeHtml(t.advance)}</small></div>`;
       const s = t.state;
       if (t.kind === 'start')
-        return `<div class="sim-event sim-start"><div class="sim-time">${clock(s.clock)} · ${escapeHtml(s.location)}</div><b>${escapeHtml(s.patient)}</b><p>${escapeHtml(s.presentation)}</p><p><b>Examination:</b> ${escapeHtml(s.exam)}</p>${vitalsHtml(s.vitals)}${s.nurse ? `<div class="sim-nurse"><i class="bi bi-chat-dots me-1"></i>${escapeHtml(s.nurse)}</div>` : ''}</div>`;
+        return `<div class="sim-event sim-start"><div class="sim-time">${clock(s.clock)} · ${escapeHtml(s.location)}</div><b>${escapeHtml(s.patient)}</b><p>${escapeHtml(s.presentation)}</p>${s.exam ? `<p><b>Examination:</b> ${escapeHtml(s.exam)}</p>` : ''}${vitalsHtml(s.vitals)}${s.nurse ? `<div class="sim-nurse"><i class="bi bi-chat-dots me-1"></i>${escapeHtml(s.nurse)}</div>` : ''}</div>`;
       return `<div class="sim-event status-${escapeHtml(s.status)}"><div class="sim-time">${clock(s.clock)} · ${escapeHtml(s.location)}${s.status ? ` · ${escapeHtml(s.status)}` : ''}</div>
         ${s.events ? `<p>${escapeHtml(s.events)}</p>` : ''}
         ${s.results.length ? `<ul class="sim-results">${s.results.map((r) => `<li><b>${escapeHtml(r.order)}:</b> ${escapeHtml(r.result)}</li>`).join('')}</ul>` : ''}
@@ -147,7 +186,10 @@ function timeline() {
 function debriefHtml(d) {
   const list = (title, items, cls) => (items.length ? `<h4 class="sim-h ${cls}">${title}</h4><ul>${items.map((x) => `<li>${escapeHtml(x)}</li>`).join('')}</ul>` : '');
   return `<div class="sim-debrief"><div class="d-flex justify-content-between flex-wrap gap-2"><h3 class="section-title mb-0">Debrief: ${escapeHtml(d.diagnosis)}</h3><span class="sim-score">${d.score}/100</span></div>
+    ${d.yourDiagnosis ? `<div class="sim-verdict v-${d.yourDiagnosis.replace(/\s+/g, '-')}"><b>Your diagnosis: ${escapeHtml(d.yourDiagnosis)}</b>${sim.commit?.diagnosis ? ` <span>(“${escapeHtml(sim.commit.diagnosis)}”)</span>` : ''}${d.diagnosisFeedback ? `<p>${escapeHtml(d.diagnosisFeedback)}</p>` : ''}</div>` : ''}
     <p>${escapeHtml(d.outcome)}</p>
+    ${list('Good questions', d.historyAsked, 'ok')}${list('Questions you missed', d.historyMissed, 'warn')}
+    ${d.reasoning.length ? `<h4 class="sim-h">Your reasoning, replayed</h4><ol class="sim-replay">${d.reasoning.map((r) => `<li class="${/off track/i.test(r.note) ? 'off' : 'on'}"><b>${escapeHtml(r.step)}</b>${r.learned ? `<span>${escapeHtml(r.learned)}</span>` : ''}${r.note ? `<em>${escapeHtml(r.note)}</em>` : ''}</li>`).join('')}</ol>` : ''}
     ${list('Done well', d.good, 'ok')}${list('Missed or late', d.missed, 'warn')}${list('Harmful or unnecessary', d.harmful, 'bad')}
     ${d.ideal.length ? `<h4 class="sim-h">Ideal sequence</h4><ol>${d.ideal.map((x) => `<li>${escapeHtml(x)}</li>`).join('')}</ol>` : ''}
     ${d.teaching ? `<div class="callout callout-concept"><div class="callout-title"><i class="bi bi-lightbulb"></i>The reasoning</div><p>${escapeHtml(d.teaching)}</p></div>` : ''}
@@ -168,7 +210,26 @@ function renderSim(host) {
     ${
       sim.debrief
         ? debriefHtml(sim.debrief)
-        : `<div class="sim-order-box">
+        : sim.committing
+        ? `<div class="sim-order-box sim-commit">
+      <b><i class="bi bi-flag me-1"></i>Commit before the debrief</b>
+      <label class="form-label small mt-2" for="simDx">Your diagnosis</label>
+      <input class="form-control form-control-sm" id="simDx" maxlength="200" placeholder="e.g. Inferior ST-elevation myocardial infarction">
+      <label class="form-label small mt-2" for="simPlan">Your next step</label>
+      <input class="form-control form-control-sm" id="simPlan" maxlength="300" placeholder="e.g. Aspirin, then emergency coronary angiography">
+      <div class="d-flex flex-wrap gap-2 mt-2"><button class="btn btn-primary btn-sm" id="simCommit"><i class="bi bi-check2 me-1"></i>Submit and debrief</button>
+        <button class="btn btn-light btn-sm" id="simSkip">Debrief without committing</button><button class="btn btn-link btn-sm" id="simBack">Back to the case</button></div></div>`
+        : `${
+            sim.mode === 'interview'
+              ? `<div class="sim-talk">
+          <div class="d-flex justify-content-between align-items-center gap-2"><b class="small"><i class="bi bi-chat-heart me-1"></i>Talk to the patient or examine</b>
+            ${canSpeak() ? `<label class="form-check form-switch small m-0"><input class="form-check-input" type="checkbox" id="simVoice" ${sim.voice ? 'checked' : ''}> <span>Patient speaks</span></label>` : ''}</div>
+          <div class="sim-ask-row"><input class="form-control form-control-sm" id="simAsk" maxlength="300" placeholder="Ask a question, or e.g. “Examine the heart”" value="${escapeHtml(sim.pendingQuestion || '')}" ${sim.busy || done ? 'disabled' : ''}>
+            ${speechRecognition() ? `<button type="button" class="btn btn-sm btn-light" id="simMic" aria-label="Speak your question" ${sim.busy || done ? 'disabled' : ''}><i class="bi bi-mic"></i></button>` : ''}
+            <button type="button" class="btn btn-sm btn-primary" id="simAskGo" ${sim.busy || done ? 'disabled' : ''}>${sim.busy && sim.pendingQuestion ? '<span class="spinner-border spinner-border-sm"></span>' : 'Ask'}</button></div>
+          <div class="sim-quick">${ASK_QUICK.map((q) => `<button type="button" class="btn btn-sm btn-light" data-ask="${escapeHtml(q)}" ${sim.busy || done ? 'disabled' : ''}>${escapeHtml(q)}</button>`).join('')}</div></div>`
+              : ''
+          }<div class="sim-order-box">
       ${sim.last?.done ? '<div class="note-box small mb-2">The case has reached its end. Ask for the debrief.</div>' : ''}
       <label class="form-label small" for="simOrders">Orders (one per line: tests, treatments, consults, disposition)</label>
       <textarea class="form-control" id="simOrders" rows="3" placeholder="e.g. Two large-bore IV lines\nNormal saline 1 litre bolus\nECG" ${sim.busy || done ? 'disabled' : ''}>${escapeHtml(sim.pendingOrders || '')}</textarea>
@@ -198,7 +259,58 @@ function renderSim(host) {
     }),
   );
   host.querySelector('#simGo')?.addEventListener('click', () => act(host, host.querySelector('#simOrders').value.trim(), host.querySelector('#simAdvance').value));
-  host.querySelector('#simEnd')?.addEventListener('click', () => end(host));
+  host.querySelector('#simEnd')?.addEventListener('click', () => {
+    sim.committing = true; // commit to a diagnosis first: the debrief judges it
+    renderSim(host);
+    host.querySelector('#simDx')?.focus();
+  });
+  host.querySelector('#simCommit')?.addEventListener('click', () => {
+    const diagnosis = host.querySelector('#simDx').value.trim();
+    if (!diagnosis) return toast('Write your diagnosis, or choose "Debrief without committing".', 'warning');
+    end(host, { diagnosis, plan: host.querySelector('#simPlan').value.trim() });
+  });
+  host.querySelector('#simSkip')?.addEventListener('click', () => end(host));
+  host.querySelector('#simBack')?.addEventListener('click', () => {
+    sim.committing = false;
+    renderSim(host);
+  });
+  const askBox = host.querySelector('#simAsk');
+  const send = () => ask(host, askBox.value.trim());
+  host.querySelector('#simAskGo')?.addEventListener('click', send);
+  askBox?.addEventListener('keydown', (e) => e.key === 'Enter' && (e.preventDefault(), send()));
+  host.querySelectorAll('[data-ask]').forEach((b) => b.addEventListener('click', () => ask(host, b.dataset.ask)));
+  host.querySelectorAll('[data-hear]').forEach((b) => b.addEventListener('click', () => say(b.dataset.hear)));
+  host.querySelector('#simVoice')?.addEventListener('change', async (e) => {
+    sim.voice = e.target.checked;
+    await save();
+  });
+  host.querySelector('#simMic')?.addEventListener('click', (e) => listen(e.currentTarget, askBox, send));
+}
+
+function speechRecognition() {
+  return typeof window !== 'undefined' ? window.SpeechRecognition || window.webkitSpeechRecognition || null : null;
+}
+
+/** Speak a question: the words appear in the box, and it is asked when you stop talking. */
+function listen(btn, box, send) {
+  const SR = speechRecognition();
+  if (!SR) return;
+  const rec = new SR();
+  rec.lang = navigator.language || 'en-US';
+  rec.interimResults = true;
+  rec.maxAlternatives = 1;
+  btn.classList.add('listening');
+  btn.innerHTML = '<i class="bi bi-mic-fill"></i>';
+  rec.onresult = (e) => {
+    box.value = [...e.results].map((r) => r[0].transcript).join(' ');
+  };
+  rec.onerror = () => toast('The microphone did not hear anything. Try again, or type.', 'warning', 3000);
+  rec.onend = () => {
+    btn.classList.remove('listening');
+    btn.innerHTML = '<i class="bi bi-mic"></i>';
+    if (box.value.trim()) send();
+  };
+  rec.start();
 }
 
 export async function renderSimulator(host) {
