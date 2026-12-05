@@ -10,7 +10,7 @@ export const initLocalFiles = init;
 const synced = () => Boolean(state.account?.user) && localFiles.kind === 'none';
 const syncedStatus = () => ({ tone: 'ok', text: `Synced to your account (${state.account.user.email || 'signed in'})` });
 
-export function dataSectionHtml() {
+export function dataSectionHtml(owner = false) {
   const st = synced() ? syncedStatus() : backupStatus();
   const kind = localFiles.kind;
   return `<section class="settings-section" id="dataSection">
@@ -34,11 +34,15 @@ export function dataSectionHtml() {
       <label class="btn btn-outline-primary btn-sm mb-0"><i class="bi bi-upload me-1"></i>Restore from Excel…<input type="file" id="restoreFile" accept=".xlsx" hidden></label>
       ${kind === 'local' || kind === 'folder' ? `<button class="btn btn-outline-secondary btn-sm" data-data="savenow"><i class="bi bi-arrow-repeat me-1"></i>Save now</button>` : ''}
       ${kind === 'folder-paused' ? `<button class="btn btn-warning btn-sm" data-data="resume">Reconnect folder</button>` : ''}
-      ${canPickFolder() && kind !== 'local' ? `<button class="btn btn-outline-secondary btn-sm" data-data="${kind === 'folder' ? 'stopfolder' : 'folder'}">${kind === 'folder' ? 'Stop saving to the folder' : 'Save automatically to a folder…'}</button>` : ''}
+      ${owner && canPickFolder() && kind !== 'local' ? `<button class="btn btn-outline-secondary btn-sm" data-data="${kind === 'folder' ? 'stopfolder' : 'folder'}">${kind === 'folder' ? 'Stop saving to the folder' : 'Save automatically to a folder…'}</button>` : ''}
     </div>
-    <p class="small text-body-secondary mt-2 mb-0">The workbook has a sheet for each kind of data (flashcards, progress, chats, questions, your documents' text). You can read it in Excel, and edit or add flashcards there: changed rows and new rows with a question and answer come back in when you restore.${
-      canPickFolder() || kind === 'local' ? '' : ' To have it saved automatically on your phone, run the app from Termux (see docs/DEPLOY.md, "Local mode").'
-    }</p>
+    <div class="d-flex flex-wrap gap-2 mt-3">
+      <button class="btn btn-outline-secondary btn-sm" id="resetSettings" type="button"><i class="bi bi-arrow-counterclockwise me-1"></i>Reset settings</button>
+      <button class="btn btn-outline-danger btn-sm" id="wipeData" type="button"><i class="bi bi-trash me-1"></i>Delete all data on this device</button>
+    </div>
+    ${owner ? `<p class="small text-body-secondary mt-2 mb-0">The workbook has a sheet for each kind of data (flashcards, progress, chats, questions, your documents' text). Edited or new flashcard rows come back in when you restore.${
+      canPickFolder() || kind === 'local' ? '' : ' To have it saved automatically on a phone, run the app from Termux (see docs/DEPLOY.md, "Local mode").'
+    }</p>` : ''}
   </section>`;
 }
 
