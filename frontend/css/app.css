@@ -1343,3 +1343,33 @@ html.theme-fade, html.theme-fade body, html.theme-fade .card, html.theme-fade .v
 .sim-replay li.off { border-color: color-mix(in srgb, var(--sm-eosin) 40%, transparent); }
 .sim-replay li.off::before { background: var(--sm-eosin-soft); color: var(--sm-eosin); }
 .sim-replay span { color: var(--sm-ink); } .sim-replay em { color: var(--sm-muted); font-style: normal; font-size: .84rem; }
+
+/* ---------- Practice: living mechanism map ---------- */
+.mech { display: grid; grid-template-columns: 92px 1fr; gap: 12px; }
+.mech-rail { display: flex; flex-direction: column; gap: 4px; position: relative; align-self: start; }
+#mechNew { white-space: nowrap; flex: 0 0 auto; }
+.mech-rail::before { content: ''; position: absolute; left: 50%; top: 18px; bottom: 18px; width: 2px; background: var(--sm-rule); }
+.mech-rail button { position: relative; display: grid; justify-items: center; gap: 2px; padding: 8px 4px; border: 1px solid var(--sm-rule); border-radius: 12px; background: var(--sm-paper); font-size: .74rem; text-transform: capitalize; color: var(--sm-muted); }
+.mech-rail button i { font-size: 1.05rem; }
+.mech-rail button.past { color: var(--sm-hema); }
+.mech-rail button.on { background: var(--sm-hema); border-color: var(--sm-hema); color: #fff; box-shadow: 0 4px 14px var(--sm-hema-soft); }
+.mech-stage { min-width: 0; padding: 14px; border: 1px solid var(--sm-rule); border-radius: 16px; background: radial-gradient(circle at 50% 0, var(--sm-hema-soft), transparent 70%), var(--sm-paper); }
+.mech-stage.zoom-in { animation: mech-in .45s cubic-bezier(.2,.8,.2,1); }
+.mech-stage.zoom-out { animation: mech-out .45s cubic-bezier(.2,.8,.2,1); }
+@keyframes mech-in { from { transform: scale(.82); opacity: 0; filter: blur(4px); } }
+@keyframes mech-out { from { transform: scale(1.15); opacity: 0; filter: blur(4px); } }
+.mech-level { font-size: .74rem; letter-spacing: .08em; text-transform: uppercase; color: var(--sm-hema); font-weight: 700; }
+.mech-sum { font-size: .92rem; margin: 4px 0 10px; }
+.mech-chain { display: grid; justify-items: center; }
+.mech-step { width: min(100%, 420px); display: grid; gap: 2px; padding: 10px 14px; border-radius: 14px; border: 1px solid var(--sm-rule); background: var(--sm-panel); text-align: center; animation: mech-pop .4s backwards; animation-delay: var(--d); transition: transform .15s; }
+.mech-step:hover { transform: translateY(-1px); }
+.mech-step.on { border-color: var(--sm-hema); box-shadow: 0 0 0 3px var(--sm-hema-soft); }
+.mech-step.drug { border-style: dashed; border-color: var(--sm-green); }
+.mech-step small { color: var(--sm-green); font-size: .78rem; }
+.mech-arrow { display: grid; justify-items: center; color: var(--sm-hema); padding: 2px 0; font-size: .76rem; animation: mech-pop .4s backwards; animation-delay: var(--d); }
+.mech-arrow span { color: var(--sm-muted); }
+@keyframes mech-pop { from { opacity: 0; transform: translateY(-6px); } }
+.mech-why { margin-top: 12px; padding: 12px; border-radius: 14px; background: var(--sm-panel); border-left: 3px solid var(--sm-hema); animation: mech-pop .3s; }
+.mech-why p { margin: 4px 0 8px; font-size: .9rem; } .mech-why .why { color: var(--sm-ink); }
+@media (max-width: 575px) { .mech { grid-template-columns: 1fr; } .mech-rail { flex-direction: row; overflow-x: auto; } .mech-rail::before { display: none; } .mech-rail button { flex: 1 0 64px; } }
+@media (prefers-reduced-motion: reduce) { .mech-stage, .mech-step, .mech-arrow, .mech-why { animation: none !important; } }

@@ -194,7 +194,8 @@ function debriefHtml(d) {
     ${d.ideal.length ? `<h4 class="sim-h">Ideal sequence</h4><ol>${d.ideal.map((x) => `<li>${escapeHtml(x)}</li>`).join('')}</ol>` : ''}
     ${d.teaching ? `<div class="callout callout-concept"><div class="callout-title"><i class="bi bi-lightbulb"></i>The reasoning</div><p>${escapeHtml(d.teaching)}</p></div>` : ''}
     ${d.highYield ? `<div class="callout callout-highyield"><div class="callout-title"><i class="bi bi-lightning-charge"></i>High yield</div><p>${escapeHtml(d.highYield)}</p></div>` : ''}
-    <button class="btn btn-primary btn-sm" id="simNew"><i class="bi bi-plus-lg me-1"></i>New case</button></div>`;
+    <div class="d-flex flex-wrap gap-2"><button class="btn btn-primary btn-sm" id="simNew"><i class="bi bi-plus-lg me-1"></i>New case</button>
+    <a class="btn btn-light btn-sm" href="#/practice?tab=mech&topic=${encodeURIComponent(d.diagnosis)}"><i class="bi bi-zoom-in me-1"></i>See the mechanism</a></div></div>`;
 }
 
 function renderSim(host) {

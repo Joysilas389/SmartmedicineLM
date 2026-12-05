@@ -24,6 +24,7 @@ import { renderPhysioLab } from './physio.js';
 import { renderEcgPractice } from './ecg.js';
 import { supportCardHtml, wireSupportCard } from './feedback.js';
 import { renderSimulator } from './sim.js';
+import { renderMechMap } from './mech-map.js';
 
 const DAY = 86400000;
 const calcOfToday = () => Object.keys(CALCS)[Math.floor(Date.now() / DAY) % Object.keys(CALCS).length];
@@ -145,6 +146,7 @@ const PRACTICE_TABS = [
   ['physio', 'bi-sliders', 'Physiology lab'],
   ['ecg', 'bi-activity', 'ECG strips'],
   ['sim', 'bi-hospital', 'Case simulator'],
+  ['mech', 'bi-zoom-in', 'Mechanism map'],
   ['images', 'bi-image', 'Image reading'],
 ];
 
@@ -167,6 +169,7 @@ export async function renderPractice(params = {}) {
   else if (practice.tab === 'physio') renderPhysioLab(body);
   else if (practice.tab === 'ecg') renderEcgPractice(body);
   else if (practice.tab === 'sim') renderSimulator(body);
+  else if (practice.tab === 'mech') renderMechMap(body, params.topic);
   else renderImagePractice();
 }
 

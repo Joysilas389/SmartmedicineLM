@@ -66,6 +66,26 @@ export function validateSimState(obj, turn = 'act') {
   return state;
 }
 
+const MECH_LEVELS = ['patient', 'organ', 'tissue', 'cell', 'molecule'];
+/** A living mechanism map: five zoom levels, each a short causal chain. */
+export function validateMech(obj) {
+  if (!obj || !Array.isArray(obj.levels)) return null;
+  const levels = MECH_LEVELS.map((name) => {
+    const l = obj.levels.find((x) => String(x?.level || '').toLowerCase() === name);
+    if (!l) return null;
+    const steps = (Array.isArray(l.steps) ? l.steps : []).map((s) => ({ label: str(s?.label, 60), what: str(s?.what, 300), why: str(s?.why, 300) })).filter((s) => s.label).slice(0, 6);
+    if (!steps.length) return null;
+    const links = (Array.isArray(l.links) ? l.links : [])
+      .map((k) => ({ from: Math.round(num(k?.from) ?? -1), to: Math.round(num(k?.to) ?? -1), label: str(k?.label, 30) }))
+      .filter((k) => k.from >= 0 && k.to >= 0 && k.from < steps.length && k.to < steps.length && k.from !== k.to);
+    return { level: name, summary: str(l.summary, 300), steps, links: links.length ? links : steps.slice(1).map((_, i) => ({ from: i, to: i + 1, label: '' })) };
+  }).filter(Boolean);
+  if (levels.length < 3) return null;
+  const d = obj.drug;
+  const drug = d && str(d.name, 80) ? { name: str(d.name, 80), level: MECH_LEVELS.includes(d.level) ? d.level : null, step: Math.round(num(d.step) ?? -1), how: str(d.how, 300) } : null;
+  return { title: str(obj.title, 120) || 'Mechanism', levels, drug, highYield: (Array.isArray(obj.high_yield) ? obj.high_yield : []).map((x) => str(x, 200)).filter(Boolean).slice(0, 5) };
+}
+
 /** A patient's answer, examination findings or a nurse's reply in the case interview. */
 export function validateAsk(obj) {
   const reply = str(obj?.reply, 700);

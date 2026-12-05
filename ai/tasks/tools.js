@@ -200,4 +200,27 @@ Shape: {"vignette": "...", "values": {${inputs.map((i) => `"${i.key}": <number>`
   };
 }
 
-export const TOOL_TASKS = { pairs: buildPairsRequest, sim: buildSimRequest, dialogue: buildDialogueRequest, ecg: buildEcgRequest, physio: buildPhysioRequest, calc: buildCalcRequest };
+/* ------------------------------------------------------------------ living mechanism map */
+export const MECH_LEVELS = ['patient', 'organ', 'tissue', 'cell', 'molecule'];
+export function buildMechRequest(body = {}) {
+  const exam = examOf(body.exam);
+  const topic = line(body.topic, 160);
+  if (!topic) return { error: 'Name a disease, drug or process.' };
+  return {
+    system: `You build "living mechanism maps" for ${EXAMS[exam].label} learners: one disease, drug or process explained as a causal chain at five zoom levels, from what the patient feels down to the molecule, so the learner can zoom in and out and ask "why?" at each step.
+${ACCURACY}
+Rules:
+- Levels, in this order: patient (symptoms, signs, results), organ, tissue (histology), cell, molecule (receptors, enzymes, genes, ions).
+- Each level: 3–5 steps in causal order; each step a short label (2–6 words), what happens (one sentence) and why it happens (one sentence that points down to the level below).
+- "links" give the cause → effect arrows within a level by step index; add a short verb label.
+- Steps must agree across levels: the molecule level explains the cell level, which explains the tissue, and so on up to the patient.
+- "drug" names the main treatment and the step it acts on (level and index), if there is one.
+${JSON_ONLY}
+Shape: {"title":"...","levels":[{"level":"patient","summary":"one sentence","steps":[{"label":"...","what":"...","why":"..."}],"links":[{"from":0,"to":1,"label":"causes"}]}],"drug":{"name":"...","level":"molecule","step":0,"how":"one sentence"},"high_yield":["2–4 exam facts"]}`,
+    messages: [{ role: 'user', content: `Mechanism map for: ${topic}` }],
+    maxTokens: 5000,
+    temperature: 0.4,
+  };
+}
+
+export const TOOL_TASKS = { pairs: buildPairsRequest, sim: buildSimRequest, dialogue: buildDialogueRequest, ecg: buildEcgRequest, physio: buildPhysioRequest, calc: buildCalcRequest, mech: buildMechRequest };
