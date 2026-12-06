@@ -6,6 +6,7 @@ import { json } from './_http.js';
 import { authEnabled, currentUser } from './_auth.js';
 import { isOwner } from './_feedback.js';
 import { aiStatus, saveChoice } from './_ai.js';
+import { providerById } from '../ai/providers/index.js';
 
 export const config = { runtime: 'edge' };
 
@@ -23,6 +24,11 @@ export default async function handler(req) {
     if (req.method === 'GET') return json(await aiStatus(process.env));
     if (req.method === 'PUT') {
       const body = await req.json().catch(() => ({}));
+      if (body?.action === 'test') {
+        const p = providerById(body.provider, process.env);
+        if (!p?.configured || typeof p.test !== 'function') return json({ error: 'That provider has no test, or its key is not set.' }, 400);
+        return json({ results: await p.test() });
+      }
       const saved = await saveChoice(process.env, body || {});
       return json({ ok: true, choice: saved, status: await aiStatus(process.env) });
     }

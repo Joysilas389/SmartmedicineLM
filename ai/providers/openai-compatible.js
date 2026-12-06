@@ -13,8 +13,17 @@ export function createOpenAICompatibleProvider(env, opts = {}) {
   const maxOutput = opts.maxOutput || Number(env.OPENAI_MAX_OUTPUT) || 16000; // the model's own ceiling for one answer
   const label = opts.label || 'Model API';
 
-  const toOpenAI = (system, messages) => [
-    { role: 'system', content: system },
+  const toOpenAI = (system, messages) => {
+    const list = convert(messages);
+    if (!opts.foldSystem) return [{ role: 'system', content: system }, ...list];
+    // Models without a system role (Gemma): the instructions open the first message.
+    const first = list[0];
+    if (!first || first.role !== 'user') return [{ role: 'user', content: system }, ...list];
+    const head = `${system}\n\n---\n\n`;
+    const content = Array.isArray(first.content) ? first.content.map((c) => (c.type === 'text' ? { ...c, text: head + c.text } : c)) : head + first.content;
+    return [{ ...first, content }, ...list.slice(1)];
+  };
+  const convert = (messages) => [
     ...messages.map((m) => {
       if (!m.images?.length || !supportsVision) return { role: m.role, content: m.content || ' ' };
       return {

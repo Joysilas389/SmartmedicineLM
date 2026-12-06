@@ -3,15 +3,18 @@ import { createOpenAICompatibleProvider } from './openai-compatible.js';
 import { createHuggingFaceProvider } from './huggingface.js';
 import { createDemoProvider } from './demo.js';
 import { createDeepSeekProvider } from './deepseek.js';
+import { createMedGemmaProvider } from './medgemma.js';
 
 const OPENAI_ALIASES = ['openai', 'openai-compatible', 'groq', 'openrouter', 'ollama', 'vllm'];
 const HF_ALIASES = ['huggingface', 'hf', 'medgemma'];
+// "medgemma" means Featherless when its key is set, else a Hugging Face endpoint.
 
 const hfToken = (env) => env.HF_TOKEN || env.HUGGINGFACE_API_KEY || env.HUGGING_FACE_HUB_TOKEN;
 
 function byName(name, env) {
   if (name === 'anthropic' || name === 'claude') return createAnthropicProvider(env);
   if (name === 'deepseek') return createDeepSeekProvider(env);
+  if (name === 'medgemma' && env.FEATHERLESS_API_KEY) return createMedGemmaProvider(env);
   if (OPENAI_ALIASES.includes(name)) return createOpenAICompatibleProvider(env);
   if (HF_ALIASES.includes(name)) return createHuggingFaceProvider(env);
   if (name === 'demo') return createDemoProvider();
@@ -27,6 +30,7 @@ function autoPick(env, exclude) {
     ['anthropic', env.ANTHROPIC_API_KEY],
     ['openai', env.OPENAI_API_KEY],
     ['deepseek', env.DEEPSEEK_API_KEY],
+    ['medgemma', env.FEATHERLESS_API_KEY],
     ['huggingface', hfToken(env) && env.HF_ENDPOINT_URL],
   ];
   for (const [name, key] of order) if (key && name !== exclude) return byName(name, env);
@@ -94,6 +98,7 @@ export const SWITCHABLE = [
   { id: 'anthropic', label: 'Claude (Anthropic)', key: 'ANTHROPIC_API_KEY' },
   { id: 'deepseek', label: 'DeepSeek', key: 'DEEPSEEK_API_KEY' },
   { id: 'openai', label: 'OpenAI', key: 'OPENAI_API_KEY' },
+  { id: 'medgemma', label: 'MedGemma (Featherless)', key: 'FEATHERLESS_API_KEY' },
 ];
 const normal = (id) => (id === 'openai-compatible' ? 'openai' : id === 'claude' ? 'anthropic' : id);
 
