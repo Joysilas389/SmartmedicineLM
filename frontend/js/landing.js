@@ -11,6 +11,7 @@ import { shareButtonsHtml, initShare, wireShare } from './social-share.js';
 import { USMLE_SUBJECTS, CLINICAL_SUBJECTS } from './subjects.js';
 import { renderStrip, annotateStrip } from './ecg-gen.js';
 import { stripSvg } from './ecg-draw.js';
+import { escapeHtml } from './ui.js';
 
 const DEMO_Q = 'A 24-year-old with type 1 diabetes has polyuria, fruity breath and deep, rapid breathing. Why is she breathing like that?';
 const DEMO_A = [
@@ -80,7 +81,7 @@ export function renderLanding(el, { onAuth, donate = null } = {}) {
       <img src="assets/icons/icon.svg" width="30" height="30" alt=""><span class="wm">SmartMedicine<span class="lm">LM</span></span></a>
     <nav class="ld-links" aria-label="Page sections"><a href="#try">Try it</a><a href="#why">Why</a><a href="#how">How it works</a><a href="#subjects">Step 1 · 2 · 3</a><a href="#reviews">Reviews</a></nav>
     <div class="ld-head-actions">
-      <a class="ld-support ${donate ? '' : 'd-none'}" data-donate href="${donate || '#'}" target="_blank" rel="noopener noreferrer" title="Support SmartMedicineLM"><i class="bi bi-heart-fill"></i><span>Support</span></a>
+      <a class="ld-support ${donate ? '' : 'd-none'}" data-donate href="${escapeHtml(donate || '#')}" target="_blank" rel="noopener noreferrer" title="Support SmartMedicineLM"><i class="bi bi-heart-fill"></i><span>Support</span></a>
       <button class="btn btn-sm ld-ghost" type="button" data-auth="login">Sign in</button>
       <button class="btn btn-sm btn-primary ld-cta-sm" type="button" data-auth="signup">Get started</button>
     </div>
@@ -258,7 +259,7 @@ export function renderLanding(el, { onAuth, donate = null } = {}) {
       <div class="ld-support-card reveal">
         <span class="ld-heart" aria-hidden="true"><i class="bi bi-heart-fill"></i></span>
         <div><h2>Help keep it free</h2><p>SmartMedicineLM is free to use. Donations cover the running costs of the lessons, questions and drawings. Any amount helps, by mobile money or card.</p>
-          <a class="btn btn-light" data-donate href="${donate || '#'}" target="_blank" rel="noopener noreferrer"><i class="bi bi-heart me-1"></i>Support SmartMedicineLM</a></div>
+          <a class="btn btn-light" data-donate href="${escapeHtml(donate || '#')}" target="_blank" rel="noopener noreferrer"><i class="bi bi-heart me-1"></i>Support SmartMedicineLM</a></div>
       </div>
     </section>
 
@@ -285,7 +286,7 @@ export function renderLanding(el, { onAuth, donate = null } = {}) {
 
   <footer class="ld-foot">
     <div><b class="wm">SmartMedicine<span class="lm">LM</span></b> · medicine, explained from the basics</div>
-    <div class="ld-foot-links"><a href="#why">Why</a><a href="#how">How it works</a><a data-donate class="${donate ? '' : 'd-none'}" href="${donate || '#'}" target="_blank" rel="noopener noreferrer">Support</a><button type="button" data-auth="login">Sign in</button></div>
+    <div class="ld-foot-links"><a href="#why">Why</a><a href="#how">How it works</a><a data-donate class="${donate ? '' : 'd-none'}" href="${escapeHtml(donate || '#')}" target="_blank" rel="noopener noreferrer">Support</a><button type="button" data-auth="login">Sign in</button></div>
     <p class="ld-disclaimer">A study companion to use alongside your question bank. Not medical advice. AI answers can be wrong, so check them against trusted sources. Not affiliated with the USMLE program, NBME, FSMB or UWorld. <a href="#disclaimer">Full disclaimer</a></p>
     <p class="ld-copy">© <span data-year>${new Date().getFullYear()}</span> SmartMedicineLM. All rights reserved.</p>
   </footer>`;

@@ -14,6 +14,27 @@ export function escapeHtml(s = '') {
   return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 }
 
+/** Allows only raster data:image/*;base64,... or blob: URLs (blocks SVG/JS/quote injection). */
+export function safeImageSrc(src = '') {
+  const s = String(src || '').trim();
+  if (/^blob:/i.test(s) && !/["'<>\s]/.test(s)) return s;
+  if (/^data:image\/(?:png|jpeg|jpg|webp|gif|avif);base64,[a-z0-9+/=\s]+$/i.test(s)) return s;
+  return '';
+}
+
+/** Allows only in-app hashes, root-relative paths, or http(s) URLs. */
+export function safeHref(href = '') {
+  const s = String(href || '').trim();
+  if (!s) return '';
+  if (s.startsWith('#') || (s.startsWith('/') && !s.startsWith('//'))) return s;
+  try {
+    const u = new URL(s);
+    return u.protocol === 'https:' || u.protocol === 'http:' ? u.toString() : '';
+  } catch {
+    return '';
+  }
+}
+
 export function formatBytes(n = 0) {
   if (n < 1024) return `${n} B`;
   if (n < 1024 * 1024) return `${(n / 1024).toFixed(0)} KB`;

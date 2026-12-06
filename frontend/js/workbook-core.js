@@ -105,6 +105,19 @@ export function buildWorkbook(XLSX, data) {
   return wb;
 }
 
+const DANGEROUS_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
+function stripUnsafeKeys(val) {
+  if (!val || typeof val !== 'object') return val;
+  if (Array.isArray(val)) return val.map(stripUnsafeKeys);
+  const out = {};
+  for (const [k, v] of Object.entries(val)) {
+    if (DANGEROUS_KEYS.has(k)) continue;
+    out[k] = stripUnsafeKeys(v);
+  }
+  return out;
+}
+
 /**
  * Reads a workbook back into { stores, settings, files, meta }. Flashcards edited or added in
  * Excel are applied (edits get a fresh timestamp so they win over the copy in the browser).
@@ -132,7 +145,8 @@ export function parseWorkbook(XLSX, wb, now = Date.now()) {
       let rec = null;
       if (json.trim()) {
         try {
-          rec = JSON.parse(json);
+          const parsed = JSON.parse(json);
+          rec = parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? stripUnsafeKeys(parsed) : null;
         } catch {
           stats.skipped++;
           continue;
@@ -165,9 +179,10 @@ export function parseWorkbook(XLSX, wb, now = Date.now()) {
   const settings = {};
   if (wb.Sheets.Settings)
     for (const [k, v] of XLSX.utils.sheet_to_json(wb.Sheets.Settings, { header: 1, raw: true }).slice(1)) {
-      if (!k || PRIVATE_SETTINGS.includes(k)) continue;
+      const key = typeof k === 'string' ? k.trim() : '';
+      if (!key || PRIVATE_SETTINGS.includes(key) || DANGEROUS_KEYS.has(key)) continue;
       try {
-        settings[k] = JSON.parse(v);
+        settings[key] = stripUnsafeKeys(JSON.parse(v));
       } catch { /* ignore a hand-edited value that is not JSON */ }
     }
 

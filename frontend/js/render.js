@@ -118,8 +118,23 @@ export function prepareText(raw = '') {
 
 export async function renderMessage(el, raw, { final = false, sources = [], booklet = false, spot = false } = {}) {
   const { text, truncated, cutBlock } = prepareText(raw);
-  const html = window.marked ? window.marked.parse(text || '') : escapeHtml(text).replace(/\n/g, '<br>');
-  el.innerHTML = window.DOMPurify ? window.DOMPurify.sanitize(html, { USE_PROFILES: { html: true } }) : html;
+  const fallback = escapeHtml(text || '').replace(/\n/g, '<br>');
+  if (window.marked && window.DOMPurify) {
+    const html = window.marked.parse(text || '');
+    el.innerHTML = window.DOMPurify.sanitize(html, {
+      USE_PROFILES: { html: true },
+      FORBID_TAGS: ['style', 'form', 'iframe', 'object', 'embed', 'base', 'meta', 'link'],
+    });
+  } else {
+    el.innerHTML = fallback;
+  }
+  for (const a of el.querySelectorAll('a[href]')) {
+    const href = a.getAttribute('href') || '';
+    if (/^https?:\/\//i.test(href)) {
+      a.target = '_blank';
+      a.rel = 'noopener noreferrer';
+    }
+  }
 
   enhanceCallouts(el);
   enhanceTables(el);

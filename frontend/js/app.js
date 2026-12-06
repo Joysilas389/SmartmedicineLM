@@ -87,11 +87,13 @@ async function routeSafely() {
     const storage = err?.message === 'STORAGE_BLOCKED' || err?.blocked || /object stores|storage/i.test(err?.message || '');
     if (storage) showBanner('storage');
     const host = document.querySelector('.view:not([hidden]) .page') || document.querySelector('.view:not([hidden])');
-    if (host)
+    if (host) {
       host.innerHTML = `<div class="empty-block"><i class="bi bi-exclamation-triangle"></i>
         <p class="mb-1 fw-semibold">This page could not open</p>
         <p class="mb-2">${storage ? 'The app cannot reach its storage in this browser. Close any other tabs of SmartMedicineLM and reload.' : 'Something went wrong loading this page.'}</p>
-        <button class="btn btn-sm btn-primary" onclick="location.reload()">Reload</button></div>`;
+        <button class="btn btn-sm btn-primary" type="button" data-action="reload">Reload</button></div>`;
+      host.querySelector('[data-action="reload"]')?.addEventListener('click', () => location.reload());
+    }
   }
 }
 

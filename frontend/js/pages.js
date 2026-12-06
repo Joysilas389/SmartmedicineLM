@@ -100,9 +100,10 @@ export async function renderSearch(params = {}) {
 function snippet(text, terms, len = 160) {
   const t = text.replace(/\s+/g, ' ');
   const i = Math.max(0, t.toLowerCase().indexOf(terms[0]) - 50);
-  let s = escapeHtml((i ? '…' : '') + t.slice(i, i + len) + (t.length > i + len ? '…' : ''));
-  for (const term of terms) s = s.replace(new RegExp(`(${term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')})`, 'gi'), '<mark>$1</mark>');
-  return s;
+  const s = escapeHtml((i ? '…' : '') + t.slice(i, i + len) + (t.length > i + len ? '…' : ''));
+  const parts = [...new Set(terms.filter(Boolean))].map((term) => term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+  if (!parts.length) return s;
+  return s.replace(new RegExp(`(${parts.join('|')})`, 'gi'), '<mark>$1</mark>');
 }
 
 async function runSearch(q) {
@@ -134,7 +135,7 @@ async function runSearch(q) {
   const shown = sections.filter(([, list]) => list.length);
   box.innerHTML = shown.length
     ? shown.map(([name, list]) => `<section class="nb-group"><h3 class="section-title">${name} <small class="text-body-secondary fw-normal">${list.length}</small></h3>
-        ${list.map((r) => `<a class="search-hit" href="${r.href}"><b>${escapeHtml(r.title.slice(0, 120))}</b><span>${snippet(r.text || '', terms)}</span></a>`).join('')}</section>`).join('')
+        ${list.map((r) => `<a class="search-hit" href="${escapeHtml(r.href)}"><b>${escapeHtml(r.title.slice(0, 120))}</b><span>${snippet(r.text || '', terms)}</span></a>`).join('')}</section>`).join('')
     : `<p class="text-body-secondary">Nothing matches "${escapeHtml(q)}".</p>`;
 }
 
@@ -251,8 +252,8 @@ async function renderImagePractice() {
   const images = state.documents.filter((d) => d.fileType === 'image' && d.status === 'ready');
   const boards = (await db.all('boards')).filter((b) => b.bg);
   body.innerHTML = `<div class="note-box small mb-3"><i class="bi bi-info-circle me-1"></i>Practise on your own images: ECGs, X-rays, slides or photos you have added to the Library, and whiteboards with a background image. The app does not come with an image bank, because medical images need permission to reuse; open-licence collections (for example Wikimedia Commons) are a good place to find them.</div>
-    ${images.length || boards.length ? `<div class="kn-grid">${images.map((d) => `<button class="kn-card text-start" data-img="${d.id}"><i class="bi bi-image"></i><span class="min-w-0"><b class="text-truncate d-block">${escapeHtml(d.title)}</b><small class="text-body-secondary">Read it first, then get graded</small></span></button>`).join('')}
-      ${boards.map((b) => `<a class="kn-card" href="#/whiteboard/${b.id}"><i class="bi bi-easel"></i><span class="min-w-0"><b class="text-truncate d-block">${escapeHtml(b.title)}</b><small class="text-body-secondary">Annotated whiteboard</small></span></a>`).join('')}</div>`
+    ${images.length || boards.length ? `<div class="kn-grid">${images.map((d) => `<button class="kn-card text-start" data-img="${escapeHtml(d.id)}"><i class="bi bi-image"></i><span class="min-w-0"><b class="text-truncate d-block">${escapeHtml(d.title)}</b><small class="text-body-secondary">Read it first, then get graded</small></span></button>`).join('')}
+      ${boards.map((b) => `<a class="kn-card" href="#/whiteboard/${escapeHtml(b.id)}"><i class="bi bi-easel"></i><span class="min-w-0"><b class="text-truncate d-block">${escapeHtml(b.title)}</b><small class="text-body-secondary">Annotated whiteboard</small></span></a>`).join('')}</div>`
       : `<div class="empty-block"><i class="bi bi-images"></i><p class="mb-1 fw-semibold">No images yet</p><p class="mb-0">Add images in the <a href="#/library">Library</a> and they appear here for reading practice.</p></div>`}`;
   $$('[data-img]', body).forEach((b) =>
     b.addEventListener('click', async () => {

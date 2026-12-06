@@ -3,7 +3,7 @@ import { examShort } from './exams.js';
 import { enableHighlighting } from './highlights.js';
 import { state } from './state.js';
 import { db } from './store.js';
-import { $, $$, escapeHtml, toast, debounce, confirmDialog } from './ui.js';
+import { $, $$, escapeHtml, safeImageSrc, toast, debounce, confirmDialog } from './ui.js';
 import { pageText, searchInDocument } from './retrieval.js';
 import { imageForModel } from './ingestion.js';
 import { composeAndSend } from './chat.js';
@@ -143,7 +143,8 @@ export async function openViewer(docId, page = 1) {
       return;
     }
     cur.imgUrl = URL.createObjectURL(rec.blob);
-    stage.innerHTML = `<img src="${cur.imgUrl}" alt="${escapeHtml(doc.title)}">`;
+    const imgSrc = safeImageSrc(cur.imgUrl);
+    stage.innerHTML = imgSrc ? `<img src="${escapeHtml(imgSrc)}" alt="${escapeHtml(doc.title)}">` : '';
     $('#thumbs').innerHTML = '';
     updatePager();
     return;

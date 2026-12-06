@@ -17,7 +17,8 @@ export default async function handler(req) {
   try {
     user = await currentUser(req);
   } catch (err) {
-    return json({ error: `Account service unavailable: ${err.message}` }, 503);
+    console.error('[stats] currentUser failed:', err);
+    return json({ error: 'Account service temporarily unavailable. Please try again shortly.' }, 503);
   }
   if (!user) return json({ error: 'Please sign in.', code: 'LOGIN' }, 401);
   if (!isOwner(user, process.env)) return json({ error: 'Only the site owner can see stats.' }, 403);

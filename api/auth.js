@@ -29,7 +29,8 @@ export default async function handler(req) {
   try {
     await ensureSchema(db);
   } catch (err) {
-    return json({ error: `Could not reach the database: ${err.message}` }, 503);
+    console.error('[auth] database unreachable:', err);
+    return json({ error: 'Account service temporarily unavailable. Please try again shortly.' }, 503);
   }
 
   if (req.method === 'GET') {

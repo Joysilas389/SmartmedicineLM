@@ -244,8 +244,8 @@ async function renderBookmarks(body) {
     .map(
       (b, i) => `<div class="nb-item"><blockquote class="nb-quote">${escapeHtml(b.text)}</blockquote>
         ${b.note ? `<div class="small mb-1"><i class="bi bi-sticky me-1"></i>${escapeHtml(b.note)}</div>` : ''}
-        <div class="small"><a href="${wheres[i].href}">${escapeHtml(wheres[i].label)}</a> · ${formatDate(b.createdAt)}</div>
-        <div class="mt-1"><button class="btn btn-sm btn-link" data-note="${b.id}">${b.note ? 'Edit note' : 'Add note'}</button><button class="btn btn-sm btn-link" data-ask="${i}">Explain this</button><button class="btn btn-sm btn-link text-danger" data-del-bm="${b.id}">Remove</button></div></div>`
+        <div class="small"><a href="${escapeHtml(wheres[i].href)}">${escapeHtml(wheres[i].label)}</a> · ${formatDate(b.createdAt)}</div>
+        <div class="mt-1"><button class="btn btn-sm btn-link" data-note="${escapeHtml(b.id)}">${b.note ? 'Edit note' : 'Add note'}</button><button class="btn btn-sm btn-link" data-ask="${i}">Explain this</button><button class="btn btn-sm btn-link text-danger" data-del-bm="${escapeHtml(b.id)}">Remove</button></div></div>`
     )
     .join('');
   $$('[data-note]', body).forEach((btn) =>
@@ -276,8 +276,8 @@ async function renderReports(body) {
   body.innerHTML = all
     .map(
       (r) => `<div class="nb-item"><div class="d-flex gap-2 align-items-center"><b>${escapeHtml(r.concept || 'Answer')}</b><span class="badge ${r.status === 'resolved' ? 'text-bg-success' : 'text-bg-warning'}">${r.status === 'resolved' ? 'Resolved' : 'Open'}</span></div>
-        <p class="mb-1">${escapeHtml(r.note)}</p><div class="small text-body-secondary">${formatDate(r.createdAt)}${r.chatId ? ` · <a href="#/chat/${r.chatId}">Open the answer</a>` : ''}</div>
-        <div class="mt-1"><button class="btn btn-sm btn-link" data-toggle-rep="${r.id}">${r.status === 'resolved' ? 'Reopen' : 'Mark resolved'}</button><button class="btn btn-sm btn-link text-danger" data-del-rep="${r.id}">Delete</button></div></div>`
+        <p class="mb-1">${escapeHtml(r.note)}</p><div class="small text-body-secondary">${formatDate(r.createdAt)}${r.chatId ? ` · <a href="#/chat/${escapeHtml(r.chatId)}">Open the answer</a>` : ''}</div>
+        <div class="mt-1"><button class="btn btn-sm btn-link" data-toggle-rep="${escapeHtml(r.id)}">${r.status === 'resolved' ? 'Reopen' : 'Mark resolved'}</button><button class="btn btn-sm btn-link text-danger" data-del-rep="${escapeHtml(r.id)}">Delete</button></div></div>`
     )
     .join('');
   $$('[data-toggle-rep]', body).forEach((b) =>
