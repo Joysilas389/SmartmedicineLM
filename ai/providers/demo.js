@@ -57,13 +57,19 @@ flowchart TD
   async function stream(args) {
     const text = lesson(args);
     const parts = text.match(/[\s\S]{1,24}/g) || [];
+    const signal = args?.signal;
+    let cancelled = false;
     return new ReadableStream({
       async start(controller) {
         for (const p of parts) {
+          if (cancelled || signal?.aborted) break;
           controller.enqueue(encoder.encode(p));
           await new Promise((r) => setTimeout(r, 12));
         }
-        controller.close();
+        if (!cancelled) controller.close();
+      },
+      cancel() {
+        cancelled = true;
       },
     });
   }

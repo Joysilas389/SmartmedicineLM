@@ -11,6 +11,11 @@ import { pageText } from './retrieval.js';
 
 let sheet = null;
 let ac = null;
+const explainCache = new Map();
+const MAX_CACHE = 40;
+
+const cacheKeyFor = ({ text, docId, page, ask }, s) =>
+  `${docId || ''}|${page || ''}|${String(ask || text || '').replace(/\s+/g, ' ').trim().toLowerCase()}|${s.exam || 'step1'}|${s.level || 'auto'}|${s.knowledgeMode || 'hybrid'}`;
 
 const prompt = (text) => `Explain this from first principles, as if I'm meeting it for the first time: "${text.replace(/\s+/g, ' ').trim()}". Start with what the words mean, then the mechanism, then why it matters for the exam.`;
 
@@ -48,8 +53,8 @@ export function closeExplain() {
   if (sheet) sheet.hidden = true;
 }
 
-/** Opens the panel and streams an explanation of `text`; docId/page (optional) give it the page as context. */
 /**
+ * Opens the panel and streams an explanation of `text`; docId/page (optional) give it the page as context.
  * Options beyond the selection: `ask` replaces the question, `title` the heading, `cached` shows a
  * saved answer without asking again, `onDone(text)` receives the finished answer (to save it),
  * `present(text, body)` draws the finished answer its own way, and `actions` adds buttons
@@ -58,6 +63,9 @@ export function closeExplain() {
 export async function openExplain({ text, docId = null, page = null, ask = null, title = 'Explain', cached = null, onDone = null, present = null, actions = [] }) {
   const el = ensure();
   el._ctx = { text, docId, page, ask };
+  const s = state.settings;
+  const key = cacheKeyFor({ text, docId, page, ask }, s);
+  if (!cached && explainCache.has(key)) cached = explainCache.get(key);
   $('#xsTitle', el).innerHTML = `<i class="bi bi-lightbulb"></i> ${escapeHtml(title)}`;
   const foot = $('.xs-foot', el);
   foot.querySelectorAll('[data-extra]').forEach((b) => b.remove());
@@ -96,7 +104,6 @@ export async function openExplain({ text, docId = null, page = null, ask = null,
   body.innerHTML = '<div class="sk-lines" aria-hidden="true"><span class="sk sk-line" style="width:92%"></span><span class="sk sk-line" style="width:84%"></span><span class="sk sk-line" style="width:60%"></span></div>';
   el.hidden = false;
   const doc = state.documents.find((d) => d.id === docId);
-  const s = state.settings;
   let sources = [];
   if (doc && page) {
     const t = await pageText(docId, page).catch(() => '');
@@ -134,6 +141,10 @@ export async function openExplain({ text, docId = null, page = null, ask = null,
       }
     }
     out += dec.decode();
+    if (out.trim() && !/\[\[SM:(TRUNCATED|EMPTY|REFUSED)\]\]/.test(out)) {
+      if (explainCache.size >= MAX_CACHE) explainCache.delete(explainCache.keys().next().value);
+      explainCache.set(key, out);
+    }
     await renderMessage(body, out, { final: true, sources });
     await done(out, body);
     onDone?.(out);

@@ -3,6 +3,7 @@ import { createOpenAICompatibleProvider } from './openai-compatible.js';
 import { createHuggingFaceProvider } from './huggingface.js';
 import { createDemoProvider } from './demo.js';
 import { createDeepSeekProvider } from './deepseek.js';
+import { isAbortError, streamToString } from './base.js';
 
 const OPENAI_ALIASES = ['openai', 'openai-compatible', 'groq', 'openrouter', 'ollama', 'vllm'];
 const HF_ALIASES = ['huggingface', 'hf', 'medgemma'];
@@ -50,6 +51,7 @@ export function withFallback(primary, fallback) {
         wrapper.servedBy = primary.id;
         return s;
       } catch (err) {
+        if (isAbortError(err, args?.signal)) throw err;
         wrapper.servedBy = fallback.id;
         wrapper.fallbackReason = err.message;
         return fallback.stream(args);
@@ -57,10 +59,7 @@ export function withFallback(primary, fallback) {
     },
   };
   wrapper.vision = (args) => wrapper.stream(args);
-  wrapper.generate = async (args) => {
-    const { streamToString } = await import('./base.js');
-    return streamToString(await wrapper.stream(args));
-  };
+  wrapper.generate = async (args) => streamToString(await wrapper.stream(args), args?.signal);
   return wrapper;
 }
 
@@ -133,6 +132,7 @@ export function withChain(list, { onResult } = {}) {
           onResult?.(normal(p.id), true);
           return s;
         } catch (err) {
+          if (isAbortError(err, args?.signal)) throw err;
           lastErr = err;
           await onResult?.(normal(p.id), false, err);
         }
@@ -141,22 +141,49 @@ export function withChain(list, { onResult } = {}) {
     },
   };
   wrapper.vision = (args) => wrapper.stream(args);
-  wrapper.generate = async (args) => {
-    const { streamToString } = await import('./base.js');
-    return streamToString(await wrapper.stream(args));
-  };
+  wrapper.generate = async (args) => streamToString(await wrapper.stream(args), args?.signal);
   return wrapper;
+}
+
+const MODEL_ENV_KEY = { anthropic: 'ANTHROPIC_MODEL', deepseek: 'DEEPSEEK_MODEL', openai: 'OPENAI_MODEL', huggingface: 'HF_MODEL' };
+
+/** Builds an optional fast provider (FAST_PROVIDER / FAST_MODEL) for lightweight modes/tasks. */
+export function getFastProvider(env = {}, fallbackPrimaryId = '') {
+  const fp = String(env.FAST_PROVIDER || '').toLowerCase().trim();
+  const fm = String(env.FAST_MODEL || '').trim();
+  if (!fp && !fm) return null;
+  const target = fp || normal(fallbackPrimaryId);
+  if (!target) return null;
+  const normTarget = OPENAI_ALIASES.includes(target) ? 'openai' : HF_ALIASES.includes(target) ? 'huggingface' : normal(target);
+  const modelKey = MODEL_ENV_KEY[normTarget];
+  const fastEnv = fm && modelKey ? { ...env, [modelKey]: fm } : env;
+  const p = byName(target, fastEnv);
+  return p?.configured ? p : null;
 }
 
 /**
  * The provider for a request, honouring the owner's live choice ({ primary, order }) and the
  * current health ({ down }). Environment-only setups behave exactly as getProvider().
  */
-export function resolveProvider(env = {}, task = '', choice = null, { down = new Set(), onResult } = {}) {
+export function resolveProvider(env = {}, task = '', choice = null, { down = new Set(), onResult, fast = false } = {}) {
   const override = task ? env[`${task.toUpperCase()}_PROVIDER`] : '';
-  if (!choice?.primary || override) return getProvider(env, task);
+  if (!choice?.primary || override) {
+    const base = getProvider(env, task);
+    if (fast && base.id !== 'demo') {
+      const fp = getFastProvider(env, base.id);
+      if (fp && (fp.id !== base.id || fp.model !== base.model)) return withFallback(fp, base);
+    }
+    return base;
+  }
   const ids = providerOrder(env, { primary: choice.primary, order: choice.order || [], down });
   const list = ids.map((id) => byName(id, env)).filter((p) => p?.configured);
   if (!list.length) return getProvider(env, task);
+  if (fast) {
+    const fp = getFastProvider(env, ids[0]);
+    if (fp && !down.has(normal(fp.id)) && (fp.id !== list[0].id || fp.model !== list[0].model)) {
+      const rest = list.filter((p) => p.id !== fp.id || p.model !== fp.model);
+      return withChain([fp, ...rest], { onResult });
+    }
+  }
   return withChain(list, { onResult });
 }

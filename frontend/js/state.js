@@ -16,7 +16,7 @@ const DEFAULTS = {
   accessCode: '',
   temperature: 0.4,
   mode: 'auto',
-  depth: 'deep',
+  depth: 'standard',
   knowledgeMode: 'hybrid',
   webMode: 'fallback', // web evidence: off | fallback (only when the library has nothing) | always
   theme: 'auto',

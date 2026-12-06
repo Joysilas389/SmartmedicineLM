@@ -6,9 +6,8 @@ import { loginRequired } from './_auth.js';
 export const config = { runtime: 'edge' };
 
 export default async function handler() {
-  const p = await liveProvider(process.env, 'chat');
-  const q = await liveProvider(process.env, 'questions');
-  return json({
+  const [p, q] = await Promise.all([liveProvider(process.env, 'chat'), liveProvider(process.env, 'questions')]);
+  const res = json({
     provider: p.id,
     name: p.name,
     model: p.model,
@@ -20,4 +19,6 @@ export default async function handler() {
     accessCodeRequired: Boolean(process.env.APP_ACCESS_CODE) && !loginRequired(),
     donate: donateUrl(process.env),
   });
+  res.headers.set('cache-control', 'public, max-age=30, s-maxage=60, stale-while-revalidate=300');
+  return res;
 }

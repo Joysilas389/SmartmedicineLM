@@ -2,8 +2,8 @@
  * Owner only. GET → sign-ups and daily AI allowance: the current settings, how many accounts
  * there are, who joined lately (counts only) and today's use. PUT → change any of them.
  */
-import { json } from './_http.js';
-import { authEnabled, currentUser } from './_auth.js';
+import { json, readJsonBody } from './_http.js';
+import { authEnabled, currentUser, sameOrigin } from './_auth.js';
 import { isOwner } from './_feedback.js';
 import { getDb, ensureSchema } from './_db.js';
 import { loadAccess, invalidateAccess, today, DEFAULT_DAILY, createReset } from './_limits.js';
@@ -12,15 +12,17 @@ export const config = { runtime: 'edge' };
 
 async function status(db) {
   const a = await loadAccess(db);
-  const [acc] = await db.query(`SELECT count(*)::int AS total,
+  const [[acc], [use]] = await Promise.all([
+    db.query(`SELECT count(*)::int AS total,
       count(*) FILTER (WHERE created_at > now() - interval '1 day')::int AS day,
-      count(*) FILTER (WHERE created_at > now() - interval '7 days')::int AS week FROM users`);
-  const [use] = await db.query(
-    `SELECT count(*)::int AS learners, coalesce(sum(count), 0)::int AS answers,
-       count(*) FILTER (WHERE $2::int > 0 AND count >= $2)::int AS at_limit,
-       coalesce(max(count), 0)::int AS most FROM ai_usage WHERE day = $1`,
-    [today(), a.dailyLimit],
-  );
+      count(*) FILTER (WHERE created_at > now() - interval '7 days')::int AS week FROM users`),
+    db.query(
+      `SELECT count(*)::int AS learners, coalesce(sum(count), 0)::int AS answers,
+         count(*) FILTER (WHERE $2::int > 0 AND count >= $2)::int AS at_limit,
+         coalesce(max(count), 0)::int AS most FROM ai_usage WHERE day = $1`,
+      [today(), a.dailyLimit],
+    ),
+  ]);
   return {
     dailyLimit: a.dailyLimit,
     defaultDaily: DEFAULT_DAILY,
@@ -35,6 +37,7 @@ async function status(db) {
 
 export default async function handler(req) {
   if (!authEnabled()) return json({ error: 'Sign-up controls need the account database.' }, 404);
+  if (req.method !== 'GET' && !sameOrigin(req)) return json({ error: 'Cross-site request refused.' }, 403);
   let user;
   try {
     user = await currentUser(req);
@@ -47,14 +50,18 @@ export default async function handler(req) {
   await ensureSchema(db);
   if (req.method === 'GET') return json(await status(db));
   if (req.method === 'POST') {
-    const body = await req.json().catch(() => ({}));
+    const parsed = await readJsonBody(req, 64_000);
+    if (!parsed.ok) return parsed.response;
+    const body = parsed.body || {};
     if (body?.action !== 'reset') return json({ error: 'Unknown action.' }, 400);
     const r = await createReset(db, body.email);
     if (!r) return json({ error: 'No account uses that email.' }, 404);
     return json({ ok: true, ...r });
   }
   if (req.method !== 'PUT') return json({ error: 'Use GET, POST or PUT.' }, 405);
-  const body = await req.json().catch(() => ({}));
+  const parsed = await readJsonBody(req, 64_000);
+  if (!parsed.ok) return parsed.response;
+  const body = parsed.body || {};
   const [row] = await db.query(`SELECT value FROM app_settings WHERE key = 'access'`);
   const next = { ...(row?.value || {}) };
   if ('dailyLimit' in body) {

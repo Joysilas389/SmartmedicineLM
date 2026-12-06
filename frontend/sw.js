@@ -20,6 +20,11 @@ const getVersion = async () => {
   return r ? r.text() : null;
 };
 const setVersion = async (v) => (await caches.open(META)).put('/__version', new Response(v));
+const getManifest = async () => {
+  const r = await (await caches.open(META)).match('/__manifest');
+  return r ? r.json().catch(() => null) : null;
+};
+const setManifest = async (m) => (await caches.open(META)).put('/__manifest', new Response(JSON.stringify(m)));
 
 async function fetchManifest() {
   const r = await fetch('/asset-manifest.json', { cache: 'no-store' });
@@ -29,13 +34,46 @@ async function fetchManifest() {
   return m;
 }
 
-/** Downloads a whole version into its own cache; resolves only when every file is in. */
+/**
+ * Installs a version into its own cache; resolves only when every file is stored.
+ * Reuses unchanged files from the previous version (by per-file SHA-256 hash) so deploys
+ * only download what actually changed, and uses `cache: 'default'` on first install so
+ * files already fetched by the page load are reused from the browser's HTTP cache.
+ */
 async function install(m) {
   const name = SHELL + m.version;
   const have = await caches.has(name);
   const cache = await caches.open(name);
   if (have && (await cache.keys()).length >= m.files.length) return;
-  await cache.addAll(m.files.map((f) => new Request(f, { cache: 'reload' })));
+
+  const prevVersion = await getVersion();
+  const prevManifest = prevVersion ? await getManifest() : null;
+  const prevCache = prevVersion && prevManifest?.hashes && m.hashes ? await caches.open(SHELL + prevVersion) : null;
+
+  const toFetch = [];
+  for (const f of m.files) {
+    if (await cache.match(f)) continue;
+    if (prevCache && prevManifest.hashes[f] && prevManifest.hashes[f] === m.hashes[f]) {
+      const hit = await prevCache.match(f);
+      if (hit) {
+        await cache.put(f, hit.clone());
+        continue;
+      }
+    }
+    toFetch.push(f);
+  }
+
+  const cacheMode = prevVersion ? 'reload' : 'default';
+  const CONCURRENCY = 8;
+  for (let i = 0; i < toFetch.length; i += CONCURRENCY) {
+    await Promise.all(
+      toFetch.slice(i, i + CONCURRENCY).map(async (f) => {
+        const res = await fetch(new Request(f, { cache: cacheMode }));
+        if (!res || !res.ok) throw new Error(`Failed to fetch ${f} (${res?.status})`);
+        await cache.put(f, res);
+      }),
+    );
+  }
 }
 
 async function prune() {
@@ -54,6 +92,7 @@ async function checkForUpdate(force = false) {
     const current = await getVersion();
     if (m.version === current) return;
     await install(m); // complete set first…
+    await setManifest(m);
     await setVersion(m.version); // …then switch
     await prune();
     if (current) for (const c of await self.clients.matchAll()) c.postMessage({ type: 'sm-update-ready', version: m.version });
@@ -68,6 +107,7 @@ self.addEventListener('install', (e) => {
       try {
         const m = await fetchManifest();
         await install(m);
+        await setManifest(m);
         await setVersion(m.version);
       } catch {
         /* local development: no manifest */

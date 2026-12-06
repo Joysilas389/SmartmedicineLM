@@ -7,6 +7,7 @@ import { $, $$, escapeHtml, toast, debounce, confirmDialog } from './ui.js';
 import { pageText, searchInDocument } from './retrieval.js';
 import { imageForModel } from './ingestion.js';
 import { composeAndSend } from './chat.js';
+import { loadPdfJs } from './lazy-lib.js';
 
 const cache = new Map(); // docId -> pdf proxy (keep at most 2 open)
 const cur = { doc: null, pdf: null, page: 1, total: 1, zoom: 1, task: null, imgUrl: null, thumbObserver: null };
@@ -95,6 +96,7 @@ async function loadPdf(docId) {
   if (cache.has(docId)) return cache.get(docId);
   const rec = await db.get('files', docId);
   if (!rec) throw new Error('The original file is missing from this device.');
+  const pdfjsLib = await loadPdfJs();
   const data = new Uint8Array(await rec.blob.arrayBuffer());
   const pdf = await pdfjsLib.getDocument({ data, isEvalSupported: false }).promise;
   cache.set(docId, pdf);
@@ -267,6 +269,7 @@ async function renderPage() {
     try {
       const viewport = page.getViewport({ scale });
       layer.style.setProperty('--scale-factor', String(scale));
+      const pdfjsLib = await loadPdfJs();
       await pdfjsLib.renderTextLayer({ textContentSource: page.streamTextContent(), container: layer, viewport }).promise;
       if (shown === cur.page) enableHighlighting(layer, `pdf:${cur.doc.id}:${shown}`);
     } catch { /* no text layer (scanned page): the page still shows */ }
@@ -294,6 +297,7 @@ async function attachOriginal(file) {
   const head = new Uint8Array(await file.slice(0, 5).arrayBuffer());
   if (String.fromCharCode(...head) !== '%PDF-') return toast('That file is not a PDF.', 'warning');
   const doc = cur.doc;
+  const pdfjsLib = await loadPdfJs();
   const pages = await pdfjsLib.getDocument({ data: new Uint8Array(await file.arrayBuffer()), isEvalSupported: false }).promise.then((p) => p.numPages).catch(() => 0);
   if (!pages) return toast('That PDF could not be opened.', 'warning');
   if (doc.pageCount && pages !== doc.pageCount && !(await confirmDialog('Different page count', `This file has ${pages} pages but “${doc.title}” has ${doc.pageCount}. Use it anyway?`, 'Use it'))) return;

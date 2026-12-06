@@ -18,7 +18,7 @@ export default async function handler(req) {
         WHERE approved AND public_ok AND rating IS NOT NULL ORDER BY created_at DESC LIMIT 24`,
     );
     const res = json({ reviews: rows.map(toPublicReview) });
-    res.headers.set('cache-control', 'public, max-age=120, s-maxage=300');
+    res.headers.set('cache-control', 'public, max-age=120, s-maxage=300, stale-while-revalidate=1800');
     return res;
   } catch {
     // Table not created yet (no feedback so far) or database asleep: an empty list is fine.

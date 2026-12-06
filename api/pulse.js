@@ -25,7 +25,7 @@ export default async function handler(req) {
       [since],
     );
     const res = json({ week: { questions: Number(row?.questions) || 0, lessons: Number(row?.lessons) || 0, learners: Number(row?.learners) || 0 } });
-    res.headers.set('cache-control', 'public, max-age=300, s-maxage=600');
+    res.headers.set('cache-control', 'public, max-age=300, s-maxage=600, stale-while-revalidate=3600');
     return res;
   } catch {
     return json(empty); // database asleep or not set up: show nothing rather than guess

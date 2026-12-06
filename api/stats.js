@@ -6,7 +6,7 @@
 import { json } from './_http.js';
 import { getDb, ensureSchema } from './_db.js';
 import { authEnabled, currentUser } from './_auth.js';
-import { isOwner, FEEDBACK_SCHEMA } from './_feedback.js';
+import { isOwner } from './_feedback.js';
 
 export const config = { runtime: 'edge' };
 
@@ -23,58 +23,59 @@ export default async function handler(req) {
   if (!isOwner(user, process.env)) return json({ error: 'Only the site owner can see stats.' }, 403);
   const db = getDb();
   await ensureSchema(db);
-  for (const s of FEEDBACK_SCHEMA) await db.query(s);
   const now = Date.now();
-  const [u] = await db.query(
-    `SELECT count(*)::int AS total,
-            count(*) FILTER (WHERE created_at > now() - interval '7 days')::int AS new7,
-            count(*) FILTER (WHERE created_at > now() - interval '30 days')::int AS new30
-       FROM users`,
-  );
-  const [a] = await db.query(
-    `SELECT count(*) FILTER (WHERE seen > now() - interval '7 days')::int AS active7,
-            count(*) FILTER (WHERE seen > now() - interval '30 days')::int AS active30
-       FROM (
-         SELECT u.id, GREATEST(u.last_login, to_timestamp(COALESCE(max(r.updated_at), 0) / 1000.0)) AS seen
-           FROM users u LEFT JOIN sync_records r ON r.user_id = u.id AND r.updated_at > $1
-          GROUP BY u.id, u.last_login
-       ) s`,
-    [now - 31 * 86400000],
-  );
-  const [f] = await db.query(
-    `SELECT count(*)::int AS total,
-            count(*) FILTER (WHERE status = 'new')::int AS open,
-            count(*) FILTER (WHERE public_ok AND NOT approved)::int AS reviews_pending,
-            count(*) FILTER (WHERE approved)::int AS public
-       FROM feedback`,
-  );
-  // Daily activity for the last 14 days (counts only).
   const since = now - 14 * 86400000;
-  const daily = await db.query(
-    `WITH days AS (SELECT generate_series((now() - interval '13 days')::date, now()::date, interval '1 day')::date AS d),
-     rec AS (
-       SELECT user_id, store, data->>'role' AS role,
-              to_timestamp(COALESCE(NULLIF(data->>'createdAt','')::bigint, NULLIF(data->>'at','')::bigint, updated_at) / 1000.0)::date AS d
-         FROM sync_records WHERE updated_at > $1 AND NOT deleted AND store IN ('messages','attempts','flashcards'))
-     SELECT to_char(days.d, 'YYYY-MM-DD') AS day,
-            (SELECT count(*) FROM users WHERE created_at::date = days.d)::int AS signups,
-            (SELECT count(DISTINCT user_id) FROM rec WHERE rec.d = days.d)::int AS active,
-            (SELECT count(*) FROM rec WHERE rec.d = days.d AND store = 'messages' AND role = 'assistant')::int AS answers,
-            (SELECT count(*) FROM rec WHERE rec.d = days.d AND store = 'attempts')::int AS questions
-       FROM days ORDER BY days.d`,
-    [since],
-  );
-  // Learners: who they are (email, as they signed up) and how much they use it, never what they wrote.
-  const learners = await db.query(
-    `SELECT u.email, u.display_name, u.created_at, u.last_login, u.improve_opt_in,
-            to_timestamp(COALESCE(max(r.updated_at), 0) / 1000.0) AS last_sync,
-            count(*) FILTER (WHERE r.store = 'chats' AND NOT r.deleted)::int AS chats,
-            count(*) FILTER (WHERE r.store = 'attempts' AND NOT r.deleted)::int AS questions,
-            count(*) FILTER (WHERE r.store = 'flashcards' AND NOT r.deleted)::int AS cards,
-            count(*) FILTER (WHERE r.store = 'documents' AND NOT r.deleted)::int AS documents
-       FROM users u LEFT JOIN sync_records r ON r.user_id = u.id
-      GROUP BY u.id ORDER BY GREATEST(u.last_login, to_timestamp(COALESCE(max(r.updated_at), 0) / 1000.0), u.created_at) DESC LIMIT 300`,
-  );
+  const [[u], [a], [f], daily, learners] = await Promise.all([
+    db.query(
+      `SELECT count(*)::int AS total,
+              count(*) FILTER (WHERE created_at > now() - interval '7 days')::int AS new7,
+              count(*) FILTER (WHERE created_at > now() - interval '30 days')::int AS new30
+         FROM users`,
+    ),
+    db.query(
+      `SELECT count(*) FILTER (WHERE seen > now() - interval '7 days')::int AS active7,
+              count(*) FILTER (WHERE seen > now() - interval '30 days')::int AS active30
+         FROM (
+           SELECT u.id, GREATEST(u.last_login, to_timestamp(COALESCE(max(r.updated_at), 0) / 1000.0)) AS seen
+             FROM users u LEFT JOIN sync_records r ON r.user_id = u.id AND r.updated_at > $1
+            GROUP BY u.id, u.last_login
+         ) s`,
+      [now - 31 * 86400000],
+    ),
+    db.query(
+      `SELECT count(*)::int AS total,
+              count(*) FILTER (WHERE status = 'new')::int AS open,
+              count(*) FILTER (WHERE public_ok AND NOT approved)::int AS reviews_pending,
+              count(*) FILTER (WHERE approved)::int AS public
+         FROM feedback`,
+    ),
+    // Daily activity for the last 14 days (counts only).
+    db.query(
+      `WITH days AS (SELECT generate_series((now() - interval '13 days')::date, now()::date, interval '1 day')::date AS d),
+       rec AS (
+         SELECT user_id, store, data->>'role' AS role,
+                to_timestamp(COALESCE(NULLIF(data->>'createdAt','')::bigint, NULLIF(data->>'at','')::bigint, updated_at) / 1000.0)::date AS d
+           FROM sync_records WHERE updated_at > $1 AND NOT deleted AND store IN ('messages','attempts','flashcards'))
+       SELECT to_char(days.d, 'YYYY-MM-DD') AS day,
+              (SELECT count(*) FROM users WHERE created_at::date = days.d)::int AS signups,
+              (SELECT count(DISTINCT user_id) FROM rec WHERE rec.d = days.d)::int AS active,
+              (SELECT count(*) FROM rec WHERE rec.d = days.d AND store = 'messages' AND role = 'assistant')::int AS answers,
+              (SELECT count(*) FROM rec WHERE rec.d = days.d AND store = 'attempts')::int AS questions
+         FROM days ORDER BY days.d`,
+      [since],
+    ),
+    // Learners: who they are (email, as they signed up) and how much they use it, never what they wrote.
+    db.query(
+      `SELECT u.email, u.display_name, u.created_at, u.last_login, u.improve_opt_in,
+              to_timestamp(COALESCE(max(r.updated_at), 0) / 1000.0) AS last_sync,
+              count(*) FILTER (WHERE r.store = 'chats' AND NOT r.deleted)::int AS chats,
+              count(*) FILTER (WHERE r.store = 'attempts' AND NOT r.deleted)::int AS questions,
+              count(*) FILTER (WHERE r.store = 'flashcards' AND NOT r.deleted)::int AS cards,
+              count(*) FILTER (WHERE r.store = 'documents' AND NOT r.deleted)::int AS documents
+         FROM users u LEFT JOIN sync_records r ON r.user_id = u.id
+        GROUP BY u.id ORDER BY GREATEST(u.last_login, to_timestamp(COALESCE(max(r.updated_at), 0) / 1000.0), u.created_at) DESC LIMIT 300`,
+    ),
+  ]);
   return json({
     daily,
     learners: learners.map((l) => {

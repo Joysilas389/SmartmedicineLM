@@ -109,6 +109,17 @@ class Analysis(unittest.TestCase):
         self.assertEqual(norm_topic("Nephrotic Syndrome — basics"), norm_topic("nephrotic syndrome"))
         self.assertEqual(norm_topic("Teach me the RAAS"), "raas")
 
+    def test_existing_proposals_are_filtered_before_drafting(self):
+        from improve_lib import filter_existing
+        import improve
+
+        props = candidates(analyse(self.events))
+        self.assertEqual(len(props), 2)
+        remaining = filter_existing(props, {("digoxin", "correction")})
+        self.assertEqual([(p.topic, p.kind) for p in remaining], [("nephrotic syndrome", "teaching")])
+        self.assertEqual(filter_existing(props, {("digoxin", "correction"), ("nephrotic syndrome", "teaching")}), [])
+        self.assertEqual(improve.lookback_days_from(), 90)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -1,8 +1,11 @@
 import * as M from './modules.js';
 import * as P from './pedagogy.js';
-import { prepareBooklet, bookletInstructions, questionsThisTurn, ACCURACY_CHECKLIST } from './booklet.js';
+import { prepareBooklet, bookletStaticInstructions, bookletDynamicInstructions, questionsThisTurn, ACCURACY_CHECKLIST } from './booklet.js';
 import { SPOT_INSTRUCTIONS } from './spot.js';
 import { wantsWeb, webInstructions } from './web.js';
+import { prepareSources } from '../sources.js';
+
+export { prepareSources };
 
 /** Default structured teaching policy (spec §79). The learner's toggles override it. */
 export const DEFAULT_POLICY = Object.freeze({
@@ -110,7 +113,7 @@ export function maxTokensFor(mode, depth, boost = 1) {
   // Newer models may spend part of the output budget reasoning before they write, so an
   // explanatory answer is never given less than this much room (unused tokens cost nothing).
   if (!['concise', 'recall', 'image_quiz', 'continue'].includes(mode)) budget = Math.max(budget, 4000);
-  return Math.min(32000, Math.round(budget * Math.min(Math.max(Number(boost) || 1, 1), 4)));
+  return Math.min(32000, Math.round(budget * Math.min(Math.max(Number(boost) || 1, 1), 2.5)));
 }
 
 /**
@@ -221,31 +224,10 @@ export function preparePrerequisites(raw) {
   return items.length ? { concept: raw.concept.replace(/[\n\r"]/g, ' ').trim().slice(0, 80), items } : null;
 }
 
-/** Normalises and caps the sources the browser sent. */
-export function prepareSources(raw = [], maxChars = 14000) {
-  const out = [];
-  let used = 0;
-  for (const [i, s] of (Array.isArray(raw) ? raw : []).slice(0, 12).entries()) {
-    const text = String(s?.text || '').replace(/\s+\n/g, '\n').trim();
-    if (!text) continue;
-    const clipped = text.slice(0, Math.max(0, Math.min(2200, maxChars - used)));
-    if (!clipped) break;
-    used += clipped.length;
-    out.push({
-      tag: typeof s.tag === 'string' && /^S\d{1,2}$/.test(s.tag) ? s.tag : `S${i + 1}`,
-      docName: String(s.docName || 'Untitled document'),
-      page: Number.isFinite(Number(s.page)) ? Number(s.page) : null,
-      section: s.section ? String(s.section) : '',
-      text: clipped,
-    });
-  }
-  return out;
-}
-
 /**
  * Builds everything the model call needs. Returns either
  *   { refusal: string, mode, depth }          when source-locked mode has nothing to stand on, or
- *   { system, messages, maxTokens, temperature, mode, depth, policy, sources }
+ *   { system, systemStatic, systemDynamic, messages, maxTokens, temperature, mode, depth, policy, sources }
  */
 export function buildTeachingRequest(body = {}) {
   const controls = body.controls || {};
@@ -272,61 +254,69 @@ export function buildTeachingRequest(body = {}) {
   const full = ['learn', 'standard', 'review', 'image', 'image_eval', 'case', 'compare'].includes(mode);
   const lean = ['concise', 'recall'].includes(mode); // a short question gets a short brief
 
-  const parts = [M.IDENTITY, P.PHILOSOPHY, M.FORMAT];
-  if (teaching) parts.push(P.levelInstructions(level));
-  if (policy.mermaid_diagrams && !['concise', 'recall', 'image_quiz'].includes(mode)) parts.push(M.MERMAID);
-  if (policy.plain_language_first) parts.push(M.PLAIN_LANGUAGE);
-  if (policy.problem_first && (mode === 'learn' || mode === 'image')) parts.push(M.PROBLEM_FIRST);
+  // Static/session-stable rules first (maximises prefix-cache hits across turns).
+  const staticParts = [M.IDENTITY, P.PHILOSOPHY, M.FORMAT];
+  if (teaching) staticParts.push(P.levelInstructions(level));
+  if (policy.mermaid_diagrams && !['concise', 'recall', 'image_quiz'].includes(mode)) staticParts.push(M.MERMAID);
+  if (policy.plain_language_first) staticParts.push(M.PLAIN_LANGUAGE);
+  if (policy.problem_first && (mode === 'learn' || mode === 'image')) staticParts.push(M.PROBLEM_FIRST);
   if (policy.mechanism_first) {
-    parts.push(M.MECHANISM);
-    if (teaching) parts.push(P.FIRST_PRINCIPLES, P.WHY_REQUIREMENT);
+    staticParts.push(M.MECHANISM);
+    if (teaching) staticParts.push(P.FIRST_PRINCIPLES, P.WHY_REQUIREMENT);
   }
-  if (teaching && !lean) parts.push(P.WHY_NOT, P.TERMINOLOGY);
-  if (teaching) parts.push(P.UNCERTAINTY);
-  if (teaching && !lean) parts.push(M.NOTEBOOK_STYLE);
-  if (full) parts.push(P.HIERARCHY, P.MISCONCEPTIONS, P.ANALOGY, P.CROSS_LINK, P.COGNITIVE_LOAD);
-  if (full && depth !== 'quick') parts.push(P.SYNTHESIS, P.TEACHING_LOOP);
-  if (policy.mermaid_diagrams && full) parts.push(P.MINDMAP);
-  parts.push(M.COMMIT);
-  // Frameworks for what this question is actually about (ECG, imaging, pharmacology…).
-  if (teaching) for (const s2 of P.subjectModules(`${last.content} ${controls.topicHint || ''}`, mode === 'concise' ? 1 : 2)) parts.push(s2.text);
-  if (policy.spatial_anchor && ['learn', 'standard', 'image'].includes(mode)) parts.push(M.SPATIAL_ANCHOR);
-  if (!['image_quiz', 'continue'].includes(mode)) parts.push(M.examFocus(exam));
-  if (policy.step1_high_yield && !['recall', 'image_quiz'].includes(mode)) parts.push(M.examHighYield(exam));
-  const wantsCards = /flash ?cards?/i.test(last.content);
-  // Flashcards on means every full teaching answer ends with cards (not one-liners, and not
-  // case vignettes, where cards would give the answer away).
+  if (teaching && !lean) staticParts.push(P.WHY_NOT, P.TERMINOLOGY);
+  if (teaching) staticParts.push(P.UNCERTAINTY);
+  if (teaching && !lean) staticParts.push(M.NOTEBOOK_STYLE);
+  if (full) staticParts.push(P.HIERARCHY, P.MISCONCEPTIONS, P.ANALOGY, P.CROSS_LINK, P.COGNITIVE_LOAD);
+  if (full && depth !== 'quick') staticParts.push(P.SYNTHESIS, P.TEACHING_LOOP);
+  if (policy.mermaid_diagrams && full) staticParts.push(P.MINDMAP);
+  staticParts.push(M.COMMIT);
+  if (policy.spatial_anchor && ['learn', 'standard', 'image'].includes(mode)) staticParts.push(M.SPATIAL_ANCHOR);
+  if (!['image_quiz', 'continue'].includes(mode)) staticParts.push(M.examFocus(exam));
+  if (policy.step1_high_yield && !['recall', 'image_quiz'].includes(mode)) staticParts.push(M.examHighYield(exam));
   const cardModes = ['learn', 'standard', 'compare', 'reexplain', 'image', 'image_eval'];
-  if (wantsCards || (policy.flashcards && cardModes.includes(mode) && !(mode === 'standard' && depth === 'quick'))) parts.push(M.FLASHCARDS);
-  if (policy.active_recall && mode === 'learn') parts.push(M.ACTIVE_RECALL_END);
-  if (mode === 'recall' || mode === 'case') parts.push(P.QUESTION_LEVELS);
-  if (mode === 'vignette') parts.push(ACCURACY_CHECKLIST);
-  if (full && ['deep', 'comprehensive'].includes(depth)) parts.push(P.RETENTION_PLAN);
-  if (full && policy.treatment_mechanism) parts.push(P.GUIDELINE_FLAGS);
+  const policyCards = policy.flashcards && cardModes.includes(mode) && !(mode === 'standard' && depth === 'quick');
+  if (policyCards) staticParts.push(M.FLASHCARDS);
+  if (policy.active_recall && mode === 'learn') staticParts.push(M.ACTIVE_RECALL_END);
+  if (mode === 'recall' || mode === 'case') staticParts.push(P.QUESTION_LEVELS);
+  if (mode === 'vignette') staticParts.push(ACCURACY_CHECKLIST);
+  if (full && ['deep', 'comprehensive'].includes(depth)) staticParts.push(P.RETENTION_PLAN);
+  if (full && policy.treatment_mechanism) staticParts.push(P.GUIDELINE_FLAGS);
   const rotation = P.rotationInstructions(controls.rotation);
-  if (rotation && teaching && !lean) parts.push(rotation);
-  const corrections = P.correctionsInstructions(body.corrections);
-  if (corrections && teaching) parts.push(corrections);
-  parts.push(P.EVIDENCE, P.REAL_PATIENT, M.SAFETY);
-  if (teaching && !lean) parts.push(P.QUALITY_CHECK);
+  if (rotation && teaching && !lean) staticParts.push(rotation);
+  staticParts.push(P.EVIDENCE, P.REAL_PATIENT, M.SAFETY);
+  if (teaching && !lean) staticParts.push(P.QUALITY_CHECK);
   const imageKind = M.IMAGE_KINDS.includes(controls.imageKind) ? controls.imageKind : 'auto';
   const imageTurn = mode === 'image' || mode === 'image_quiz' || mode === 'image_eval' || (hasImages && mode !== 'continue');
-  if (imageTurn && mode !== 'image_quiz') parts.push(M.imageInstructions(imageKind));
-  if (imageTurn) parts.push(M.IMAGE_SAFETY);
-  parts.push(modeInstructions(mode, depth, policy, imageKind, exam));
-  const prereq = M.prerequisiteInstructions(preparePrerequisites(body.prerequisites), mode);
-  if (prereq && !['continue', 'recall', 'image_quiz', 'image_eval'].includes(mode)) parts.push(prereq);
-  if (mode === 'learn' || (mode === 'standard' && (depth === 'deep' || depth === 'comprehensive'))) parts.push(M.CONCEPTS);
-  const web = wantsWeb(controls, knowledgeMode, sources, mode);
-  parts.push(sourceInstructions(knowledgeMode, sources, policy, web));
+  if (imageTurn && mode !== 'image_quiz') staticParts.push(M.imageInstructions(imageKind));
+  if (imageTurn) staticParts.push(M.IMAGE_SAFETY);
+  staticParts.push(modeInstructions(mode, depth, policy, imageKind, exam));
+  if (mode === 'learn' || (mode === 'standard' && (depth === 'deep' || depth === 'comprehensive'))) staticParts.push(M.CONCEPTS);
 
   const temperature = clamp(Number(controls.temperature ?? 0.4), 0, 1);
   const maxTokens = maxTokensFor(mode, depth, controls.budgetBoost);
   const pace = lengthGuide(mode, maxTokens);
-  if (pace) parts.push(pace);
+  if (pace) staticParts.push(pace);
 
+  // Per-turn dynamic sections last (subject modules, corrections, prerequisites, sources).
+  const dynamicParts = [];
+  const wantsCards = /flash ?cards?/i.test(last.content);
+  if (wantsCards && !policyCards) dynamicParts.push(M.FLASHCARDS);
+  // Frameworks for what this question is actually about (ECG, imaging, pharmacology…).
+  if (teaching) for (const s2 of P.subjectModules(`${last.content} ${controls.topicHint || ''}`, mode === 'concise' ? 1 : 2)) dynamicParts.push(s2.text);
+  const corrections = P.correctionsInstructions(body.corrections);
+  if (corrections && teaching) dynamicParts.push(corrections);
+  const prereq = M.prerequisiteInstructions(preparePrerequisites(body.prerequisites), mode);
+  if (prereq && !['continue', 'recall', 'image_quiz', 'image_eval'].includes(mode)) dynamicParts.push(prereq);
+  const web = wantsWeb(controls, knowledgeMode, sources, mode);
+  dynamicParts.push(sourceInstructions(knowledgeMode, sources, policy, web));
+
+  const systemStatic = staticParts.join('\n\n');
+  const systemDynamic = dynamicParts.join('\n\n');
   return {
-    system: parts.join('\n\n'),
+    system: systemDynamic ? `${systemStatic}\n\n${systemDynamic}` : systemStatic,
+    systemStatic,
+    systemDynamic,
     messages,
     maxTokens,
     temperature,
@@ -356,18 +346,29 @@ function buildBookletRequest(body, controls, messages, last) {
   const depth = DEPTHS.includes(controls.depth) ? controls.depth : 'standard';
   if (knowledgeMode === 'library' && !sources.length) return { refusal: SOURCE_LOCKED_MESSAGE, mode: 'booklet', depth };
   const level = P.levelOf(controls.level);
-  const parts = [M.IDENTITY, P.PHILOSOPHY, M.FORMAT, P.levelInstructions(level), M.PLAIN_LANGUAGE, M.MECHANISM, P.FIRST_PRINCIPLES, P.WHY_NOT, P.UNCERTAINTY, M.examFocus(exam)];
+  const staticParts = [
+    M.IDENTITY, P.PHILOSOPHY, M.FORMAT, P.levelInstructions(level), M.PLAIN_LANGUAGE, M.MECHANISM,
+    P.FIRST_PRINCIPLES, P.WHY_NOT, P.UNCERTAINTY, M.examFocus(exam), P.EVIDENCE, M.SAFETY,
+    bookletStaticInstructions(booklet),
+  ];
+  const dynamicParts = [];
   const corrections = P.correctionsInstructions(body.corrections);
-  if (corrections) parts.push(corrections);
-  const web = !continuing && wantsWeb(controls, knowledgeMode, sources);
-  parts.push(P.EVIDENCE, M.SAFETY, bookletInstructions(booklet, { continuing }), sourceInstructions(knowledgeMode, sources, policy, web));
+  if (corrections) dynamicParts.push(corrections);
+  const web = !continuing && wantsWeb(controls, knowledgeMode, sources, 'booklet');
+  dynamicParts.push(sourceInstructions(knowledgeMode, sources, policy, web));
+  const bookletDyn = bookletDynamicInstructions(booklet, { continuing });
+  if (bookletDyn) dynamicParts.push(bookletDyn);
   // About 6,500 output tokens per illustrated page; capped so one batch streams well within the
   // serverless time limit (the Continue button picks up anything cut off).
   const perPage = { quick: 5000, standard: 6500, deep: 7500, comprehensive: 8500 }[depth];
   const n = continuing ? Math.max(1, questionsThisTurn(booklet)) : questionsThisTurn(booklet);
   const boost = Math.min(Math.max(Number(controls.budgetBoost) || 1, 1), 2);
+  const systemStatic = staticParts.join('\n\n');
+  const systemDynamic = dynamicParts.join('\n\n');
   return {
-    system: parts.join('\n\n'),
+    system: systemDynamic ? `${systemStatic}\n\n${systemDynamic}` : systemStatic,
+    systemStatic,
+    systemDynamic,
     messages,
     maxTokens: Math.min(24000, Math.round((n * perPage + 800) * boost)),
     temperature: clamp(Number(controls.temperature ?? 0.4), 0, 1),
@@ -393,9 +394,26 @@ function buildSpotRequest(body, controls, messages) {
   const depth = DEPTHS.includes(controls.depth) ? controls.depth : 'standard';
   if (knowledgeMode === 'library' && !sources.length) return { refusal: SOURCE_LOCKED_MESSAGE, mode: 'spoterror', depth };
   const level = P.levelOf(controls.level);
-  const web = wantsWeb(controls, knowledgeMode, sources);
-  const parts = [M.IDENTITY, P.levelInstructions(level), M.examFocus(exam), P.EVIDENCE, M.SAFETY, SPOT_INSTRUCTIONS(), sourceInstructions(knowledgeMode, sources, policy, web)];
-  return { system: parts.join('\n\n'), messages, maxTokens: 3500, temperature: 0.6, mode: 'spoterror', depth, policy, sources, exam, level, subjects: [], web, webInstructions: web ? webInstructions(sources.length > 0) : '' };
+  const web = wantsWeb(controls, knowledgeMode, sources, 'spoterror');
+  const systemStatic = [M.IDENTITY, P.levelInstructions(level), M.examFocus(exam), P.EVIDENCE, M.SAFETY, SPOT_INSTRUCTIONS()].join('\n\n');
+  const systemDynamic = sourceInstructions(knowledgeMode, sources, policy, web);
+  return {
+    system: `${systemStatic}\n\n${systemDynamic}`,
+    systemStatic,
+    systemDynamic,
+    messages,
+    maxTokens: 3500,
+    temperature: 0.6,
+    mode: 'spoterror',
+    depth,
+    policy,
+    sources,
+    exam,
+    level,
+    subjects: [],
+    web,
+    webInstructions: web ? webInstructions(sources.length > 0) : '',
+  };
 }
 
 function clamp(n, lo, hi) {

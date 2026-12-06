@@ -3,6 +3,8 @@
  * Validators are pure and tested in node; generateJson needs a browser.
  */
 
+import { state } from './state.js';
+
 /** The first JSON object in a model's reply (tolerates fences and text around it). */
 export function parseJsonObject(raw = '') {
   const t = String(raw).replace(/\[\[SM:[A-Z]+\]\]/g, '').replace(/```(?:json)?/gi, '');
@@ -146,6 +148,12 @@ export function validateDialogue(obj) {
 /* ------------------------------------------------------------------ browser */
 /** POSTs a task to /api/generate and returns the parsed JSON object (throws with a readable message). */
 export async function generateJson(task, body, { signal, accessCode } = {}) {
+  if (state.settings?.answerMode === 'offline') {
+    throw new Error('You are in Save credits (offline) mode. Switch back to AI tutor in Settings to generate new cases.');
+  }
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    throw new Error('You are offline. Reconnect to generate new cases.');
+  }
   const res = await fetch('/api/generate', {
     method: 'POST',
     headers: { 'content-type': 'application/json', ...(accessCode ? { 'x-access-code': accessCode } : {}) },

@@ -5,25 +5,14 @@
  *   PATCH  { id, action: approve|unapprove|done|reopen }                       owner only
  *   DELETE ?id=…                                                              owner only
  */
-import { json } from './_http.js';
+import { json, readJsonBody } from './_http.js';
 import { getDb, ensureSchema } from './_db.js';
 import { authEnabled, currentUser, sameOrigin } from './_auth.js';
-import { FEEDBACK_SCHEMA, validateFeedback, isOwner, OWNER_ACTIONS, DAILY_LIMIT } from './_feedback.js';
+import { validateFeedback, isOwner, OWNER_ACTIONS, DAILY_LIMIT } from './_feedback.js';
 
 export const config = { runtime: 'edge' };
 
-let tableReady = null;
-async function ready(db) {
-  await ensureSchema(db);
-  tableReady ||= (async () => {
-    for (const s of FEEDBACK_SCHEMA) await db.query(s);
-  })().catch((e) => {
-    tableReady = null;
-    throw e;
-  });
-  return tableReady;
-}
-export const _resetFeedbackTable = () => (tableReady = null);
+export const _resetFeedbackTable = () => {};
 
 export default async function handler(req) {
   if (!authEnabled()) return json({ error: 'Feedback needs the account database.' }, 404);
@@ -36,15 +25,12 @@ export default async function handler(req) {
   }
   if (!user) return json({ error: 'Please sign in to send feedback.', code: 'LOGIN' }, 401);
   const db = getDb();
-  await ready(db);
+  await ensureSchema(db);
 
   if (req.method === 'POST') {
-    let body;
-    try {
-      body = await req.json();
-    } catch {
-      return json({ error: 'Request body must be valid JSON.' }, 400);
-    }
+    const parsed = await readJsonBody(req, 64_000);
+    if (!parsed.ok) return parsed.response;
+    const body = parsed.body;
     const v = validateFeedback(body);
     if (!v.ok) return json({ error: v.error }, 400);
     const [{ n }] = await db.query(`SELECT count(*)::int AS n FROM feedback WHERE user_id = $1 AND created_at > now() - interval '1 day'`, [user.id]);
@@ -72,12 +58,9 @@ export default async function handler(req) {
     });
   }
   if (req.method === 'PATCH') {
-    let body;
-    try {
-      body = await req.json();
-    } catch {
-      return json({ error: 'Request body must be valid JSON.' }, 400);
-    }
+    const parsed = await readJsonBody(req, 64_000);
+    if (!parsed.ok) return parsed.response;
+    const body = parsed.body;
     const change = OWNER_ACTIONS[body?.action];
     if (!change || !/^\d+$/.test(String(body?.id || ''))) return json({ error: 'Unknown action.' }, 400);
     // A review can only be approved when its author allowed it to be public.

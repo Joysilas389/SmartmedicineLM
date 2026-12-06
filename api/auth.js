@@ -2,10 +2,10 @@
  * POST /api/auth  { action: 'signup' | 'login' | 'logout' | 'delete', email, password, name, signupCode }
  * GET  /api/auth  → { enabled, user }
  */
-import { json } from './_http.js';
+import { json, readJsonBody } from './_http.js';
 import { loadAccess, signupRefusal, useReset } from './_limits.js';
 import { getDb, ensureSchema } from './_db.js';
-import { authEnabled, loginRequired, hashPassword, verifyPassword, signSession, cookieFor, currentUser, sameOrigin } from './_auth.js';
+import { authEnabled, loginRequired, hashPassword, verifyPassword, signSession, cookieFor, currentUser, sameOrigin, invalidateUserCache } from './_auth.js';
 import { isOwner } from './_feedback.js';
 
 export const config = { runtime: 'edge' };
@@ -33,19 +33,15 @@ export default async function handler(req) {
   }
 
   if (req.method === 'GET') {
-    const user = await currentUser(req).catch(() => null);
-    const access = await loadAccess(db);
+    const [user, access] = await Promise.all([currentUser(req).catch(() => null), loadAccess(db)]);
     return json({ enabled: true, loginRequired: loginRequired(), signupCode: Boolean(access.signupCode), signupsOpen: access.signupsOpen, user: publicUser(user) });
   }
   if (req.method !== 'POST') return json({ error: 'Use GET or POST.' }, 405);
   if (!sameOrigin(req)) return json({ error: 'Cross-site request refused.' }, 403);
 
-  let body;
-  try {
-    body = await req.json();
-  } catch {
-    return json({ error: 'Request body must be valid JSON.' }, 400);
-  }
+  const parsed = await readJsonBody(req, 64_000);
+  if (!parsed.ok) return parsed.response;
+  const body = parsed.body;
   const action = body?.action;
   const email = String(body?.email || '').trim().toLowerCase();
   const password = String(body?.password || '');
@@ -57,16 +53,19 @@ export default async function handler(req) {
     if (!user) return json({ error: 'Please sign in.', code: 'LOGIN' }, 401);
     const on = body?.on === true;
     await db.query('UPDATE users SET improve_opt_in = $2 WHERE id = $1', [user.id, on]);
+    invalidateUserCache(user.id);
     return json({ ok: true, improve: on });
   }
 
   if (action === 'signup') {
-    const refused = await signupRefusal(db, body.signupCode);
+    const [refused, existing] = await Promise.all([
+      signupRefusal(db, body.signupCode),
+      EMAIL_RE.test(email) ? db.query('SELECT id FROM users WHERE email = $1', [email]) : Promise.resolve([]),
+    ]);
     if (refused) return json({ error: refused.error, field: refused.field }, refused.status);
     if (!EMAIL_RE.test(email)) return json({ error: 'Enter a valid email address.', field: 'email' }, 400);
     if (password.length < 8) return json({ error: 'Use a password of at least 8 characters.', field: 'password' }, 400);
     if (password.length > 200) return json({ error: 'That password is too long.', field: 'password' }, 400);
-    const existing = await db.query('SELECT id FROM users WHERE email = $1', [email]);
     if (existing.length) return json({ error: 'An account with this email already exists. Sign in instead.', field: 'email' }, 409);
     const name = String(body.name || '').trim().slice(0, 80) || null;
     const rows = await db.query(
@@ -87,6 +86,7 @@ export default async function handler(req) {
        WHERE id = $1 RETURNING id, email, display_name, session_version, created_at`,
       [r.user.id, await hashPassword(password)],
     );
+    invalidateUserCache(u.id);
     return withCookie({ user: publicUser(u) }, cookieFor(await signSession(u), req));
   }
 
@@ -118,11 +118,13 @@ export default async function handler(req) {
     if (!user) return json({ error: 'Please sign in first.', code: 'LOGIN' }, 401);
     if (action === 'logout_all') {
       await db.query('UPDATE users SET session_version = session_version + 1 WHERE id = $1', [user.id]);
+      invalidateUserCache(user.id);
       return withCookie({ ok: true }, cookieFor('', req, 0));
     }
     const full = (await db.query('SELECT password_hash FROM users WHERE id = $1', [user.id]))[0];
     if (!(await verifyPassword(password, full?.password_hash))) return json({ error: 'Password is incorrect.', field: 'password' }, 401);
     await db.query('DELETE FROM users WHERE id = $1', [user.id]); // cascades to synced data
+    invalidateUserCache(user.id);
     return withCookie({ ok: true, deleted: true }, cookieFor('', req, 0));
   }
 

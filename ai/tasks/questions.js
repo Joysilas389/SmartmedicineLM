@@ -5,7 +5,7 @@
  */
 import { subjectsFor } from '../subjects.js';
 import { SYSTEMS, EXAMS, examOf } from '../teacher/modules.js';
-import { prepareSources } from '../teacher/controller.js';
+import { prepareSources } from '../sources.js';
 
 export const DIFFICULTIES = ['mixed', 'easy', 'medium', 'hard'];
 const TRAPS = ['differential_confusion', 'distractor_trap', 'mechanism_gap', 'knowledge_gap', 'recognition_failure', 'misread_clue', 'calculation_error'];
@@ -106,7 +106,6 @@ export function buildQuestionRequest(body = {}) {
     lines.push(`Subject: ${subject}. Write every question so that it tests ${subject} (the subject tag a USMLE question bank would give it), applied to the topics or systems above${topics.length ? '' : ' across a spread of organ systems'}. Set "subject" to "${subject}" on each question.`);
   if (focusErrors.length)
     lines.push(`This learner often makes these errors: ${focusErrors.join(', ')}. Include distractors that specifically test them, so each question is diagnostic.`);
-  if (avoid.length) lines.push(`Do not repeat these questions the learner has already seen (stems begin):\n${avoid.map((a) => `- ${a}`).join('\n')}`);
   if (sources.length) {
     lines.push(
       sourceLocked
@@ -121,6 +120,7 @@ export function buildQuestionRequest(body = {}) {
   } else {
     lines.push('Use "sources": [] (no library passages were provided).');
   }
+  if (avoid.length) lines.push(`Do not repeat these questions the learner has already seen (stems begin):\n${avoid.map((a) => `- ${a}`).join('\n')}`);
 
   return {
     system: systemPrompt(exam),

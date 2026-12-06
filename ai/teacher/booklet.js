@@ -182,8 +182,8 @@ export const ACCURACY_CHECKLIST = `ACCURACY FACTS to enforce whenever they arise
 - Cytomegalovirus retinitis typically occurs below 50 helper T lymphocytes per cubic millimetre.
 - Invasive aspergillosis: voriconazole (or isavuconazole) first line; amphotericin B is an alternative.`;
 
-/** Builds the booklet-mode instructions for this turn. */
-export function bookletInstructions(booklet, { continuing = false } = {}) {
+/** Stable booklet rules (same across every batch of a booklet; ideal for prompt caching). */
+export function bookletStaticInstructions(booklet) {
   const opts = booklet?.options || BOOKLET_DEFAULTS;
   const parts = [
     `MODE: ILLUSTRATED NOTES. You are writing pages of a publication-quality, illustrated study notebook for USMLE-style preparation. Teach from first principles for medical students, residents and international medical graduates, assuming no prior knowledge of the topic. Aim for conceptual understanding and long-term retention, not rote memorisation.`,
@@ -195,7 +195,12 @@ export function bookletInstructions(booklet, { continuing = false } = {}) {
   if (opts.noTables) parts.push('No tables anywhere on these pages.');
   if (opts.audit) parts.push(ACCURACY_CHECKLIST);
   parts.push('Do not add a progress line, a preface, a table of contents or closing remarks: start directly with the first "## Question" heading and stop after the last page\'s recall block. Do not add a flashcards block or a concepts block.');
+  return parts.join('\n\n');
+}
 
+/** Per-turn booklet instructions (batch range, repair items, and mutating covered list at the end). */
+export function bookletDynamicInstructions(booklet, { continuing = false } = {}) {
+  const parts = [];
   if (continuing) {
     parts.push('Your previous output (the last assistant message) was cut off by the length limit. Your reply is joined directly onto its last character: begin with the very next words, mid-sentence if needed, in the same format. Do not repeat, summarise or restart anything already written and add no preface. If it stopped inside an unfinished fenced block (svg, chain or recall), start that block again from its opening fence and write it completely; closed blocks are finished. Finish the current page, then any remaining pages of this batch.');
   } else if (booklet?.repair) {
@@ -204,13 +209,19 @@ export function bookletInstructions(booklet, { continuing = false } = {}) {
   } else if (!booklet || booklet.total === 1) {
     parts.push('Write ONE page (Question 1) about what the learner sent: if they pasted a question, annotate and teach that exact question; if they named a topic or concept, write the single best high-yield vignette that teaches it.');
   } else {
-    const covered = booklet.covered.length
-      ? `\nQuestions already written (do not repeat their diagnosis or main teaching point):\n${booklet.covered.map((t, i) => `- ${t}`).join('\n')}`
-      : '';
     parts.push(
-      `BOOKLET: "${booklet.topic || 'the learner\'s topic'}", ${booklet.total} questions in total. In this turn write questions ${booklet.start} to ${booklet.end} only (number them exactly so), each in full. Across the booklet, cover the topic's highest-yield organisms, mechanisms and presentations without repeating a teaching point, moving from foundational to integrative, and order the questions so they tell one connected clinical story (skin → throat → heart, for example).
-After the recall block of every page except question ${booklet.total}, add a > [!BRIDGE] callout: one sentence that leads from this page into the next question's topic ("What happens when that same toxin enters a newborn's bloodstream instead of staying on the face?").${covered}`,
+      `BOOKLET: "${booklet.topic || 'the learner\'s topic'}", ${booklet.total} questions in total. Across the booklet, cover the topic's highest-yield organisms, mechanisms and presentations without repeating a teaching point, moving from foundational to integrative, and order the questions so they tell one connected clinical story (skin → throat → heart, for example).
+After the recall block of every page except question ${booklet.total}, add a > [!BRIDGE] callout: one sentence that leads from this page into the next question's topic ("What happens when that same toxin enters a newborn's bloodstream instead of staying on the face?").
+In this turn write questions ${booklet.start} to ${booklet.end} only (number them exactly so), each in full.`,
     );
+    if (booklet.covered.length) {
+      parts.push(`Questions already written (do not repeat their diagnosis or main teaching point):\n${booklet.covered.map((t) => `- ${t}`).join('\n')}`);
+    }
   }
   return parts.join('\n\n');
+}
+
+/** Builds the booklet-mode instructions for this turn. */
+export function bookletInstructions(booklet, { continuing = false } = {}) {
+  return [bookletStaticInstructions(booklet), bookletDynamicInstructions(booklet, { continuing })].filter(Boolean).join('\n\n');
 }

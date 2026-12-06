@@ -59,17 +59,32 @@ export function sseToText(body, extract) {
   );
 }
 
+export const isAbortError = (err, signal) => Boolean(signal?.aborted || err?.name === 'AbortError');
+
 /** Collects a text stream into a string (used by generate()). */
-export async function streamToString(stream) {
+export async function streamToString(stream, signal) {
   const reader = stream.getReader();
   const decoder = new TextDecoder();
-  let out = '';
-  for (;;) {
-    const { value, done } = await reader.read();
-    if (done) break;
-    out += decoder.decode(value, { stream: true });
+  const onAbort = () => reader.cancel().catch(() => {});
+  if (signal) {
+    if (signal.aborted) {
+      onAbort();
+      throw signal.reason || Object.assign(new Error('Aborted'), { name: 'AbortError' });
+    }
+    signal.addEventListener('abort', onAbort, { once: true });
   }
-  return out + decoder.decode();
+  let out = '';
+  try {
+    for (;;) {
+      if (signal?.aborted) throw signal.reason || Object.assign(new Error('Aborted'), { name: 'AbortError' });
+      const { value, done } = await reader.read();
+      if (done) break;
+      out += decoder.decode(value, { stream: true });
+    }
+    return out + decoder.decode();
+  } finally {
+    signal?.removeEventListener('abort', onAbort);
+  }
 }
 
 /** Appended to a stream when the model hit its output limit; the client renders it as a Continue prompt. */
@@ -150,10 +165,10 @@ function learnFrom(body, detail) {
   return true;
 }
 
-export async function postWithFallback(url, headers, body, providerName) {
+export async function postWithFallback(url, headers, body, providerName, signal) {
   for (let attempt = 0; attempt < 4; attempt++) {
     const sent = applyAdjustments(body);
-    const res = await fetch(url, { method: 'POST', headers, body: JSON.stringify(sent) });
+    const res = await fetch(url, { method: 'POST', headers, body: JSON.stringify(sent), ...(signal ? { signal } : {}) });
     if (res.ok && res.body) return res;
     if (res.status !== 400) throw await upstreamError(res, providerName);
     let text = '';

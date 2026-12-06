@@ -369,7 +369,7 @@ export function renderLanding(el, { onAuth, donate = null } = {}) {
   );
   showPulse(el.querySelector('#ldPulse'), still);
   refreshInstallButtons();
-  fetch('/api/reviews', { cache: 'no-store' })
+  fetch('/api/reviews')
     .then((r) => (r.ok ? r.json() : { reviews: [] }))
     .catch(() => ({ reviews: [] }))
     .then((j) => {
@@ -588,7 +588,7 @@ function playPdfDemo(box, root, still) {
 /* ---- a real activity counter (shown only once the numbers mean something) ---- */
 function showPulse(box, still) {
   if (!box) return;
-  fetch('/api/pulse', { cache: 'no-store' })
+  fetch('/api/pulse')
     .then((r) => (r.ok ? r.json() : null))
     .catch(() => null)
     .then((j) => {

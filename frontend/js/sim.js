@@ -61,8 +61,41 @@ function vitalsHtml(v = {}) {
     .join('')}</div>`;
 }
 
+function compactTurn(t) {
+  if (t.role === 'user') return t.content;
+  if (t.kind === 'reply' && t.reply) return `${t.reply.speaker}: ${t.reply.reply}${t.reply.clock != null ? ` (t=${t.reply.clock}m)` : ''}`;
+  if (t.kind === 'start' && t.state) {
+    const s = t.state;
+    const v = s.vitals || {};
+    return `START t=${s.clock}m ${s.location} | ${s.patient} | ${s.presentation}${s.exam ? ` | Exam: ${s.exam}` : ''} | Vitals: HR ${v.hr} BP ${v.bp} RR ${v.rr} T ${v.temp} SpO2 ${v.spo2} (${s.status})`;
+  }
+  if (t.kind === 'act' && t.state) {
+    const s = t.state;
+    const v = s.vitals || {};
+    const res = s.results?.length ? ` | Results: ${s.results.map((r) => `${r.order}=${r.result}`).join('; ')}` : '';
+    return `t=${s.clock}m ${s.location} (${s.status}) | ${s.events || ''}${res} | Vitals: HR ${v.hr} BP ${v.bp} RR ${v.rr} T ${v.temp} SpO2 ${v.spo2}`;
+  }
+  return t.content;
+}
+
+function buildCompactHistory(turns) {
+  if (turns.length <= 12) return turns.map((t) => ({ role: t.role, content: compactTurn(t) }));
+  // Keep opening case presentation + a brief summary of earlier middle turns + latest 10 turns.
+  const first = turns[0];
+  const middle = turns.slice(1, -10);
+  const recent = turns.slice(-10);
+  const summary = middle
+    .map((t) => `${t.role === 'user' ? 'Learner' : 'Case'}: ${compactTurn(t).slice(0, 180)}`)
+    .join('\n');
+  return [
+    { role: first.role, content: compactTurn(first) },
+    { role: 'user', content: `Earlier turns summary:\n${summary.slice(0, 2400)}` },
+    ...recent.map((t) => ({ role: t.role, content: compactTurn(t) })),
+  ];
+}
+
 async function call(turn, extra = {}) {
-  const history = sim.turns.map((t) => ({ role: t.role, content: t.content }));
+  const history = buildCompactHistory(sim.turns);
   return generateJson('sim', { turn, exam: sim.exam, setting: sim.setting, topic: sim.topic, mode: sim.mode, history, ...extra }, { accessCode: state.settings.accessCode });
 }
 
@@ -73,7 +106,9 @@ async function start(host, opts) {
     const obj = await call('start');
     const st = validateSimState(obj, 'start');
     if (!st) throw new Error('The case came back incomplete. Try again.');
-    sim.turns.push({ role: 'assistant', content: JSON.stringify(obj), state: st, kind: 'start' });
+    const t = { role: 'assistant', state: st, kind: 'start' };
+    t.content = compactTurn(t);
+    sim.turns.push(t);
     sim.start = st;
     sim.last = st;
   } catch (err) {
@@ -95,7 +130,9 @@ async function act(host, orders, advance) {
     const st = validateSimState(obj, 'act');
     if (!st) throw new Error('That turn came back incomplete. Try again.');
     sim.turns.push({ role: 'user', content: `Orders: ${orders || '(none)'}\nAdvance: ${advance}`, orders, advance });
-    sim.turns.push({ role: 'assistant', content: JSON.stringify(obj), state: st, kind: 'act' });
+    const t = { role: 'assistant', state: st, kind: 'act' };
+    t.content = compactTurn(t);
+    sim.turns.push(t);
     sim.last = { ...sim.last, ...st };
   } catch (err) {
     toast(err.message, 'warning', 5000);
@@ -117,7 +154,9 @@ async function ask(host, question) {
     const r = validateAsk(obj);
     if (!r) throw new Error('No answer came back. Try asking again.');
     sim.turns.push({ role: 'user', content: `Asks: ${question}`, kind: 'ask', question });
-    sim.turns.push({ role: 'assistant', content: JSON.stringify(obj), kind: 'reply', reply: r });
+    const t = { role: 'assistant', kind: 'reply', reply: r };
+    t.content = compactTurn(t);
+    sim.turns.push(t);
     if (r.clock != null) sim.last = { ...sim.last, clock: r.clock };
     sim.pendingQuestion = '';
     if (sim.voice && r.speaker === 'patient') say(r.reply);

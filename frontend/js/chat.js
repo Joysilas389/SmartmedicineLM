@@ -9,7 +9,7 @@ import { enableHighlighting } from './highlights.js';
 import { suggestPrompts, classifyInput, PROMPT_LIBRARY, firstPlaceholder } from './prompt-coach.js';
 import { graph } from './knowledge-store.js';
 import { offlineAnswer } from './offline-gather.js';
-import { estimateCost, formatUsd, SYSTEM_PROMPT_CHARS } from './cost.js';
+import { estimateCost, formatUsd, SYSTEM_PROMPT_CHARS, pricesForModel } from './cost.js';
 import { checkCitations } from './validators.js';
 import { search } from './retrieval.js';
 import { imageForModel, classifyFile } from './ingestion.js';
@@ -661,6 +661,7 @@ async function runAssistant(chat, userMsg, images, pinned) {
         throw new Error(msg);
       }
       aiMsg.mode = res.headers.get('x-teaching-mode') || '';
+      aiMsg.provider = res.headers.get('x-provider') || '';
       aiMsg.web = res.headers.get('x-web-search') === '1' || undefined;
       if (aiMsg.web) body.innerHTML = '<p class="text-body-secondary small"><span class="spinner-border spinner-border-sm me-2"></span>Checking reputable medical sources…</p>';
       aiMsg.depth = res.headers.get('x-teaching-depth') || '';
@@ -807,7 +808,12 @@ async function finishAnswer({ chat, node, aiMsg, text, sources, inputChars, outC
     if (boxes.length) aiMsg.cardsAdded = true;
     if (n) toast(`${n} recall card${n === 1 ? '' : 's'} added to your deck.`, 'success', 2500);
   }
-  const cost = estimateCost(inputChars + SYSTEM_PROMPT_CHARS, outChars ?? text.length, state.settings.prices || undefined);
+  const prices = pricesForModel({
+    provider: aiMsg.provider || state.modelInfo?.provider || '',
+    model: aiMsg.provider && state.modelInfo?.provider === aiMsg.provider ? state.modelInfo?.model : aiMsg.provider ? '' : state.modelInfo?.model || '',
+    custom: state.settings.prices || null,
+  });
+  const cost = aiMsg.mode === 'offline' ? { inTok: 0, outTok: 0, usd: 0 } : estimateCost(inputChars + SYSTEM_PROMPT_CHARS, outChars ?? text.length, prices);
   const prev = aiMsg.cost;
   aiMsg.cost = addCost && prev ? { inTok: (prev.inTok || 0) + cost.inTok, outTok: (prev.outTok || 0) + cost.outTok, usd: (prev.usd || 0) + cost.usd } : cost;
   renderCost(node, aiMsg);

@@ -112,7 +112,8 @@ test('opt-in learning: only opted-in learners are read, proposals wait for the o
   const sent = [];
   const realFetch = globalThis.fetch;
   globalThis.fetch = async (_u, init) => {
-    sent.push(JSON.parse(init.body).system);
+    const s = JSON.parse(init.body).system;
+    sent.push(Array.isArray(s) ? s.map((b) => b.text).join('\n\n') : s);
     return new Response('data: {"type":"message_delta","delta":{"stop_reason":"end_turn"}}\n\n', { headers: { 'content-type': 'text/event-stream' } });
   };
   try {

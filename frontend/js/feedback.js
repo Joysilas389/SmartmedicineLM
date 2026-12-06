@@ -169,28 +169,44 @@ export async function renderFeedbackInbox() {
   $$('[data-f]', page).forEach((b) =>
     b.addEventListener('click', () => {
       inboxFilter = b.dataset.f;
-      renderFeedbackInbox();
+      $$('[data-f]', page).forEach((x) => {
+        const active = x.dataset.f === inboxFilter;
+        x.classList.toggle('btn-primary', active);
+        x.classList.toggle('btn-outline-secondary', !active);
+      });
+      paintInbox();
     }),
   );
   loadOwnerStats();
   renderAccessPanel($('#accessBox'));
   renderAiPanel($('#aiBox'));
   loadImprovements();
-  let items = [];
+  await reloadFeedbackItems();
+}
+
+let inboxItems = [];
+async function reloadFeedbackItems() {
   try {
     const res = await fetch('/api/feedback', { cache: 'no-store' });
     const j = await res.json();
     if (!res.ok) throw new Error(j.error);
-    items = j.items || [];
+    inboxItems = j.items || [];
   } catch (ex) {
-    $('#fbList').innerHTML = `<div class="alert alert-warning small">${escapeHtml(ex.message || 'Could not load feedback.')}</div>`;
+    const list = $('#fbList');
+    if (list) list.innerHTML = `<div class="alert alert-warning small">${escapeHtml(ex.message || 'Could not load feedback.')}</div>`;
     return;
   }
-  const shown = items.filter((i) =>
+  paintInbox();
+}
+
+function paintInbox() {
+  const list = $('#fbList');
+  if (!list) return;
+  const shown = inboxItems.filter((i) =>
     inboxFilter === 'new' ? i.status === 'new' : inboxFilter === 'reviews' ? i.publicOk && !i.approved : inboxFilter === 'public' ? i.approved : inboxFilter === 'done' ? i.status === 'done' : true,
   );
   const kindLabel = Object.fromEntries(KINDS.map(([k, , l]) => [k, l]));
-  $('#fbList').innerHTML = shown.length
+  list.innerHTML = shown.length
     ? shown
         .map(
           (i) => `<article class="fb-item${i.status === 'done' ? ' done' : ''}" data-id="${i.id}">
@@ -214,7 +230,7 @@ export async function renderFeedbackInbox() {
           ? await fetch(`/api/feedback?id=${encodeURIComponent(id)}`, { method: 'DELETE' })
           : await fetch('/api/feedback', { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id, action }) });
       if (!res.ok) toast((await res.json().catch(() => ({}))).error || 'Could not update.', 'danger');
-      renderFeedbackInbox();
+      await reloadFeedbackItems();
     }),
   );
 }

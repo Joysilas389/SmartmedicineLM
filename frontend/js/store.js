@@ -144,6 +144,18 @@ function remove(store, ids) {
 
 export const db = {
   get: (store, key) => run(store, 'readonly', (s) => s.get(key)),
+  getMany: (store, keys) => {
+    if (!keys.length) return Promise.resolve([]);
+    const out = new Array(keys.length);
+    return run(store, 'readonly', (s) => {
+      keys.forEach((k, i) => {
+        const req = s.get(k);
+        req.onsuccess = () => {
+          out[i] = req.result;
+        };
+      });
+    }).then(() => out);
+  },
   all: (store) => run(store, 'readonly', (s) => s.getAll()),
   byIndex: (store, index, value) => run(store, 'readonly', (s) => s.index(index).getAll(value)),
   keysByIndex: (store, index, value) => run(store, 'readonly', (s) => s.index(index).getAllKeys(value)),
@@ -166,19 +178,25 @@ export const db = {
 
   /* ---- used by sync.js only: apply server data without re-queueing it ---- */
   async applyRemote(store, changes) {
-    return run(store, 'readwrite', (s) => {
+    let applied = 0;
+    await run(store, 'readwrite', (s) => {
       for (const c of changes) {
         if (c.deleted) {
           s.delete(c.id);
+          applied++;
           continue;
         }
         const req = s.get(c.id);
         req.onsuccess = () => {
           const local = req.result;
-          if (!local || (local._u || 0) < c.updatedAt) s.put({ ...c.data, id: c.id, _u: c.updatedAt });
+          if (!local || (local._u || 0) < c.updatedAt) {
+            s.put({ ...c.data, id: c.id, _u: c.updatedAt });
+            applied++;
+          }
         };
       }
     });
+    return applied;
   },
   /** Writes records exactly as given (restoring an Excel workbook), keeping their timestamps. */
   async restore(store, records) {

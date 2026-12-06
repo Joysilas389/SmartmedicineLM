@@ -287,16 +287,19 @@ function scheduleSave() {
 /* ------------------------------ start-up ------------------------------ */
 export async function initLocalFiles() {
   localFiles.lastSaved = await meta('lastSaved', null);
-  try {
-    const res = await fetch('/api/health');
-    const h = await res.json();
-    state.localStore = Boolean(h.localStore);
-    if (h.localStore) {
-      target = { kind: 'local' };
-      localFiles.kind = 'local';
-      localFiles.label = h.dataDir || 'this device';
-    }
-  } catch { /* offline or the hosted site: fall back to manual backups */ }
+  const host = typeof location !== 'undefined' ? location.hostname : '';
+  if (host === 'localhost' || host === '127.0.0.1' || host === '[::1]') {
+    try {
+      const res = await fetch('/api/health');
+      const h = await res.json();
+      state.localStore = Boolean(h.localStore);
+      if (h.localStore) {
+        target = { kind: 'local' };
+        localFiles.kind = 'local';
+        localFiles.label = h.dataDir || 'this device';
+      }
+    } catch { /* offline or the hosted site: fall back to manual backups */ }
+  }
 
   if (!target) {
     const dir = await meta('folderHandle');

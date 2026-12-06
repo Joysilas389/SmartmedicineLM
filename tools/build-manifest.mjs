@@ -28,9 +28,15 @@ export function collect(dir = root) {
 
 export function buildManifest(dir = root) {
   const files = collect(dir);
+  const hashes = {};
   const h = createHash('sha256');
-  for (const f of files) h.update(f).update(readFileSync(join(dir, f)));
-  return { version: h.digest('hex').slice(0, 16), files: ['/', ...files.map((f) => `/${f}`)] };
+  for (const f of files) {
+    const buf = readFileSync(join(dir, f));
+    hashes[`/${f}`] = createHash('sha256').update(buf).digest('hex').slice(0, 16);
+    h.update(f).update(buf);
+  }
+  if (hashes['/index.html']) hashes['/'] = hashes['/index.html'];
+  return { version: h.digest('hex').slice(0, 16), files: ['/', ...files.map((f) => `/${f}`)], hashes };
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {

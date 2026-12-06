@@ -2,7 +2,6 @@
 import { state, saveSettings, isOwnerView } from './state.js';
 import { requestPersistence } from './store.js';
 import { $, $$, toast, skeleton } from './ui.js';
-import { initMermaid } from './render.js';
 import { initChat, loadChats, renderChatList, openChat, startNewChat, updateTopbar, closeOffcanvas, currentChat } from './chat.js';
 import { initLibrary, loadDocuments, renderLibrary, renderSourcesPage } from './library.js';
 import { initViewer, openViewer } from './viewer.js';
@@ -110,7 +109,10 @@ const PAGES = {
   feedback: () => import('./feedback.js'),
 };
 const page = (name) => PAGES[name]();
+let pagesWarmed = false;
 export function warmPages() {
+  if (pagesWarmed) return;
+  pagesWarmed = true;
   const idle = window.requestIdleCallback || ((f) => setTimeout(f, 1200));
   idle(() => Object.values(PAGES).forEach((load) => load().catch(() => {})));
 }
@@ -267,7 +269,7 @@ document.addEventListener('account:ready', renderAiStatus);
 
 async function loadModelInfo() {
   try {
-    const r = await fetch('/api/models', { cache: 'no-store' });
+    const r = await fetch('/api/models');
     if (!r.ok) throw new Error(r.status);
     state.modelInfo = await r.json();
   } catch {
@@ -343,7 +345,6 @@ async function boot() {
     }
   });
 
-  initMermaid();
   initChat();
   initLibrary();
   initNav();
@@ -373,10 +374,15 @@ async function boot() {
   requestPersistence();
   loadModelInfo();
 
+  const warmWhenEntered = () => {
+    if (!document.documentElement.classList.contains('auth-pending') && !document.getElementById('authScreen')) warmPages();
+  };
+  document.addEventListener('account:ready', warmWhenEntered);
+
   restoreAccount(); // a signed-in device shows its account and starts syncing right away
   await route();
   document.body.classList.add('ready');
-  warmPages();
+  warmWhenEntered();
   // documents uploaded before the letter repair existed are fixed once, in the background
   setTimeout(repairStoredText, 5000);
 
@@ -396,14 +402,25 @@ async function boot() {
     route();
   });
 
-  // Another device's changes arrived: refresh everything that reads from storage.
-  document.addEventListener('sync:applied', async () => {
-    await Promise.all([loadChats(), loadDocuments(), reloadKnowledge()]);
-    invalidateIndex();
-    invalidateVectors();
-    renderChatList();
-    updateDueBadge().catch(() => {});
-    scheduleIndexing();
+  // Another device's changes arrived: refresh only what depends on the stores that actually changed.
+  document.addEventListener('sync:applied', async (e) => {
+    const stores = Array.isArray(e?.detail?.stores) ? new Set(e.detail.stores) : null;
+    const docsChanged = !stores || stores.has('documents') || stores.has('chunks');
+    const chatsChanged = !stores || stores.has('chats') || stores.has('messages');
+    const knChanged = !stores || stores.has('mastery') || stores.has('graph') || stores.has('attempts') || stores.has('questions');
+    const cardsChanged = !stores || stores.has('flashcards');
+    const jobs = [];
+    if (chatsChanged) jobs.push(loadChats());
+    if (docsChanged) jobs.push(loadDocuments());
+    if (knChanged) jobs.push(reloadKnowledge());
+    if (jobs.length) await Promise.all(jobs);
+    if (docsChanged) {
+      invalidateIndex();
+      invalidateVectors();
+      scheduleIndexing();
+    }
+    if (chatsChanged) renderChatList();
+    if (cardsChanged) updateDueBadge().catch(() => {});
     if (!document.querySelector('#view-chat:not([hidden]) .msg') && !document.querySelector('.q-card')) route();
   });
   setTimeout(scheduleIndexing, 3000); // index existing documents by meaning in the background

@@ -26,7 +26,7 @@ const TRAP_LABEL = { differential_confusion: 'Look-alike', distractor_trap: 'Tem
 import { STATUS_FILTERS, EXCLUDES, DIFFICULTIES, ORDERS, TIMERS, SECONDS_PER_QUESTION, MAX_QUESTIONS, emptyCriteria, questionStates, matching, facetCounts, ordered, planTest, resolveIds, shortId, describe } from './test-builder.js';
 
 const FIRST_BATCH = 2; // start answering sooner
-const BATCH = 3; // small batches never hit the length limit
+const BATCH = 5; // matches the server's 5-question batch cap for fewer round-trips and better caching
 const MAX_EMPTY_BATCHES = 2;
 let view = { name: 'home' }; // home | session | results
 let block = null; // active block record

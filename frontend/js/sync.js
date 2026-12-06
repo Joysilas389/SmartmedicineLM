@@ -8,6 +8,10 @@ import { state, saveSettings } from './state.js';
 const LOCAL_ONLY_SETTINGS = ['accessCode', 'sidebarCollapsed'];
 const BATCH_BYTES = 2_500_000;
 const BATCH_ITEMS = 800;
+const IDLE_POLL_MS = 5 * 60 * 1000;
+const VISIBILITY_COOLDOWN_MS = 5 * 60 * 1000;
+const KEEPALIVE_MAX_BYTES = 55_000;
+const GZIP_MIN_BYTES = 1024;
 
 export const sync = { status: 'idle', lastSync: null, error: null, pending: 0 };
 let running = null;
@@ -28,10 +32,47 @@ function syncableSettings() {
 function forSync(store, rec) {
   const { _u, ...data } = rec;
   if (store === 'messages' && data.imageData) delete data.imageData; // full-size images stay local
+  if (store === 'boards' && data.thumb) delete data.thumb; // regenerated locally on save
   return data;
 }
 
-async function buildBatch(entries) {
+async function encodePayload(jsonStr) {
+  const headers = { 'content-type': 'application/json' };
+  if (typeof CompressionStream === 'undefined' || jsonStr.length < GZIP_MIN_BYTES) {
+    return { headers, body: jsonStr };
+  }
+  try {
+    const raw = new TextEncoder().encode(jsonStr);
+    const cs = new CompressionStream('gzip');
+    const w = cs.writable.getWriter();
+    w.write(raw);
+    w.close();
+    const buf = new Uint8Array(await new Response(cs.readable).arrayBuffer());
+    if (buf.byteLength < raw.byteLength) {
+      return { headers: { ...headers, 'content-encoding': 'gzip' }, body: buf };
+    }
+  } catch { /* fall back to plain JSON */ }
+  return { headers, body: jsonStr };
+}
+
+async function buildBatch(entries, { maxBytes = BATCH_BYTES, maxItems = BATCH_ITEMS } = {}) {
+  const toRead = new Map();
+  for (const e of entries) {
+    if (e.store === 'settings' || e.deleted) continue;
+    if (!toRead.has(e.store)) toRead.set(e.store, []);
+    toRead.get(e.store).push(e.id);
+  }
+  const fetched = new Map();
+  await Promise.all(
+    [...toRead.entries()].map(async ([store, ids]) => {
+      const unique = [...new Set(ids)];
+      const recs = await db.getMany(store, unique);
+      const map = new Map();
+      unique.forEach((id, i) => map.set(id, recs[i]));
+      fetched.set(store, map);
+    }),
+  );
+
   const changes = [];
   const sent = [];
   let bytes = 0;
@@ -40,7 +81,7 @@ async function buildBatch(entries) {
     if (e.store === 'settings') change = { store: 'settings', id: 'settings', data: syncableSettings(), updatedAt: e.at };
     else if (e.deleted) change = { store: e.store, id: e.id, deleted: true, updatedAt: e.at };
     else {
-      const rec = await db.get(e.store, e.id);
+      const rec = fetched.get(e.store)?.get(e.id);
       change = rec ? { store: e.store, id: e.id, data: forSync(e.store, rec), updatedAt: rec._u || e.at } : { store: e.store, id: e.id, deleted: true, updatedAt: e.at };
     }
     const size = JSON.stringify(change).length;
@@ -48,7 +89,8 @@ async function buildBatch(entries) {
       sent.push(e); // too large to sync (e.g. a huge board background); acknowledge and skip
       continue;
     }
-    if (changes.length && (bytes + size > BATCH_BYTES || changes.length >= BATCH_ITEMS)) break;
+    if (changes.length && (bytes + size > maxBytes || changes.length >= maxItems)) break;
+    if (!changes.length && size > maxBytes) break;
     changes.push(change);
     sent.push(e);
     bytes += size;
@@ -58,6 +100,8 @@ async function buildBatch(entries) {
 
 async function applyChanges(changes) {
   const byStore = new Map();
+  const touched = new Set();
+  let applied = 0;
   for (const c of changes) {
     if (c.store === 'settings') {
       const localAt = await meta('settingsAt', 0);
@@ -70,14 +114,22 @@ async function applyChanges(changes) {
           applyingRemote = false;
         }
         await setMeta('settingsAt', c.updatedAt);
+        touched.add('settings');
+        applied++;
       }
       continue;
     }
     if (!byStore.has(c.store)) byStore.set(c.store, []);
     byStore.get(c.store).push(c);
   }
-  for (const [store, list] of byStore) await db.applyRemote(store, list);
-  return changes.length;
+  for (const [store, list] of byStore) {
+    const n = await db.applyRemote(store, list);
+    if (n > 0) {
+      applied += n;
+      touched.add(store);
+    }
+  }
+  return { applied, touched };
 }
 
 /** One full sync round: push everything queued, pull everything new. */
@@ -88,16 +140,19 @@ export function syncNow() {
     sync.status = 'syncing';
     emit();
     let applied = 0;
+    const appliedStores = new Set();
     try {
       let cursor = await meta('cursor', 0);
       for (let round = 0; round < 200; round++) {
         const outbox = (await db.all('outbox')).sort((a, b) => a.at - b.at);
         const { changes, sent } = await buildBatch(outbox);
+        // expect: the account this device's data belongs to; the server refuses a mismatch.
+        const payload = JSON.stringify({ cursor, changes, expect: state.account.user.id });
+        const { headers, body } = await encodePayload(payload);
         const res = await fetch('/api/sync', {
           method: 'POST',
-          headers: { 'content-type': 'application/json' },
-          // expect: the account this device's data belongs to; the server refuses a mismatch.
-          body: JSON.stringify({ cursor, changes, expect: state.account.user.id }),
+          headers,
+          body,
         });
         if (res.status === 409) throw new Error('Waiting for the account check'); // initAccount sorts it out
         if (res.status === 401) {
@@ -107,7 +162,9 @@ export function syncNow() {
         }
         if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || `Sync failed (${res.status})`);
         const r = await res.json();
-        applied += await applyChanges(r.changes || []);
+        const resApply = await applyChanges(r.changes || []);
+        applied += resApply.applied;
+        for (const s of resApply.touched) appliedStores.add(s);
         await db.ackOutbox(sent);
         cursor = r.cursor ?? cursor;
         await setMeta('cursor', cursor);
@@ -123,14 +180,38 @@ export function syncNow() {
       sync.pending = await db.count('outbox');
       running = null;
       emit();
-      if (applied) document.dispatchEvent(new CustomEvent('sync:applied'));
+      if (applied) document.dispatchEvent(new CustomEvent('sync:applied', { detail: { stores: [...appliedStores] } }));
     }
     return sync.status === 'ok';
   })();
   return running;
 }
 
-/** Starts automatic sync: on changes (debounced), every minute, and when coming back online. */
+/** Flushes pending outbox edits with keepalive when the tab is hidden or closing. */
+async function flushOnHide() {
+  if (!state.account?.user || running || navigator.onLine === false) return;
+  try {
+    const outbox = (await db.all('outbox')).sort((a, b) => a.at - b.at);
+    if (!outbox.length) return;
+    const cursor = await meta('cursor', 0);
+    const { changes, sent } = await buildBatch(outbox, { maxBytes: KEEPALIVE_MAX_BYTES, maxItems: 100 });
+    if (!changes.length) return;
+    const payload = JSON.stringify({ cursor, changes, expect: state.account.user.id });
+    const { headers, body } = await encodePayload(payload);
+    const byteLen = typeof body === 'string' ? new TextEncoder().encode(body).byteLength : body.byteLength;
+    if (byteLen > 60_000) return; // browser keepalive limit is 64 KB
+    const res = await fetch('/api/sync', { method: 'POST', headers, body, keepalive: true });
+    if (res.ok) {
+      await db.ackOutbox(sent);
+      const r = await res.json().catch(() => null);
+      if (r?.cursor != null) await setMeta('cursor', r.cursor);
+      sync.lastSync = Date.now();
+      sync.pending = await db.count('outbox');
+    }
+  } catch { /* best-effort hide flush */ }
+}
+
+/** Starts automatic sync: on changes (debounced), every 5 minutes, on hide-flush, and when coming back online. */
 export function startAutoSync() {
   if (timer) return;
   const soon = () => {
@@ -146,8 +227,17 @@ export function startAutoSync() {
     soon();
   });
   window.addEventListener('online', syncNow);
-  document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && syncNow());
-  timer = setInterval(() => document.visibilityState === 'visible' && syncNow(), 60000);
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') {
+      clearTimeout(soon.t);
+      flushOnHide();
+      return;
+    }
+    if (document.visibilityState === 'visible') {
+      if (sync.pending > 0 || !sync.lastSync || Date.now() - sync.lastSync >= VISIBILITY_COOLDOWN_MS) syncNow();
+    }
+  });
+  timer = setInterval(() => document.visibilityState === 'visible' && syncNow(), IDLE_POLL_MS);
   syncNow();
 }
 

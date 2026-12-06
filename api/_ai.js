@@ -27,12 +27,18 @@ export function downFrom(rows, now = Date.now()) {
   return down;
 }
 
+/** Lightweight chat modes and generation tasks that can route to FAST_PROVIDER / FAST_MODEL. */
+export const FAST_MODES = new Set(['concise', 'recall', 'spoterror']);
+export const FAST_TASKS = new Set(['calc', 'pairs', 'dialogue']);
+
 async function load(db) {
   if (Date.now() - cache.at < TTL) return cache;
   try {
     await ensureSchema(db);
-    const [setting] = await db.query(`SELECT value FROM app_settings WHERE key = 'ai'`);
-    const health = await db.query(`SELECT provider, last_ok, last_error_at, credit_out FROM ai_health`);
+    const [[setting], health] = await Promise.all([
+      db.query(`SELECT value FROM app_settings WHERE key = 'ai'`),
+      db.query(`SELECT provider, last_ok, last_error_at, credit_out FROM ai_health`),
+    ]);
     cache = { at: Date.now(), choice: setting?.value || null, down: downFrom(health) };
   } catch {
     cache = { at: Date.now(), choice: null, down: new Set() }; // database asleep: environment defaults
@@ -68,7 +74,6 @@ export async function recordResult(db, provider, ok, err) {
   }
 }
 
-/** The provider for this request (async: reads the owner's choice). */
 /**
  * The choice for one request. Illustrated notes are drawn by Claude when the owner chose another
  * provider (DeepSeek, OpenAI) and left "Draw illustrations with Claude" on: the drawings are much
@@ -79,19 +84,23 @@ export function choiceFor(choice, env, { drawing = false } = {}) {
   return { ...choice, primary: 'anthropic', order: [choice.primary, ...(choice.order || []).filter((x) => x !== 'anthropic')] };
 }
 
+/** The provider for this request (async: reads the owner's choice). */
 export async function liveProvider(env, task, opts = {}) {
-  if (!dbConfigured()) return getProvider(env, task);
+  const fast = Boolean(opts.fast && !opts.drawing);
+  if (!dbConfigured()) return resolveProvider(env, task, null, { fast });
   const db = getDb();
   const { choice, down } = await load(db);
-  return resolveProvider(env, task, choiceFor(choice, env, opts), { down, onResult: (id, ok, err) => recordResult(db, id, ok, err) });
+  return resolveProvider(env, task, choiceFor(choice, env, opts), { down, fast, onResult: (id, ok, err) => recordResult(db, id, ok, err) });
 }
 
 /** Everything the owner's AI panel shows. */
 export async function aiStatus(env) {
   const db = getDb();
   await ensureSchema(db);
-  const [setting] = await db.query(`SELECT value, updated_at FROM app_settings WHERE key = 'ai'`);
-  const health = await db.query(`SELECT * FROM ai_health`);
+  const [[setting], health] = await Promise.all([
+    db.query(`SELECT value, updated_at FROM app_settings WHERE key = 'ai'`),
+    db.query(`SELECT * FROM ai_health`),
+  ]);
   const byId = Object.fromEntries(health.map((h) => [h.provider, h]));
   const down = downFrom(health);
   const providers = await Promise.all(

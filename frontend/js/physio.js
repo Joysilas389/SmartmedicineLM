@@ -7,7 +7,7 @@
 import { escapeHtml, toast } from './ui.js';
 import { state } from './state.js';
 import { recordEvidence } from './knowledge-store.js';
-import { validatePhysioScenario, generateJsonPrefetched, prefetchJson } from './ai-tasks.js';
+import { validatePhysioScenario, generateJson } from './ai-tasks.js';
 import { O2_DEFAULTS, p50, saturation, o2Content, PV_DEFAULTS, pvState, pvLoop, edpvr, DISORDERS, bloodGas, readGas } from './physio-models.js';
 
 const NS = 'http://www.w3.org/2000/svg';
@@ -236,7 +236,7 @@ async function fetchScenario(host) {
   sc.answered = null;
   renderPhysioLab(host);
   try {
-    const obj = await generateJsonPrefetched('physio', physioBody(), { accessCode: state.settings.accessCode });
+    const obj = await generateJson('physio', physioBody(), { accessCode: state.settings.accessCode });
     const item = validatePhysioScenario(obj);
     if (!item) throw new Error('The scenario came back incomplete. Try again.');
     sc.item = item;
@@ -319,7 +319,6 @@ export function renderPhysioLab(host) {
       const it = lab.sc.item;
       lab.sc.answered = Number(b.dataset.sc);
       lab.sc.recent = [...lab.sc.recent, it.title].slice(-15);
-      prefetchJson('physio', physioBody(), { accessCode: state.settings.accessCode }); // next scenario, ready when they are
       recordEvidence(it.title || 'Physiology', { kind: 'question', correct: lab.sc.answered === it.correct, confidence: 'unsure' }).catch(() => {});
       lab.tab = it.model;
       if (it.model === 'ab') {

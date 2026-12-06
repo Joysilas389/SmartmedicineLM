@@ -210,6 +210,11 @@ def candidates(rep: Report, min_reports: int = 2, min_lost: int = 2) -> list[Pro
     return out
 
 
+def filter_existing(props: Iterable[Proposal], existing: set[tuple[str, str]]) -> list[Proposal]:
+    """Drops proposals whose (topic, kind) is already pending or approved so drafting is skipped."""
+    return [p for p in props if (p.topic, p.kind) not in existing]
+
+
 def render_markdown(rep: Report) -> str:
     def table(rows, cols):
         if not rows:

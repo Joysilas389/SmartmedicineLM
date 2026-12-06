@@ -5,14 +5,13 @@
  *   DELETE ?id=…
  * Owner only (OWNER_EMAIL).
  */
-import { json } from './_http.js';
+import { json, readJsonBody } from './_http.js';
 import { getDb, ensureSchema } from './_db.js';
 import { authEnabled, currentUser, sameOrigin } from './_auth.js';
 import { isOwner } from './_feedback.js';
 import { IMPROVE_ACTIONS, validateImprovementEdit, runSummary } from './_improve.js';
 
 export const config = { runtime: 'edge' };
-
 
 export default async function handler(req) {
   if (!authEnabled()) return json({ error: 'Needs the account database.' }, 404);
@@ -30,21 +29,21 @@ export default async function handler(req) {
 
   if (req.method === 'GET') {
     const status = new URL(req.url).searchParams.get('status') || 'pending';
-    const rows = await db.query(
-      `SELECT id, kind, topic, text, evidence, detail, status, created_at, decided_at FROM improvements WHERE ($1 = 'all' OR status = $1) ORDER BY evidence DESC, created_at DESC LIMIT 200`,
-      [['pending', 'approved', 'rejected', 'all'].includes(status) ? status : 'pending'],
-    );
-    const [{ n }] = await db.query(`SELECT count(*)::int AS n FROM users WHERE improve_opt_in`);
-    const [run] = await db.query(`SELECT created_at, learners, proposals, report FROM improve_runs ORDER BY created_at DESC LIMIT 1`);
+    const filter = ['pending', 'approved', 'rejected', 'all'].includes(status) ? status : 'pending';
+    const [rows, [{ n }], [run]] = await Promise.all([
+      db.query(
+        `SELECT id, kind, topic, text, evidence, detail, status, created_at, decided_at FROM improvements WHERE ($1 = 'all' OR status = $1) ORDER BY evidence DESC, created_at DESC LIMIT 200`,
+        [filter],
+      ),
+      db.query(`SELECT count(*)::int AS n FROM users WHERE improve_opt_in`),
+      db.query(`SELECT created_at, learners, proposals, report FROM improve_runs ORDER BY created_at DESC LIMIT 1`),
+    ]);
     return json({ optedIn: n, lastRun: runSummary(run), items: rows.map((r) => ({ id: String(r.id), kind: r.kind, topic: r.topic, text: r.text, evidence: r.evidence, detail: r.detail || {}, status: r.status, createdAt: r.created_at })) });
   }
   if (req.method === 'PATCH') {
-    let body;
-    try {
-      body = await req.json();
-    } catch {
-      return json({ error: 'Request body must be valid JSON.' }, 400);
-    }
+    const parsed = await readJsonBody(req, 64_000);
+    if (!parsed.ok) return parsed.response;
+    const body = parsed.body;
     if (!/^\d+$/.test(String(body?.id || ''))) return json({ error: 'Missing id.' }, 400);
     if (body.action) {
       const status = IMPROVE_ACTIONS[body.action];
