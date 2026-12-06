@@ -10,7 +10,7 @@ import { state } from './state.js';
 import { recordEvidence } from './knowledge-store.js';
 import { renderStrip, ventricularRate, annotateStrip } from './ecg-gen.js';
 import { stripSvg, normalBeatSvg } from './ecg-draw.js';
-import { generateJsonPrefetched, prefetchJson, validateEcgCase } from './ai-tasks.js';
+import { generateJson, validateEcgCase } from './ai-tasks.js';
 import { skeleton } from './ui.js';
 
 const TOPICS = ['Surprise me', 'Heart blocks', 'Atrial rhythms', 'Tachycardias', 'Electrolytes and drugs', 'Ischaemia and infarction', 'Cardiac arrest rhythms', 'Pre-excitation and ectopy'];
@@ -25,7 +25,7 @@ async function fetchCase(host) {
   session.answered = null;
   renderEcgPractice(host);
   try {
-    const item = validateEcgCase(await generateJsonPrefetched('ecg', ecgBody(), { accessCode: state.settings.accessCode }));
+    const item = validateEcgCase(await generateJson('ecg', ecgBody(), { accessCode: state.settings.accessCode }));
     if (!item) throw new Error('The strip came back incomplete. Try again.');
     session.item = item;
     session.seed = 1 + Math.floor(Math.random() * 1e6);
@@ -142,8 +142,6 @@ function wire(host) {
       if (ok) session.right++;
       session.recent = [...session.recent, it.answer].slice(-20);
       recordEvidence('ECG interpretation', { kind: 'question', correct: ok, confidence: 'unsure' }).catch(() => {});
-      // while they read the explanation, the next strip is already being written
-      prefetchJson('ecg', ecgBody(), { accessCode: state.settings.accessCode });
       renderEcgPractice(host);
     }),
   );

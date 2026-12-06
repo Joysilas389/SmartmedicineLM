@@ -51,6 +51,7 @@ export function wantsWeb(controls = {}, knowledgeMode = 'hybrid', sources = [], 
   const webMode = WEB_MODES.includes(controls.webMode) ? controls.webMode : 'fallback';
   if (webMode === 'off' || knowledgeMode === 'library' || mode === 'continue' || mode === 'image_quiz') return false;
   if (webMode === 'always') return true;
+  if (mode === 'recall' || mode === 'spoterror') return false;
   return !sources.length;
 }
 
@@ -58,7 +59,7 @@ export function wantsWeb(controls = {}, knowledgeMode = 'hybrid', sources = [], 
 export function webInstructions(hasLibrarySources) {
   return `WEB EVIDENCE: you have a web_search tool restricted to reputable medical sources (guideline bodies, government health agencies, the NCBI Bookshelf and StatPearls, Cochrane, major journals, specialty societies).
 - ${hasLibrarySources ? 'The learner\'s library passages above stay the primary source and keep their [S#] tags; use the web to check them, add what they lack, and flag any conflict or outdated recommendation.' : 'The learner\'s library has nothing relevant to this question, so ground the answer in what you find on the web. Say so once, briefly and warmly, at the start (for example "This is not covered in your library, so I have used reputable online sources."), then teach as usual.'}
-- Search 1–3 times with precise clinical queries (prefer the current guideline or a review). Base specific claims, numbers, drug choices and recommendations on what you found; do not stretch a source beyond what it says.
+- Search 1–2 times with precise clinical queries (prefer the current guideline or a review). Base specific claims, numbers, drug choices and recommendations on what you found; do not stretch a source beyond what it says.
 - Citations to web results are attached automatically: do not write [W#] tags, URLs or a reference list yourself.
 - Keep the teaching format exactly as instructed; the search is evidence for the lesson, not a replacement for it.`;
 }

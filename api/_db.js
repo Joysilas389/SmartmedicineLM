@@ -6,6 +6,7 @@
  */
 import { neon } from '@neondatabase/serverless';
 import { IMPROVE_SCHEMA } from './_improve.js';
+import { FEEDBACK_SCHEMA } from './_feedback.js';
 
 let testDb = null;
 let cached = null;
@@ -57,7 +58,15 @@ export const SCHEMA = [
     PRIMARY KEY (user_id, store, id)
   )`,
   `CREATE INDEX IF NOT EXISTS sync_records_seq_idx ON sync_records (user_id, seq)`,
+  `CREATE INDEX IF NOT EXISTS sync_records_updated_idx ON sync_records (updated_at DESC) WHERE NOT deleted`,
+  `CREATE INDEX IF NOT EXISTS sync_records_user_updated_idx ON sync_records (user_id, updated_at DESC)`,
   ...IMPROVE_SCHEMA, // opt-in improvement learning (tools/improve)
+  ...FEEDBACK_SCHEMA, // learner feedback and approved public reviews
+  `CREATE INDEX IF NOT EXISTS feedback_created_idx ON feedback (created_at DESC)`,
+  `CREATE INDEX IF NOT EXISTS users_created_idx ON users (created_at DESC)`,
+  `CREATE INDEX IF NOT EXISTS users_improve_opt_in_idx ON users (id) WHERE improve_opt_in`,
+  `CREATE INDEX IF NOT EXISTS improvements_status_evidence_idx ON improvements (status, evidence DESC, created_at DESC)`,
+  `CREATE INDEX IF NOT EXISTS improve_runs_created_idx ON improve_runs (created_at DESC)`,
   // the owner's AI provider choice (applies to everyone) and each provider's recent health
   `CREATE TABLE IF NOT EXISTS password_resets (
     user_id uuid PRIMARY KEY,
@@ -71,6 +80,7 @@ export const SCHEMA = [
     count int NOT NULL DEFAULT 0,
     PRIMARY KEY (user_id, day)
   )`,
+  `CREATE INDEX IF NOT EXISTS ai_usage_day_idx ON ai_usage (day)`,
   `CREATE TABLE IF NOT EXISTS app_settings (key text PRIMARY KEY, value jsonb NOT NULL, updated_at bigint NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS ai_health (
     provider text PRIMARY KEY,

@@ -9,21 +9,25 @@ import { validateMermaid } from './validators.js';
 import { repairSvgLayout } from './svg-layout.js';
 import { splitSentences, parseErrors, matchErrors, gradeSpot } from './spot-pure.js';
 import { HIGHLIGHT_RE, HIGHLIGHT_COLORS, extractSvg, namespaceSvgIds, SVG_PURIFY, isExternalRef, parseRecall, isReferenceText, stripCitationMarks } from './booklet-pure.js';
+import { loadMermaid } from './lazy-lib.js';
 
 let mermaidReady = false;
+let mermaidTheme = null;
 let diagramSeq = 0;
 
 export function initMermaid() {
   if (!window.mermaid) return;
   const dark = document.documentElement.getAttribute('data-bs-theme') === 'dark';
+  const theme = dark ? 'dark' : 'default';
   window.mermaid.initialize({
     startOnLoad: false,
     securityLevel: 'strict',
-    theme: dark ? 'dark' : 'default',
+    theme,
     fontFamily: '-apple-system, BlinkMacSystemFont, "Helvetica Neue", Helvetica, Arial, sans-serif',
     flowchart: { htmlLabels: true, curve: 'basis', useMaxWidth: true },
   });
   mermaidReady = true;
+  mermaidTheme = theme;
 }
 
 if (globalThis.window?.marked) {
@@ -339,7 +343,11 @@ async function renderDiagram(host, code) {
     <div class="diagram-body"><div class="diagram-pending">Drawing diagram…</div></div>`;
   const body = host.querySelector('.diagram-body');
   host._source = code;
-  if (!mermaidReady) initMermaid();
+  try {
+    await loadMermaid();
+  } catch { /* offline before first diagram load */ }
+  const wantedTheme = document.documentElement.getAttribute('data-bs-theme') === 'dark' ? 'dark' : 'default';
+  if (!mermaidReady || mermaidTheme !== wantedTheme) initMermaid();
   const v = await validateMermaid(code);
   if (!v.ok) {
     body.innerHTML = `<div class="diagram-pending">This diagram couldn't be drawn automatically. Its source is below.</div><pre class="text-start">${escapeHtml(code)}</pre>`;

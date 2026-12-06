@@ -1,4 +1,4 @@
-import { ProviderError, sseToText, streamToString, errorFromBody, TRUNCATION_MARK, EMPTY_MARK, REFUSAL_MARK } from './base.js';
+import { ProviderError, sseToText, streamToString, errorFromBody, isAbortError, TRUNCATION_MARK, EMPTY_MARK, REFUSAL_MARK } from './base.js';
 
 /**
  * Hugging Face provider, built for Google's MedGemma (spec §39: open-weight models).
@@ -126,7 +126,7 @@ export function createHuggingFaceProvider(env = {}) {
     }),
   ];
 
-  async function request(body) {
+  async function request(body, signal) {
     let sent = body;
     for (let attempt = 0; attempt < 3; attempt++) {
       let res;
@@ -135,8 +135,10 @@ export function createHuggingFaceProvider(env = {}) {
           method: 'POST',
           headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` },
           body: JSON.stringify(sent),
+          ...(signal ? { signal } : {}),
         });
       } catch (err) {
+        if (isAbortError(err, signal)) throw err;
         throw new ProviderError(`${label} endpoint could not be reached (${err.message}). Check HF_ENDPOINT_URL.`, 502, 'UNREACHABLE');
       }
       if (res.ok && res.body) return res;
@@ -178,15 +180,18 @@ export function createHuggingFaceProvider(env = {}) {
     throw new ProviderError(`${label} rejected the request parameters.`, 502);
   }
 
-  async function stream({ system, messages, maxTokens = 4000, temperature = 0.4 }) {
+  async function stream({ system, messages, maxTokens = 4000, temperature = 0.4, signal }) {
     if (!token) throw new ProviderError('HF_TOKEN is not set.', 500);
-    const res = await request({
-      model,
-      stream: true,
-      temperature,
-      max_tokens: Math.min(maxTokens, outputCap),
-      messages: toMessages(system, messages),
-    });
+    const res = await request(
+      {
+        model,
+        stream: true,
+        temperature,
+        max_tokens: Math.min(maxTokens, outputCap),
+        messages: toMessages(system, messages),
+      },
+      signal,
+    );
     const filter = createThoughtFilter();
     return sseToText(res.body, (evt) => {
       if (evt.error) return `\n\n⚠️ Model error: ${evt.error.message || evt.error || 'unknown error'}`;
@@ -211,7 +216,7 @@ export function createHuggingFaceProvider(env = {}) {
     stream,
     vision: (args) => stream(args),
     async generate(args) {
-      return streamToString(await stream(args));
+      return streamToString(await stream(args), args?.signal);
     },
     async embed() {
       throw new ProviderError('MedGemma does not provide embeddings; the app embeds passages in the browser.', 501);

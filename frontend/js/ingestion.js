@@ -9,10 +9,7 @@
 import { db } from './store.js';
 import { uid } from './ui.js';
 import { repairAll, hasBrokenLetters } from './ligatures.js';
-
-if (window.pdfjsLib) {
-  pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
-}
+import { loadPdfJs } from './lazy-lib.js';
 
 const LIMITS = { pdf: 150 * 1024 * 1024, image: 15 * 1024 * 1024, text: 10 * 1024 * 1024, docx: 30 * 1024 * 1024 };
 const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/webp'];
@@ -119,7 +116,7 @@ export async function ingestFile(file, onProgress = () => {}) {
 
 /* ------------------------------ PDF ------------------------------ */
 async function extractPdf(file, doc, onProgress) {
-  if (!window.pdfjsLib) throw new Error('The PDF engine did not load. Check your connection and reload.');
+  const pdfjsLib = await loadPdfJs();
   const data = new Uint8Array(await file.arrayBuffer());
   const pdf = await pdfjsLib.getDocument({ data, isEvalSupported: false }).promise;
   doc.pageCount = pdf.numPages;

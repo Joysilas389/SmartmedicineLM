@@ -35,7 +35,7 @@ export function createOpenAICompatibleProvider(env, opts = {}) {
     ...(apiKey ? { authorization: `Bearer ${apiKey}` } : {}),
   });
 
-  async function stream({ system, messages, maxTokens = 4000, temperature = 0.4 }) {
+  async function stream({ system, messages, maxTokens = 4000, temperature = 0.4, signal }) {
     if (!apiKey && !/localhost|127\.0\.0\.1/.test(baseUrl))
       throw new ProviderError(`${opts.keyName || 'OPENAI_API_KEY'} is not set.`, 500);
     const res = await postWithFallback(
@@ -43,6 +43,7 @@ export function createOpenAICompatibleProvider(env, opts = {}) {
       headers(),
       { model, stream: true, temperature, max_tokens: Math.min(maxTokens, maxOutput), messages: toOpenAI(system, messages) },
       label,
+      signal,
     );
     let wroteText = false;
     return sseToText(res.body, (evt) => {
@@ -66,13 +67,14 @@ export function createOpenAICompatibleProvider(env, opts = {}) {
     stream,
     vision: (args) => stream(args),
     async generate(args) {
-      return streamToString(await stream(args));
+      return streamToString(await stream(args), args?.signal);
     },
-    async embed(texts) {
+    async embed(texts, { signal } = {}) {
       const res = await fetch(`${baseUrl}/embeddings`, {
         method: 'POST',
         headers: headers(),
         body: JSON.stringify({ model: env.OPENAI_EMBEDDING_MODEL || 'text-embedding-3-small', input: texts }),
+        ...(signal ? { signal } : {}),
       });
       if (!res.ok) throw await upstreamError(res, 'Embeddings API');
       const body = await res.json();

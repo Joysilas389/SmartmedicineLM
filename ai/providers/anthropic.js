@@ -1,9 +1,20 @@
-import { ProviderError, sseToText, streamToString, postWithFallback, TRUNCATION_MARK, EMPTY_MARK, REFUSAL_MARK } from './base.js';
+import { ProviderError, sseToText, streamToString, postWithFallback, isAbortError, TRUNCATION_MARK, EMPTY_MARK, REFUSAL_MARK } from './base.js';
 import { domainsFrom } from '../teacher/web.js';
 
 /** Organisations where web search is switched off answer 400; remember and stop asking. */
 let webUnavailable = false;
 export const _resetWeb = () => (webUnavailable = false);
+
+function formatSystem(system, systemStatic, systemDynamic) {
+  if (Array.isArray(system)) return system;
+  if (systemStatic) {
+    const blocks = [{ type: 'text', text: systemStatic, cache_control: { type: 'ephemeral' } }];
+    if (systemDynamic) blocks.push({ type: 'text', text: systemDynamic });
+    return blocks;
+  }
+  if (!system) return undefined;
+  return [{ type: 'text', text: String(system), cache_control: { type: 'ephemeral' } }];
+}
 
 export function createAnthropicProvider(env) {
   const apiKey = env.ANTHROPIC_API_KEY;
@@ -25,23 +36,25 @@ export function createAnthropicProvider(env) {
       };
     });
 
-  const webTool = () => ({ type: 'web_search_20250305', name: 'web_search', max_uses: Math.min(8, Math.max(1, Number(env.WEB_SEARCH_MAX_USES) || 4)), allowed_domains: domainsFrom(env) });
+  const webTool = () => ({ type: 'web_search_20250305', name: 'web_search', max_uses: Math.min(8, Math.max(1, Number(env.WEB_SEARCH_MAX_USES) || 2)), allowed_domains: domainsFrom(env) });
 
-  async function stream({ system, messages, maxTokens = 4000, temperature = 0.4, web = false }) {
+  async function stream({ system, systemStatic, systemDynamic, messages, maxTokens = 4000, temperature = 0.4, web = false, signal }) {
     if (!apiKey) throw new ProviderError('ANTHROPIC_API_KEY is not set.', 500);
     const headers = { 'content-type': 'application/json', 'x-api-key': apiKey, 'anthropic-version': '2023-06-01' };
-    const body = { model, system, max_tokens: maxTokens, temperature, stream: true, messages: toAnthropic(messages) };
+    const formattedSystem = formatSystem(system, systemStatic, systemDynamic);
+    const body = { model, ...(formattedSystem ? { system: formattedSystem } : {}), max_tokens: maxTokens, temperature, stream: true, messages: toAnthropic(messages) };
     let res;
     if (web && !webUnavailable) {
       try {
-        res = await postWithFallback(`${baseUrl}/v1/messages`, headers, { ...body, tools: [webTool()] }, 'Anthropic');
+        res = await postWithFallback(`${baseUrl}/v1/messages`, headers, { ...body, tools: [webTool()] }, 'Anthropic', signal);
       } catch (err) {
+        if (isAbortError(err, signal)) throw err;
         // Web search disabled for the organisation (or the model): answer without it.
         if (err.status !== 402 && /web.?search|server.?tool|\btools?\b/i.test(err.message)) webUnavailable = true;
         else throw err;
       }
     }
-    if (!res) res = await postWithFallback(`${baseUrl}/v1/messages`, headers, body, 'Anthropic');
+    if (!res) res = await postWithFallback(`${baseUrl}/v1/messages`, headers, body, 'Anthropic', signal);
 
     let wroteText = false;
     // Web citations arrive attached to text blocks; each cited block ends with [W#] markers and the
@@ -105,7 +118,7 @@ export function createAnthropicProvider(env) {
     stream,
     vision: (args) => stream(args),
     async generate(args) {
-      return streamToString(await stream(args));
+      return streamToString(await stream(args), args?.signal);
     },
     async embed() {
       throw new ProviderError('Anthropic does not provide an embeddings endpoint. Configure an embedding provider.', 501);

@@ -329,6 +329,7 @@ async function signedIn(user) {
   await syncNow();
   document.dispatchEvent(new CustomEvent('sync:applied'));
   renderAccountPill();
+  document.dispatchEvent(new CustomEvent('account:ready'));
   toast(hadData ? `Signed in. This device's existing work was added to your account.` : `Signed in as ${user.email}.`, 'success');
 }
 

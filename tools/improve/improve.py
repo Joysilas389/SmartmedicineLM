@@ -25,12 +25,24 @@ import dataclasses
 import json
 import os
 import sys
+import time
 import urllib.request
 from pathlib import Path
 
-from improve_lib import ALLOWED_STORES, Event, Proposal, analyse, candidates, draft_prompt, events_from_feedback, events_from_records, render_markdown
+from improve_lib import ALLOWED_STORES, Event, Proposal, analyse, candidates, draft_prompt, events_from_feedback, events_from_records, filter_existing, render_markdown
 
 OUT = Path(__file__).with_name("out")
+DEFAULT_LOOKBACK_DAYS = 90
+
+
+def lookback_days_from(args=None) -> int:
+    raw = getattr(args, "lookback_days", None)
+    if raw is None:
+        raw = os.environ.get("IMPROVE_LOOKBACK_DAYS", str(DEFAULT_LOOKBACK_DAYS))
+    try:
+        return max(0, int(raw))
+    except (TypeError, ValueError):
+        return DEFAULT_LOOKBACK_DAYS
 
 
 def connect():
@@ -63,19 +75,34 @@ def say(args, text: str) -> None:
 
 
 def cmd_export(args) -> None:
+    days = lookback_days_from(args)
+    cutoff_ms = int((time.time() - days * 86400) * 1000) if days > 0 else 0
     with connect() as conn, conn.cursor() as cur:
         cur.execute("SELECT id FROM users WHERE improve_opt_in")
         ids = [r[0] for r in cur.fetchall()]
         print(f"Opted-in learners: {len(ids)}")
         rows: list[dict] = []
+        fb: list[dict] = []
         if ids:
-            cur.execute(
-                "SELECT user_id, store, data, deleted FROM sync_records WHERE user_id = ANY(%s) AND store = ANY(%s)",
-                (ids, list(ALLOWED_STORES)),
-            )
+            if cutoff_ms > 0:
+                cur.execute(
+                    "SELECT user_id, store, data, deleted FROM sync_records WHERE user_id = ANY(%s) AND store = ANY(%s) AND updated_at >= %s",
+                    (ids, list(ALLOWED_STORES), cutoff_ms),
+                )
+            else:
+                cur.execute(
+                    "SELECT user_id, store, data, deleted FROM sync_records WHERE user_id = ANY(%s) AND store = ANY(%s)",
+                    (ids, list(ALLOWED_STORES)),
+                )
             rows = [{"user_id": str(u), "store": s, "data": d, "deleted": dl} for u, s, d, dl in cur.fetchall()]
             try:
-                cur.execute("SELECT user_id, kind, message FROM feedback WHERE user_id = ANY(%s)", (ids,))
+                if days > 0:
+                    cur.execute(
+                        "SELECT user_id, kind, message FROM feedback WHERE user_id = ANY(%s) AND created_at >= now() - make_interval(days => %s)",
+                        (ids, days),
+                    )
+                else:
+                    cur.execute("SELECT user_id, kind, message FROM feedback WHERE user_id = ANY(%s)", (ids,))
                 fb = [{"user_id": str(u), "kind": k, "message": m} for u, k, m in cur.fetchall()]
             except Exception:  # no feedback table yet
                 conn.rollback()
@@ -131,12 +158,36 @@ def claude(prompt: str) -> str:
     return "".join(b.get("text", "") for b in data.get("content", []) if b.get("type") == "text").strip()
 
 
+def load_existing_proposals() -> set[tuple[str, str]]:
+    """Reads (topic, kind) pairs already pending or approved so Claude is never called for duplicates."""
+    if not (os.environ.get("DATABASE_URL") or os.environ.get("POSTGRES_URL")):
+        return set()
+    try:
+        with connect() as conn, conn.cursor() as cur:
+            cur.execute("SELECT topic, kind FROM improvements WHERE status IN ('pending', 'approved')")
+            return {(str(t), str(k)) for t, k in cur.fetchall()}
+    except Exception:
+        return set()
+
+
 def cmd_propose(args) -> None:
     rep = analyse(load_events(), min_attempts=args.min_attempts)
     props = candidates(rep, min_reports=args.min_reports, min_lost=args.min_lost)
     if not props:
         print("Nothing needs attention yet. (Thresholds: --min-reports, --min-lost)")
         return
+    # Check existing pending/approved items BEFORE calling Claude to avoid wasted drafting calls.
+    if args.write or args.draft:
+        existing = load_existing_proposals()
+        if existing:
+            props = filter_existing(props, existing)
+            if not props:
+                print("0 new proposal(s) ready (all candidates already pending or approved).")
+                if args.write and getattr(args, "run_id", None):
+                    with connect() as conn, conn.cursor() as cur:
+                        cur.execute("UPDATE improve_runs SET proposals = 0 WHERE id = %s", (args.run_id,))
+                        conn.commit()
+                return
     if args.draft and not os.environ.get("ANTHROPIC_API_KEY"):
         print("No ANTHROPIC_API_KEY: proposals are saved with placeholder wording to edit before approving.")
         args.draft = False
@@ -179,6 +230,7 @@ def main(argv=None) -> None:
         p.add_argument("--min-attempts", type=int, default=5)
         p.add_argument("--min-reports", type=int, default=2)
         p.add_argument("--min-lost", type=int, default=2)
+        p.add_argument("--lookback-days", type=int, default=None, help="days of records to export (default IMPROVE_LOOKBACK_DAYS or 90; 0 = all)")
         p.add_argument("--draft", action="store_true", help="draft the wording with Claude")
         p.add_argument("--write", action="store_true", help="save proposals for review")
         p.add_argument("--save-report", action="store_true", help="store the report for the Owner dashboard")

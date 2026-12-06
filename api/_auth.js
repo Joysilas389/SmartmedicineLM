@@ -36,9 +36,23 @@ export async function verifyPassword(password, stored) {
   return timingSafeEqual(unb64u(again.split('$')[3]), unb64u(hash));
 }
 
+let hmacCache = { secret: null, key: null };
 async function hmacKey() {
   const secret = process.env.AUTH_SECRET || `smartmedicinelm-session:${process.env.DATABASE_URL || process.env.POSTGRES_URL || 'test'}`;
-  return crypto.subtle.importKey('raw', enc.encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign', 'verify']);
+  if (hmacCache.key && hmacCache.secret === secret) return hmacCache.key;
+  const key = crypto.subtle.importKey('raw', enc.encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign', 'verify']);
+  hmacCache = { secret, key };
+  return key;
+}
+
+const USER_CACHE_TTL = 30_000;
+const USER_CACHE_MAX = 500;
+let userCacheDb = null;
+const userCache = new Map(); // uid -> { at, user }
+
+export function invalidateUserCache(uid = null) {
+  if (uid) userCache.delete(uid);
+  else userCache.clear();
 }
 
 export async function signSession(user, now = Date.now()) {
@@ -70,15 +84,25 @@ function tokenFrom(req) {
   return m ? m[1] : null;
 }
 
-/** Returns the signed-in user row, or null. */
+/** Returns the signed-in user row, or null (short-TTL cached per server instance). */
 export async function currentUser(req) {
   if (!authEnabled()) return null;
   const session = await readSession(tokenFrom(req));
   if (!session) return null;
   const db = getDb();
+  if (db !== userCacheDb) {
+    userCache.clear();
+    userCacheDb = db;
+  }
+  const hit = userCache.get(session.uid);
+  if (hit && Date.now() - hit.at < USER_CACHE_TTL) {
+    return hit.user && (hit.user.session_version || 1) === session.v ? hit.user : null;
+  }
   await ensureSchema(db);
   const rows = await db.query('SELECT id, email, display_name, session_version, created_at, improve_opt_in FROM users WHERE id = $1', [session.uid]);
-  const user = rows[0];
+  const user = rows[0] || null;
+  if (userCache.size >= USER_CACHE_MAX) userCache.delete(userCache.keys().next().value);
+  userCache.set(session.uid, { at: Date.now(), user });
   return user && (user.session_version || 1) === session.v ? user : null;
 }
 
