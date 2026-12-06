@@ -114,7 +114,8 @@ export async function requireUser(req) {
     if (user) return { user };
     return { denied: json({ error: 'Please sign in to use SmartMedicineLM.', code: 'LOGIN' }, 401) };
   } catch (err) {
-    return { denied: json({ error: `Account service unavailable: ${err.message}` }, 503) };
+    console.error('[auth] requireUser failed:', err);
+    return { denied: json({ error: 'Account service temporarily unavailable. Please try again shortly.' }, 503) };
   }
 }
 

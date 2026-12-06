@@ -21,7 +21,8 @@ export default async function handler(req) {
   try {
     user = await currentUser(req);
   } catch (err) {
-    return json({ error: `Account service unavailable: ${err.message}` }, 503);
+    console.error('[feedback] currentUser failed:', err);
+    return json({ error: 'Account service temporarily unavailable. Please try again shortly.' }, 503);
   }
   if (!user) return json({ error: 'Please sign in to send feedback.', code: 'LOGIN' }, 401);
   const db = getDb();

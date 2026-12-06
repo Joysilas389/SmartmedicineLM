@@ -1,7 +1,7 @@
 /* Chat workspace: history, composer, retrieval → teaching controller → streaming render. */
 import { state, saveSettings, POLICY_TOGGLES, isOwnerView } from './state.js';
 import { db } from './store.js';
-import { $, $$, uid, escapeHtml, toast, confirmDialog, promptDialog, selectDialog, downloadText, debounce } from './ui.js';
+import { $, $$, uid, escapeHtml, safeImageSrc, toast, confirmDialog, promptDialog, selectDialog, downloadText, debounce } from './ui.js';
 import { SYSTEMS } from './graph-seed.js';
 import { renderMessage, handleDiagramAction, extractConceptBlock } from './render.js';
 import { planFor, mergeLessonBlock, recordEvidence } from './knowledge-store.js';
@@ -208,8 +208,9 @@ export function renderChatList() {
 }
 
 function chatItemHtml(c) {
-  return `<li class="chat-item${c.id === state.currentChatId ? ' active' : ''}" data-id="${c.id}">
-      <a href="#/chat/${c.id}" title="${escapeHtml(c.title)}">${c.favorite ? '<i class="bi bi-star-fill"></i>' : ''}<span class="chat-title-text">${escapeHtml(c.title)}</span>${(c.tags || []).length ? `<span class="chat-tags">${c.tags.map((t) => `<span>#${escapeHtml(t)}</span>`).join('')}</span>` : ''}</a>
+  const cid = escapeHtml(c.id);
+  return `<li class="chat-item${c.id === state.currentChatId ? ' active' : ''}" data-id="${cid}">
+      <a href="#/chat/${cid}" title="${escapeHtml(c.title)}">${c.favorite ? '<i class="bi bi-star-fill"></i>' : ''}<span class="chat-title-text">${escapeHtml(c.title)}</span>${(c.tags || []).length ? `<span class="chat-tags">${c.tags.map((t) => `<span>#${escapeHtml(t)}</span>`).join('')}</span>` : ''}</a>
       <div class="dropdown">
         <button class="btn-icon" type="button" data-bs-toggle="dropdown" aria-expanded="false" aria-label="Options for ${escapeHtml(c.title)}"><i class="bi bi-three-dots"></i></button>
         <ul class="dropdown-menu dropdown-menu-end">
@@ -942,7 +943,8 @@ async function appendMessage(m, { streaming = false } = {}) {
   el.className = `msg msg-${m.role === 'user' ? 'user' : 'ai'}`;
   el.dataset.id = m.id;
   if (m.role === 'user') {
-    el.innerHTML = `${m.images?.length ? `<div class="msg-images">${m.images.map((src) => `<img src="${src}" alt="Attached image">`).join('')}</div>` : ''}
+    const imgs = (m.images || []).map(safeImageSrc).filter(Boolean);
+    el.innerHTML = `${imgs.length ? `<div class="msg-images">${imgs.map((src) => `<img src="${escapeHtml(src)}" alt="Attached image">`).join('')}</div>` : ''}
       <div class="bubble"></div>${m.context ? `<div class="msg-context"><i class="bi bi-pin-angle me-1"></i>${escapeHtml(m.context)}</div>` : ''}`;
     el.querySelector('.bubble').textContent = m.content;
   } else {
@@ -1234,10 +1236,11 @@ function buildPolicyMenu() {
 export function renderChips() {
   const chips = [];
   for (const [id, u] of composer.uploads)
-    chips.push(`<span class="chip" data-chip="upload" data-id="${id}"><span class="spinner-border" role="status"></span><span>${escapeHtml(u.name)} · ${Math.round(u.progress * 100)}%</span></span>`);
-  composer.images.forEach((img, i) =>
-    chips.push(`<span class="chip"><img src="${img.preview}" alt=""><span>${escapeHtml(img.name || 'Image')}</span><button type="button" data-remove-image="${i}" aria-label="Remove image"><i class="bi bi-x"></i></button></span>`)
-  );
+    chips.push(`<span class="chip" data-chip="upload" data-id="${escapeHtml(id)}"><span class="spinner-border" role="status"></span><span>${escapeHtml(u.name)} · ${Math.round(u.progress * 100)}%</span></span>`);
+  composer.images.forEach((img, i) => {
+    const prev = safeImageSrc(img.preview);
+    chips.push(`<span class="chip">${prev ? `<img src="${escapeHtml(prev)}" alt="">` : ''}<span>${escapeHtml(img.name || 'Image')}</span><button type="button" data-remove-image="${i}" aria-label="Remove image"><i class="bi bi-x"></i></button></span>`);
+  });
   if (composer.images.length)
     chips.push(`<div class="image-opts">
       <label class="visually-hidden" for="imgKind">Image type</label>
@@ -1524,7 +1527,7 @@ function printSummary(msgEl) {
   } else parts.push(prose.cloneNode(true));
   const holder = document.createElement('div');
   parts.forEach((p) => holder.appendChild(p));
-  holder.querySelectorAll('.sec-dial, .chain-tools, button').forEach((n) => n.remove());
+  holder.querySelectorAll('.sec-dial, .chain-tools, button, script, iframe, object, embed').forEach((n) => n.remove());
   const title = currentChat()?.title || 'SmartMedicineLM';
   const w = window.open('', '_blank');
   if (!w) return toast('Allow pop-ups to print.', 'warning');
@@ -1533,9 +1536,9 @@ function printSummary(msgEl) {
     h1{font-size:1.4rem;margin:0 0 4px}h2{font-size:1.1rem;margin:18px 0 6px}.meta{color:#666;font-size:.85rem;margin-bottom:14px}
     svg{max-width:100%;height:auto}table{border-collapse:collapse;width:100%}td,th{border:1px solid #ccc;padding:4px 6px;font-size:.9rem}
     .callout{border:1px solid #ccc;border-radius:8px;padding:8px 12px;margin:10px 0}@media print{a{color:inherit;text-decoration:none}}</style></head>
-    <body><h1>${escapeHtml(title)}</h1><div class="meta">${start ? 'Summary' : 'Lesson'} · SmartMedicineLM · ${new Date().toLocaleDateString()}</div>${holder.innerHTML}
-    <script>setTimeout(()=>print(),600)<\/script></body></html>`);
+    <body><h1>${escapeHtml(title)}</h1><div class="meta">${start ? 'Summary' : 'Lesson'} · SmartMedicineLM · ${new Date().toLocaleDateString()}</div>${holder.innerHTML}</body></html>`);
   w.document.close();
+  setTimeout(() => { try { w.print(); } catch {} }, 600);
 }
 
 /** Opens a new chat with the box ready for the learner's own explanation, graded on send. */

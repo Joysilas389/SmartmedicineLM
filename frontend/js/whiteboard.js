@@ -4,7 +4,7 @@
  * The drawing can be sent to the model to explain or to grade a mechanism drawn from memory.
  */
 import { db } from './store.js';
-import { $, $$, escapeHtml, uid, toast, confirmDialog, promptDialog, formatDate } from './ui.js';
+import { $, $$, escapeHtml, safeImageSrc, uid, toast, confirmDialog, promptDialog, formatDate } from './ui.js';
 import { composeAndSend } from './chat.js';
 import { graph, loadKnowledge } from './knowledge-store.js';
 
@@ -54,12 +54,14 @@ async function renderList() {
     ${
       boards.length
         ? `<div class="wb-grid">${boards
-            .map(
-              (b) => `<div class="wb-card"><a href="#/whiteboard/${b.id}" class="wb-thumb">${b.thumb ? `<img src="${b.thumb}" alt="">` : '<i class="bi bi-easel"></i>'}</a>
-              <div class="wb-meta"><a href="#/whiteboard/${b.id}" class="text-truncate">${escapeHtml(b.title)}</a>
-              <button class="btn-icon" data-wb="delete" data-id="${b.id}" aria-label="Delete board"><i class="bi bi-trash"></i></button></div>
-              <small class="text-body-secondary">${formatDate(b.updatedAt)}${b.challenge ? ' · challenge' : ''}</small></div>`
-            )
+            .map((b) => {
+              const thumb = safeImageSrc(b.thumb);
+              const bid = escapeHtml(b.id);
+              return `<div class="wb-card"><a href="#/whiteboard/${bid}" class="wb-thumb">${thumb ? `<img src="${escapeHtml(thumb)}" alt="">` : '<i class="bi bi-easel"></i>'}</a>
+              <div class="wb-meta"><a href="#/whiteboard/${bid}" class="text-truncate">${escapeHtml(b.title)}</a>
+              <button class="btn-icon" data-wb="delete" data-id="${bid}" aria-label="Delete board"><i class="bi bi-trash"></i></button></div>
+              <small class="text-body-secondary">${formatDate(b.updatedAt)}${b.challenge ? ' · challenge' : ''}</small></div>`;
+            })
             .join('')}</div>`
         : `<div class="empty-block"><i class="bi bi-easel"></i><p class="mb-1 fw-semibold">No boards yet</p><p class="mb-0">Start a blank board, or take the challenge: draw a mechanism from memory and get it checked.</p></div>`
     }`;

@@ -1,7 +1,7 @@
 /* Document library (spec §9) and source provenance page (spec §32, §44). */
 import { state } from './state.js';
 import { db } from './store.js';
-import { $, $$, escapeHtml, formatBytes, formatDate, toast, confirmDialog, promptDialog, uid } from './ui.js';
+import { $, $$, escapeHtml, safeImageSrc, formatBytes, formatDate, toast, confirmDialog, promptDialog, uid } from './ui.js';
 import { ingestFile, validateFile } from './ingestion.js';
 import { invalidateIndex } from './retrieval.js';
 import { scheduleIndexing, removeDocumentVectors } from './embeddings.js';
@@ -136,15 +136,16 @@ export function renderLibrary() {
     .map((d) => {
       const [cls, label] = STATUS[d.status] || STATUS.error;
       const p = progress.get(d.id);
-      const icon = d.thumb
-        ? `<img src="${d.thumb}" alt="">`
+      const thumb = safeImageSrc(d.thumb);
+      const icon = thumb
+        ? `<img src="${escapeHtml(thumb)}" alt="">`
         : `<i class="bi ${d.fileType === 'pdf' ? 'bi-file-earmark-pdf' : d.fileType === 'image' ? 'bi-image' : 'bi-file-earmark-text'}"></i>`;
-      return `<div class="doc-row" data-id="${d.id}">
+      return `<div class="doc-row" data-id="${escapeHtml(d.id)}">
         <div class="doc-icon ${kindOf(d)}">${icon}</div>
         <div class="doc-main">
           <button class="doc-name" type="button" data-doc-act="open" title="${escapeHtml(d.fileName)}">${escapeHtml(d.title)}</button>
           <div class="doc-meta">
-            <span>${d.fileType.toUpperCase()}</span><span>${formatBytes(d.size)}</span>
+            <span>${escapeHtml(String(d.fileType || '').toUpperCase())}</span><span>${formatBytes(d.size)}</span>
             ${d.pageCount ? `<span>${d.pageCount} page${d.pageCount > 1 ? 's' : ''}</span>` : ''}
             <span>${formatDate(d.createdAt)}</span>
             <span class="status ${cls}">${label}${d.status === 'processing' && p != null ? ` ${Math.round(p * 100)}%` : ''}</span>
@@ -244,9 +245,9 @@ export function renderSourcesPage() {
       <thead><tr><th>Document</th><th>Passages</th><th>Rights</th></tr></thead><tbody>
       ${docs
         .map(
-          (d) => `<tr><td><a href="#/viewer/${d.id}/1">${escapeHtml(d.title)}</a><div class="small text-body-secondary">${d.fileType.toUpperCase()} · ${d.pageCount || 0} p. · added ${formatDate(d.createdAt)}</div></td>
+          (d) => `<tr><td><a href="#/viewer/${escapeHtml(d.id)}/1">${escapeHtml(d.title)}</a><div class="small text-body-secondary">${escapeHtml(String(d.fileType || '').toUpperCase())} · ${d.pageCount || 0} p. · added ${formatDate(d.createdAt)}</div></td>
         <td>${d.chunkCount || 0}</td>
-        <td><select class="form-select form-select-sm" data-source-type="${d.id}" aria-label="Rights for ${escapeHtml(d.title)}">
+        <td><select class="form-select form-select-sm" data-source-type="${escapeHtml(d.id)}" aria-label="Rights for ${escapeHtml(d.title)}">
           ${Object.entries(SOURCE_TYPES).map(([k, v]) => `<option value="${k}" ${d.sourceType === k ? 'selected' : ''}>${v}</option>`).join('')}
         </select></td></tr>`
         )
