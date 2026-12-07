@@ -6,9 +6,9 @@
 import { examShort } from './exams.js';
 import { escapeHtml } from './ui.js';
 import { validateMermaid } from './validators.js';
-import { repairSvgLayout, classifyPinLabels } from './svg-layout.js';
+import { repairSvgLayout, repairSvgContrast, classifyPinLabels } from './svg-layout.js';
 import { splitSentences, parseErrors, matchErrors, gradeSpot } from './spot-pure.js';
-import { HIGHLIGHT_RE, HIGHLIGHT_COLORS, extractSvg, namespaceSvgIds, SVG_PURIFY, isExternalRef, parseRecall, isReferenceText, stripCitationMarks, normalizeMotion } from './booklet-pure.js';
+import { HIGHLIGHT_RE, HIGHLIGHT_COLORS, extractSvg, namespaceSvgIds, SVG_PURIFY, isExternalRef, parseRecall, isReferenceText, stripCitationMarks, normalizeMotion, ILLUSTRATION_SPEEDS, normalizeRole, normalizeModeTone, normalizeSpeed } from './booklet-pure.js';
 import { loadMermaid } from './lazy-lib.js';
 
 let mermaidReady = false;
@@ -450,6 +450,10 @@ export function handleDiagramAction(btn) {
     full.classList.toggle('has-motion', host.classList.contains('has-motion'));
     full.classList.toggle('motion-paused', host.classList.contains('motion-paused'));
     full.classList.toggle('motion-user-play', host.classList.contains('motion-user-play'));
+    full.classList.toggle('illust-spotlight-moving', host.classList.contains('illust-spotlight-moving'));
+    const spd = host.style.getPropertyValue('--illust-speed');
+    if (spd) full.style.setProperty('--illust-speed', spd);
+    else full.style.removeProperty('--illust-speed');
     const clone = svg.cloneNode(true);
     stripIllustrationOverlays(clone);
     clone.removeAttribute('style');
@@ -625,7 +629,7 @@ function distPointToBox(pt, box) {
 function findLeaderEndpoints(svg) {
   const out = [];
   for (const el of svg.querySelectorAll('line, path, polyline')) {
-    if (el.closest('defs, marker, .svg-pin-layer')) continue;
+    if (el.closest('defs, marker, .svg-pin-layer, .svg-mode-hidden')) continue;
     if (el.nodeName.toLowerCase() !== 'line') {
       const fill = el.getAttribute('fill') ?? el.closest('[fill]')?.getAttribute('fill');
       if (fill && fill !== 'none' && fill !== 'transparent') continue;
@@ -641,22 +645,26 @@ function findLeaderEndpoints(svg) {
  * nearest <text> labels, and the matching #<id> anatomical structure so hovering or keyboard-focusing
  * any of them subtly highlights the corresponding structure and callout.
  */
-function wireIllustrationSpotlight(svg) {
-  if (!svg || svg.dataset.spotWired) return;
+function wireIllustrationSpotlight(svg, { force = false } = {}) {
+  if (!svg || (svg.dataset.spotWired && !force)) return;
+  svg._clearSpotlight?.();
   svg.dataset.spotWired = '1';
-  const labeled = [...svg.querySelectorAll('[data-for]')].filter((el) => !el.closest('defs, marker, .svg-pin-layer'));
-  if (!labeled.length) return;
+  const labeled = [...svg.querySelectorAll('[data-for]')].filter((el) => !el.closest('defs, marker, .svg-pin-layer, .svg-mode-hidden'));
+  if (!labeled.length) {
+    svg._spotByEl = new Map();
+    return;
+  }
 
   const byId = new Map();
   for (const node of svg.querySelectorAll('[id]')) {
-    if (!node.closest('defs, marker, .svg-pin-layer')) byId.set(node.id, node);
+    if (!node.closest('defs, marker, .svg-pin-layer, .svg-mode-hidden')) byId.set(node.id, node);
   }
   const textInfos = [...svg.querySelectorAll('text')]
-    .filter((t) => !t.closest('defs, marker, .svg-pin-layer') && t.textContent.trim())
+    .filter((t) => !t.closest('defs, marker, .svg-pin-layer, .svg-mode-hidden') && t.textContent.trim())
     .map((t) => ({ t, box: svgUserBox(svg, t) }))
     .filter((x) => x.box);
   const pinDots = [...svg.querySelectorAll('circle')]
-    .filter((c) => !c.closest('defs, marker, .svg-pin-layer') && (parseFloat(c.getAttribute('r')) || 0) <= 6.5)
+    .filter((c) => !c.closest('defs, marker, .svg-pin-layer, .svg-mode-hidden') && (parseFloat(c.getAttribute('r')) || 0) <= 6.5)
     .map((c) => ({ c, box: svgUserBox(svg, c) }))
     .filter((x) => x.box);
 
@@ -718,8 +726,6 @@ function wireIllustrationSpotlight(svg) {
     }
   }
 
-  if (!byTarget.size) return;
-
   const spotByEl = new Map();
   for (const entry of byTarget.values()) {
     entry.target.classList.add('svg-spot-targetable');
@@ -734,6 +740,10 @@ function wireIllustrationSpotlight(svg) {
       spotByEl.set(t, entry);
     }
   }
+  svg._spotByEl = spotByEl;
+
+  if (svg.dataset.spotListeners) return;
+  svg.dataset.spotListeners = '1';
 
   let active = null;
   const clear = () => {
@@ -761,15 +771,16 @@ function wireIllustrationSpotlight(svg) {
     }
   };
 
-  svg._spotByEl = spotByEl;
   svg._setSpotlight = activate;
   svg._clearSpotlight = clear;
 
   const resolve = (node) => {
+    const map = svg._spotByEl;
+    if (!map) return null;
     let cur = node;
     while (cur && cur !== svg) {
       if (cur.classList?.contains('svg-pin-mask') && cur._spotEntry) return cur._spotEntry;
-      if (spotByEl.has(cur)) return spotByEl.get(cur);
+      if (map.has(cur)) return map.get(cur);
       cur = cur.parentNode;
     }
     return null;
@@ -808,6 +819,8 @@ function serializeCleanSvg(svg, paper) {
   }
   const clone = svg.cloneNode(true);
   stripIllustrationOverlays(clone);
+  // Standalone SVG/PNG exports lack page CSS, so bake .svg-mode-hidden as SVG display="none".
+  clone.querySelectorAll('.svg-mode-hidden').forEach((g) => g.setAttribute('display', 'none'));
   const vb = svg.viewBox?.baseVal;
   const x = vb?.width ? vb.x : 0;
   const y = vb?.width ? vb.y : 0;
@@ -911,15 +924,274 @@ function exportIllustration(svg, caption, paper, format, btn) {
   img.src = svgUrl;
 }
 
-/** Wires Pin Test (hide/reveal labels via classifyPinLabels) and PNG/SVG export on a .diagram.netter plate. */
-function attachIllustrationStudio(host, svg, caption, paper) {
+function humanizeModeId(id = '') {
+  const s = String(id || '').replace(/[-_]+/g, ' ').trim();
+  return s ? s.charAt(0).toUpperCase() + s.slice(1) : 'State';
+}
+
+/** Collects toggleable <g data-mode="..."> states in first-seen DOM order. */
+function collectIllustrationModes(svg) {
+  const map = new Map();
+  for (const g of svg.querySelectorAll('g[data-mode]')) {
+    if (g.closest('defs, marker, .svg-pin-layer')) continue;
+    const rawId = String(g.getAttribute('data-mode') || '').trim();
+    if (!rawId) continue;
+    const id = rawId.toLowerCase();
+    let entry = map.get(id);
+    if (!entry) {
+      entry = {
+        id,
+        label: (g.getAttribute('data-mode-label') || '').trim() || humanizeModeId(rawId),
+        tone: normalizeModeTone(g.getAttribute('data-mode-tone')),
+        groups: [],
+      };
+      map.set(id, entry);
+    } else {
+      if (!g.getAttribute('data-mode-label') && !entry.label) entry.label = humanizeModeId(rawId);
+      if (entry.tone === 'neutral' && g.getAttribute('data-mode-tone')) {
+        entry.tone = normalizeModeTone(g.getAttribute('data-mode-tone'));
+      }
+    }
+    entry.groups.push(g);
+  }
+  return [...map.values()];
+}
+
+/** Reads visible [data-metric][data-value] telemetry chips from active mode + shared root. */
+function extractTelemetryMetrics(svg) {
+  const out = [];
+  const seen = new Set();
+  for (const el of svg.querySelectorAll('[data-metric][data-value]')) {
+    if (el.closest('defs, marker, .svg-pin-layer, .svg-mode-hidden')) continue;
+    const metric = (el.getAttribute('data-metric') || '').trim();
+    const value = (el.getAttribute('data-value') || '').trim();
+    if (!metric || !value) continue;
+    const key = metric.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push({ metric, value });
+    if (out.length >= 6) break;
+  }
+  return out;
+}
+
+function renderTelemetryHtml(metrics) {
+  if (!metrics.length) return '';
+  return metrics
+    .map((m) => `<span class="illust-metric-chip"><span>${escapeHtml(m.metric)}</span><b>${escapeHtml(m.value)}</b></span>`)
+    .join('');
+}
+
+function sanitizeSwatchColor(color = '', fallback = '#4a3f8f') {
+  const c = String(color || '').trim();
+  if (/^#(?:[0-9a-f]{3}|[0-9a-f]{4}|[0-9a-f]{6}|[0-9a-f]{8})$/i.test(c)) return c;
+  if (/^rgba?\(\s*[\d.,%\s/]+\)$/i.test(c)) return c;
+  if (/^[a-z]{3,20}$/i.test(c) && c.toLowerCase() !== 'none' && c.toLowerCase() !== 'transparent') return c;
+  return fallback;
+}
+
+function resolveGradientMidColor(svg, paint = '') {
+  const m = /^url\(\s*["']?#([^"')\s]+)["']?\s*\)$/i.exec(String(paint || '').trim());
+  if (!m) return '';
+  const grad = [...svg.querySelectorAll('linearGradient, radialGradient')].find((g) => g.id === m[1]);
+  if (!grad) return '';
+  const stops = [...grad.querySelectorAll('stop')];
+  if (!stops.length) return '';
+  const mid = stops[Math.floor(stops.length / 2)];
+  return (mid?.getAttribute('stop-color') || stops[0]?.getAttribute('stop-color') || '').trim();
+}
+
+function resolveLegendSwatch(svg, el, role) {
+  const fallback = role === 'moving' ? '#15803d' : '#4a3f8f';
+  const inspectPaint = (node) => {
+    for (const attr of ['fill', 'stroke']) {
+      const raw = (node.getAttribute?.(attr) || '').trim();
+      if (!raw || raw.toLowerCase() === 'none' || raw.toLowerCase() === 'transparent') continue;
+      if (raw.startsWith('url(')) {
+        const stopCol = resolveGradientMidColor(svg, raw);
+        if (stopCol) return stopCol;
+        continue;
+      }
+      if (/^#(fff|ffffff|faf9fd|fffdf6|fbf6ec)$/i.test(raw) && attr === 'fill') continue;
+      return raw;
+    }
+    return '';
+  };
+  let found = inspectPaint(el);
+  if (!found) {
+    for (const child of el.querySelectorAll('circle, ellipse, rect, path, polygon, line, polyline')) {
+      found = inspectPaint(child);
+      if (found) break;
+    }
+  }
+  return sanitizeSwatchColor(found, fallback);
+}
+
+/** Parses visible Moving vs Static visual-key entries from data-role / data-legend / data-motion. */
+function extractLegendEntries(svg) {
+  const moving = [];
+  const statics = [];
+  const seen = new Set();
+
+  const addEntry = (role, rawLabel, el) => {
+    const label = String(rawLabel || '').replace(/\s+/g, ' ').trim();
+    if (!label || label.length > 48) return;
+    const key = label.toLowerCase();
+    if (seen.has(key)) return;
+    const bucket = role === 'moving' ? moving : statics;
+    if (bucket.length >= 6) return;
+    seen.add(key);
+    bucket.push({ label, color: resolveLegendSwatch(svg, el, role) });
+  };
+
+  for (const el of svg.querySelectorAll('[data-role], [data-legend]')) {
+    if (el.closest('defs, marker, .svg-pin-layer, .svg-mode-hidden')) continue;
+    const explicitRole = normalizeRole(el.getAttribute('data-role'));
+    const role = explicitRole || (el.hasAttribute('data-motion') ? 'moving' : 'static');
+    const label =
+      el.getAttribute('data-legend') ||
+      el.getAttribute('data-label') ||
+      el.getAttribute('aria-label') ||
+      '';
+    if (label) addEntry(role, label, el);
+  }
+
+  for (const el of svg.querySelectorAll('[data-motion]')) {
+    if (el.closest('defs, marker, .svg-pin-layer, .svg-mode-hidden')) continue;
+    const label =
+      el.getAttribute('data-legend') ||
+      el.getAttribute('data-label') ||
+      el.getAttribute('aria-label') ||
+      (() => {
+        const txt = el.querySelector('text')?.textContent?.trim() || '';
+        return txt.length >= 2 && txt.length <= 28 ? txt : '';
+      })();
+    if (label) addEntry('moving', label, el);
+  }
+
+  return { moving, static: statics };
+}
+
+function renderLegendCardHtml(entries, spotlightOn = false) {
+  const { moving, static: statics } = entries;
+  if (!moving.length && statics.length < 2) return '';
+  const spotlightBtn = moving.length
+    ? `<button type="button" class="illust-spotlight-btn${spotlightOn ? ' active' : ''}" data-illust="spotlight-moving" aria-pressed="${spotlightOn ? 'true' : 'false'}" title="Dim static anatomy to spotlight moving actors"><i class="bi bi-bullseye" aria-hidden="true"></i><span>Spotlight moving</span></button>`
+    : '';
+  const movingCol = moving.length
+    ? `<div class="illust-legend-group moving">
+        <div class="illust-legend-col-head"><span class="illust-swatch-moving" aria-hidden="true"></span>Moving / active</div>
+        <div class="illust-legend-list">${moving
+          .map(
+            (it) =>
+              `<span class="illust-legend-item"><span class="illust-swatch-moving" style="background:${escapeHtml(it.color)}" aria-hidden="true"></span><span class="illust-legend-label">${escapeHtml(it.label)}</span></span>`,
+          )
+          .join('')}</div>
+      </div>`
+    : '';
+  const staticCol = statics.length
+    ? `<div class="illust-legend-group static">
+        <div class="illust-legend-col-head"><span class="illust-swatch-static" aria-hidden="true"></span>Static / fixed</div>
+        <div class="illust-legend-list">${statics
+          .map(
+            (it) =>
+              `<span class="illust-legend-item"><span class="illust-swatch-static" style="background:${escapeHtml(it.color)}" aria-hidden="true"></span><span class="illust-legend-label">${escapeHtml(it.label)}</span></span>`,
+          )
+          .join('')}</div>
+      </div>`
+    : '';
+  return `<div class="illust-legend-head">
+      <span class="illust-legend-title"><i class="bi bi-palette2" aria-hidden="true"></i>Visual key</span>
+      ${spotlightBtn}
+    </div>
+    <div class="illust-legend-groups">${movingCol}${staticCol}</div>`;
+}
+
+function renderSpeedBarHtml(activeSpeed = 1) {
+  const btns = ILLUSTRATION_SPEEDS.map((s) => {
+    const on = s === activeSpeed;
+    return `<button type="button" class="illust-speed-btn${on ? ' active' : ''}" data-illust-speed="${s}" aria-pressed="${on ? 'true' : 'false'}">${s}×</button>`;
+  }).join('');
+  return `<span class="illust-speed-label"><i class="bi bi-speedometer2" aria-hidden="true"></i>Speed</span><div class="illust-speed-pills" role="group" aria-label="Playback speed">${btns}</div>`;
+}
+
+/** Wires Pin Test, Mode Switcher, Speed Regulator, Visual Key/Spotlight, Enhance Visual, and PNG/SVG export on a .diagram.netter plate. */
+function attachIllustrationStudio(host, svg, caption, paper, studioMeta = {}) {
+  const { modes = [], hasMotion = false } = studioMeta;
   const pinBtn = host.querySelector('[data-illust="pin-test"]');
   const hud = host.querySelector('.illust-pin-hud');
   const progressEl = hud?.querySelector('.illust-pin-progress');
   const fillEl = hud?.querySelector('.illust-pin-fill');
   const tipEl = hud?.querySelector('.illust-pin-tip');
   const revealBtn = hud?.querySelector('[data-illust="pin-reveal"]');
+  const telemetryEl = host.querySelector('.illust-telemetry');
+  const legendHost = host.querySelector('.illust-legend-card');
   let pinState = null;
+  let activeModeId = modes.length >= 2 ? modes[0].id : null;
+  const laidOutModes = new Set(activeModeId ? [activeModeId] : []);
+
+  const refreshLegend = () => {
+    if (!legendHost) return;
+    const entries = extractLegendEntries(svg);
+    if (!entries.moving.length) host.classList.remove('illust-spotlight-moving');
+    const html = renderLegendCardHtml(entries, host.classList.contains('illust-spotlight-moving'));
+    legendHost.innerHTML = html;
+    legendHost.hidden = !html;
+  };
+
+  const refreshTelemetry = () => {
+    if (!telemetryEl) return;
+    const html = renderTelemetryHtml(extractTelemetryMetrics(svg));
+    telemetryEl.innerHTML = html;
+    telemetryEl.hidden = !html;
+  };
+
+  const setSpeed = (rawSpeed) => {
+    const speed = normalizeSpeed(rawSpeed);
+    host._illustSpeed = speed;
+    host.style.setProperty('--illust-speed', String(speed));
+    for (const btn of host.querySelectorAll('[data-illust-speed]')) {
+      const on = normalizeSpeed(btn.dataset.illustSpeed) === speed;
+      btn.classList.toggle('active', on);
+      btn.setAttribute('aria-pressed', String(on));
+    }
+  };
+
+  const switchMode = (nextId) => {
+    if (!modes.length || nextId === activeModeId) return;
+    const target = modes.find((m) => m.id === nextId);
+    if (!target) return;
+    exitPinTest();
+    activeModeId = target.id;
+    for (const m of modes) {
+      const hide = m.id !== activeModeId;
+      for (const g of m.groups) g.classList.toggle('svg-mode-hidden', hide);
+    }
+    for (const btn of host.querySelectorAll('[data-illust-mode]')) {
+      const on = btn.dataset.illustMode === activeModeId;
+      btn.classList.toggle('active', on);
+      btn.setAttribute('aria-pressed', String(on));
+    }
+    refreshTelemetry();
+    refreshLegend();
+    const needsLayout = !laidOutModes.has(activeModeId);
+    laidOutModes.add(activeModeId);
+    const runRefresh = () => {
+      try {
+        if (needsLayout) repairSvgLayout(svg, { paper, force: true });
+        else repairSvgContrast(svg, { paper });
+      } catch (err) {
+        console.warn('Mode contrast/layout refresh failed', err);
+      }
+      try {
+        wireIllustrationSpotlight(svg, { force: true });
+      } catch (err) {
+        console.warn('Mode spotlight refresh failed', err);
+      }
+    };
+    if (typeof requestAnimationFrame === 'function') requestAnimationFrame(runRefresh);
+    else runRefresh();
+  };
 
   const updateHud = () => {
     if (!pinState || !hud) return;
@@ -994,7 +1266,7 @@ function attachIllustrationStudio(host, svg, caption, paper) {
     const bounds = vb?.width ? { x: vb.x, y: vb.y, w: vb.width, h: vb.height } : { x: 0, y: 0, w: 800, h: 520 };
     const leaderEnds = findLeaderEndpoints(svg);
     const candidates = [...svg.querySelectorAll('text')]
-      .filter((t) => !t.closest('defs, marker, .svg-pin-layer') && t.textContent.trim() && !t.closest('[visibility="hidden"]') && t.getAttribute('display') !== 'none')
+      .filter((t) => !t.closest('defs, marker, .svg-pin-layer, .svg-mode-hidden') && t.textContent.trim() && !t.closest('[visibility="hidden"]') && t.getAttribute('display') !== 'none')
       .map((t) => {
         const box = svgUserBox(svg, t);
         if (!box || (!box.w && !box.h)) return null;
@@ -1101,6 +1373,16 @@ function attachIllustrationStudio(host, svg, caption, paper) {
   };
 
   host.addEventListener('click', (e) => {
+    const modeBtn = e.target.closest('[data-illust-mode]');
+    if (modeBtn && host.contains(modeBtn)) {
+      switchMode(modeBtn.dataset.illustMode);
+      return;
+    }
+    const speedBtn = e.target.closest('[data-illust-speed]');
+    if (speedBtn && host.contains(speedBtn)) {
+      setSpeed(speedBtn.dataset.illustSpeed);
+      return;
+    }
     const b = e.target.closest('[data-illust]');
     if (!b || !host.contains(b)) return;
     const act = b.dataset.illust;
@@ -1123,6 +1405,17 @@ function attachIllustrationStudio(host, svg, caption, paper) {
       b.innerHTML = paused
         ? '<i class="bi bi-play-fill"></i><span>Play motion</span>'
         : '<i class="bi bi-pause-fill"></i><span>Pause motion</span>';
+    } else if (act === 'spotlight-moving') {
+      const on = host.classList.toggle('illust-spotlight-moving');
+      b.classList.toggle('active', on);
+      b.setAttribute('aria-pressed', String(on));
+    } else if (act === 'enhance') {
+      host.dispatchEvent(
+        new CustomEvent('illust:enhance', {
+          bubbles: true,
+          detail: { caption, hasModes: modes.length >= 2, hasMotion },
+        }),
+      );
     } else if (act === 'download') {
       exportIllustration(svg, caption, paper, e.shiftKey ? 'svg' : 'png', b);
     } else if (act === 'download-svg') {
@@ -1168,6 +1461,8 @@ function prepareMotionIllustration(svg) {
 function buildIllustration(src) {
   const host = document.createElement('div');
   host.className = 'diagram netter';
+  host._illustSpeed = 1;
+  host.style.setProperty('--illust-speed', '1');
   const fail = (why) => {
     host.innerHTML = `<div class="diagram-pending">${why}</div>`;
     return host;
@@ -1211,6 +1506,29 @@ function buildIllustration(src) {
     host.classList.add('has-motion');
     if (prefersReduced) host.classList.add('motion-paused');
   }
+  // Hide inactive data-mode layers BEFORE initial layout repair so states never collide.
+  const modes = collectIllustrationModes(svg);
+  if (modes.length >= 2) {
+    modes.forEach((m, idx) => {
+      if (idx > 0) for (const g of m.groups) g.classList.add('svg-mode-hidden');
+    });
+  }
+  const telemetryHtml = modes.length >= 2 ? renderTelemetryHtml(extractTelemetryMetrics(svg)) : '';
+  const modeBarHtml =
+    modes.length >= 2
+      ? `<div class="illust-mode-bar" role="region" aria-label="Interactive state modes">
+          <div class="illust-mode-pills" role="group" aria-label="Switch physiological or drug state">${modes
+            .map(
+              (m, i) =>
+                `<button type="button" class="illust-mode-btn tone-${escapeHtml(m.tone)}${i === 0 ? ' active' : ''}" data-illust-mode="${escapeHtml(m.id)}" aria-pressed="${i === 0 ? 'true' : 'false'}">${escapeHtml(m.label)}</button>`,
+            )
+            .join('')}</div>
+          <div class="illust-telemetry" aria-live="polite"${telemetryHtml ? '' : ' hidden'}>${telemetryHtml}</div>
+        </div>`
+      : '';
+  const legendEntries = extractLegendEntries(svg);
+  const legendHtml = renderLegendCardHtml(legendEntries, false);
+
   svg.setAttribute('role', 'img');
   svg.setAttribute('aria-label', caption);
   const motionBadge = hasMotion
@@ -1224,6 +1542,7 @@ function buildIllustration(src) {
       <span class="illust-actions">
         ${motionBtn}
         <button class="illust-tool" type="button" data-illust="pin-test" aria-pressed="false" title="Hide labels to quiz yourself"><i class="bi bi-pin-angle"></i><span>Pin test</span></button>
+        <button class="illust-tool illust-enhance-btn" type="button" data-illust="enhance" title="Redraw with deeper microdetail, interactive modes, and high-contrast layout"><i class="bi bi-stars" aria-hidden="true"></i><span>Enhance visual</span></button>
         <button class="btn-icon illust-icon" type="button" data-illust="download" aria-label="Save high-resolution PNG" title="Save high-res PNG (Shift+click for SVG)"><i class="bi bi-download"></i></button>
         <button class="btn-icon illust-icon" type="button" data-illust="download-svg" aria-label="Download vector SVG" title="Download clean SVG"><i class="bi bi-filetype-svg"></i></button>
         <button class="btn-icon illust-icon" type="button" data-diagram="expand" aria-label="Expand illustration" title="Full-screen view"><i class="bi bi-arrows-fullscreen"></i></button>
@@ -1240,12 +1559,19 @@ function buildIllustration(src) {
         <button type="button" class="btn btn-sm btn-link" data-illust="pin-exit">Exit</button>
       </div>
     </div>
-    <div class="diagram-body"></div><div class="diagram-hint netter-hint"><i class="bi bi-arrows"></i> Swipe to see the whole drawing, or tap <i class="bi bi-arrows-fullscreen"></i></div><div class="netter-caption"></div>`;
+    ${modeBarHtml}
+    <div class="diagram-body"></div><div class="illust-legend-card"${legendHtml ? '' : ' hidden'}>${legendHtml}</div><div class="diagram-hint netter-hint"><i class="bi bi-arrows"></i> Swipe to see the whole drawing, or tap <i class="bi bi-arrows-fullscreen"></i></div><div class="netter-caption"></div>`;
   host.querySelector('.diagram-body').appendChild(svg);
   host.querySelector('.netter-caption').textContent = caption;
   host._source = raw;
-  addStepControls(host, svg);
-  attachIllustrationStudio(host, svg, caption, paper);
+  const stepCount = addStepControls(host, svg);
+  if (hasMotion || stepCount >= 2) {
+    const speedBar = document.createElement('div');
+    speedBar.className = 'illust-speed-bar';
+    speedBar.innerHTML = renderSpeedBarHtml(1);
+    host.querySelector('.diagram-body').after(speedBar);
+  }
+  attachIllustrationStudio(host, svg, caption, paper, { modes, hasMotion });
   svg._afterRepair = () => wireIllustrationSpotlight(svg);
   scheduleRepair(svg, paper);
   return host;
@@ -1262,7 +1588,7 @@ function addStepControls(host, svg) {
     .map((g) => ({ g, n: parseFloat(g.getAttribute('data-step')), label: (g.getAttribute('data-label') || '').trim() }))
     .filter((x) => Number.isFinite(x.n))
     .sort((a, b) => a.n - b.n);
-  if (steps.length < 2) return;
+  if (steps.length < 2) return steps.length;
   const bar = document.createElement('div');
   bar.className = 'step-bar';
   bar.innerHTML = `<button type="button" class="btn btn-sm btn-primary" data-step-act="play"><i class="bi bi-play-fill me-1"></i>Play</button>
@@ -1275,11 +1601,12 @@ function addStepControls(host, svg) {
     <div class="step-caption" aria-live="polite" hidden></div>`;
   host.querySelector('.diagram-body').after(bar);
   const st = { mode: null, shown: 0, asked: false, timer: null };
-  const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const still = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
   const playBtn = bar.querySelector('[data-step-act="play"]');
   // A newly revealed step draws itself in: its lines and outlines are traced, its shapes fade up.
   const drawIn = (g) => {
     if (still) return;
+    const spd = host._illustSpeed || 1;
     for (const el of g.querySelectorAll('path, line, polyline, polygon, circle, ellipse, rect')) {
       if (el.closest('[data-motion]')) continue; // preserve semantic motion dash/transform animations
       const fill = el.getAttribute('fill') ?? el.closest('[fill]')?.getAttribute('fill');
@@ -1298,24 +1625,36 @@ function addStepControls(host, svg) {
       const head = el.getAttribute('marker-end');
       if (head) {
         el.removeAttribute('marker-end');
-        setTimeout(() => el.setAttribute('marker-end', head), 850);
+        setTimeout(() => el.setAttribute('marker-end', head), Math.round(850 / spd));
       }
       if (fill && fill !== 'none') el.style.fillOpacity = '0';
       el.getBoundingClientRect(); // start from the hidden state
-      el.style.transition = 'stroke-dashoffset .9s ease, fill-opacity .6s ease .5s';
+      el.style.transition = `stroke-dashoffset ${(0.9 / spd).toFixed(2)}s ease, fill-opacity ${(0.6 / spd).toFixed(2)}s ease ${(0.5 / spd).toFixed(2)}s`;
       el.style.strokeDashoffset = '0';
       el.style.fillOpacity = '';
       setTimeout(() => {
         el.style.strokeDasharray = '';
         el.style.strokeDashoffset = '';
         el.style.transition = '';
-      }, 1500);
+      }, Math.round(1500 / spd));
     }
   };
   const stopPlay = (label = 'Play') => {
-    clearInterval(st.timer);
+    clearTimeout(st.timer);
     st.timer = null;
     playBtn.innerHTML = `<i class="bi bi-${label === 'Replay' ? 'arrow-counterclockwise' : 'play-fill'} me-1"></i>${label}`;
+  };
+  const scheduleStepTick = () => {
+    const delay = Math.round((still ? 2200 : 2800) / (host._illustSpeed || 1));
+    st.timer = setTimeout(() => {
+      if (!host.isConnected) return stopPlay();
+      if (st.shown >= steps.length) return stopPlay('Replay');
+      st.shown++;
+      paint();
+      drawIn(steps[st.shown - 1].g);
+      if (st.shown >= steps.length) stopPlay('Replay');
+      else scheduleStepTick();
+    }, delay);
   };
   const play = () => {
     if (st.timer) return stopPlay('Play'); // pause
@@ -1327,14 +1666,7 @@ function addStepControls(host, svg) {
       drawIn(steps[0].g);
     }
     playBtn.innerHTML = '<i class="bi bi-pause-fill me-1"></i>Pause';
-    st.timer = setInterval(() => {
-      if (!host.isConnected) return stopPlay();
-      if (st.shown >= steps.length) return stopPlay('Replay');
-      st.shown++;
-      paint();
-      drawIn(steps[st.shown - 1].g);
-      if (st.shown >= steps.length) stopPlay('Replay');
-    }, still ? 2200 : 2800);
+    scheduleStepTick();
   };
   const nav = bar.querySelector('.step-nav');
   const cap = bar.querySelector('.step-caption');
@@ -1385,6 +1717,7 @@ function addStepControls(host, svg) {
       if (!st.asked) drawIn(steps[st.shown - 1].g);
     }
   });
+  return steps.length;
 }
 
 /**

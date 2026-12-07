@@ -94,16 +94,16 @@ const TOKEN_BUDGET = {
   concise: { quick: 600, standard: 1000, deep: 1500, comprehensive: 2000 },
   review: { quick: 1500, standard: 2500, deep: 4000, comprehensive: 6000 },
   recall: { quick: 1000, standard: 1500, deep: 2500, comprehensive: 3000 },
-  standard: { quick: 1500, standard: 3000, deep: 6000, comprehensive: 9000 },
-  compare: { quick: 1200, standard: 2500, deep: 4500, comprehensive: 7000 },
+  standard: { quick: 1500, standard: 4500, deep: 6000, comprehensive: 10000 },
+  compare: { quick: 1500, standard: 4500, deep: 6500, comprehensive: 9000 },
   explainback: { quick: 1500, standard: 2500, deep: 3500, comprehensive: 4500 },
-  case: { quick: 1200, standard: 2200, deep: 3500, comprehensive: 5000 },
-  vignette: { quick: 3000, standard: 4500, deep: 6500, comprehensive: 9000 },
+  case: { quick: 1500, standard: 3500, deep: 5000, comprehensive: 7000 },
+  vignette: { quick: 3500, standard: 6000, deep: 8000, comprehensive: 11000 },
   reexplain: { quick: 1000, standard: 2000, deep: 3500, comprehensive: 5000 },
   image: { quick: 1500, standard: 3000, deep: 6000, comprehensive: 9000 },
   image_quiz: { quick: 600, standard: 800, deep: 800, comprehensive: 1000 },
   image_eval: { quick: 2500, standard: 4000, deep: 6000, comprehensive: 8000 },
-  learn: { quick: 5000, standard: 8000, deep: 12000, comprehensive: 16000 },
+  learn: { quick: 5500, standard: 9000, deep: 13000, comprehensive: 16000 },
   continue: { quick: 8000, standard: 8000, deep: 12000, comprehensive: 16000 },
 };
 
@@ -359,9 +359,9 @@ function buildBookletRequest(body, controls, messages, last) {
   dynamicParts.push(sourceInstructions(knowledgeMode, sources, policy, web));
   const bookletDyn = bookletDynamicInstructions(booklet, { continuing });
   if (bookletDyn) dynamicParts.push(bookletDyn);
-  // About 6,500 output tokens per illustrated page; capped so one batch streams well within the
-  // serverless time limit (the Continue button picks up anything cut off).
-  const perPage = { quick: 5000, standard: 6500, deep: 7500, comprehensive: 8500 }[depth];
+  // About 7,200 output tokens per illustrated page (rich multi-state SVG + teaching); capped so one
+  // batch streams well within the serverless time limit (the Continue button picks up anything cut off).
+  const perPage = { quick: 5200, standard: 6800, deep: 7600, comprehensive: 8200 }[depth] || 6800;
   const n = continuing ? Math.max(1, questionsThisTurn(booklet)) : questionsThisTurn(booklet);
   const boost = Math.min(Math.max(Number(controls.budgetBoost) || 1, 1), 2);
   const systemStatic = staticParts.join('\n\n');

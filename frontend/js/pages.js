@@ -28,6 +28,8 @@ import { renderMechMap } from './mech-map.js';
 import { renderClueDetective } from './clue-detective.js';
 import { renderRapidBlitz, stopRapidBlitz } from './rapid-blitz.js';
 import { renderMotionLab, stopMotionLab } from './motion-lab.js';
+import { renderDiagnosticsLab, stopDiagnosticsLab } from './diagnostics-lab.js';
+import { analyzeErrorDna, buildDiscriminatorCards, renderErrorDnaCard, wireErrorDnaCard } from './error-dna.js';
 
 const DAY = 86400000;
 const calcOfToday = () => Object.keys(CALCS)[Math.floor(Date.now() / DAY) % Object.keys(CALCS).length];
@@ -36,7 +38,15 @@ const calcOfToday = () => Object.keys(CALCS)[Math.floor(Date.now() / DAY) % Obje
 export async function renderToday() {
   await loadKnowledge();
   const now = Date.now();
-  const cards = await db.all('flashcards');
+  const [cards, rawScores, attempts, questions, messages, mistakes, streak] = await Promise.all([
+    db.all('flashcards'),
+    db.all('scores'),
+    db.all('attempts'),
+    db.all('questions'),
+    db.all('messages'),
+    openMistakes(),
+    studyStreak(),
+  ]);
   const due = cards.filter((c) => (c.due || 0) <= now);
   const decks = groupCards(due).basic.concat(groupCards(due).clinical).sort((a, b) => b.due - a.due).slice(0, 3);
   const weak = graph
@@ -45,14 +55,18 @@ export async function renderToday() {
     .filter(({ r }) => ['critical', 'review'].includes(status(r)))
     .sort((a, b) => mastery(a.r) - mastery(b.r))
     .slice(0, 3);
-  const mistakes = await openMistakes();
   const plan = state.settings.studyPlan;
   const daysLeft = plan?.examDate ? Math.ceil((new Date(`${plan.examDate}T00:00:00`) - now) / DAY) : null;
-  const scores = (await db.all('scores')).sort((a, b) => b.date - a.date);
+  const scores = rawScores.slice().sort((a, b) => b.date - a.date);
   const calcKey = calcOfToday();
   const minutes = Math.round(Math.min(due.length, 60) * 0.4 + (mistakes.length ? Math.min(mistakes.length, 10) * 1.5 : 0) + 15 + (weak.length ? 15 : 0) + 5);
   const hour = new Date().getHours();
-  const streak = await studyStreak();
+  const dna = analyzeErrorDna({
+    attempts,
+    questions,
+    openMisses: mistakes,
+    lostMessages: messages.filter((m) => m.rating === 'lost'),
+  });
 
   $('#todayPage').innerHTML = `
     <div class="page-head"><div>
@@ -66,10 +80,43 @@ export async function renderToday() {
       ${weak.length ? task(4, 'bi-mortarboard', 'Re-learn your weakest concepts', weak.map(({ c, r }) => `${c.name} (${Math.round(mastery(r) * 100)}%)`).join(' · '), weak.map(({ c }, i) => `<button class="btn btn-outline-primary btn-sm" data-t="learn" data-i="${i}">${escapeHtml(c.name)}</button>`).join('')) : ''}
       ${task(weak.length ? 5 : 4, 'bi-calculator', `Calculation drill: ${CALCS[calcKey].title}`, 'One worked calculation with fresh numbers. Three minutes.', `<a class="btn btn-outline-primary btn-sm" href="#/practice?calc=${calcKey}">Start</a>`)}
     </div>
+    <div id="todayErrorDna" class="mt-3">${renderErrorDnaCard(dna, { compact: true, title: 'Your Error-DNA Prescription' })}</div>
     <p class="small text-body-secondary mt-3">The session adapts every day to what is due, what you missed and where your progress is weakest.</p>
     ${supportCardHtml({ active: cards.length > 0 || (state.chats?.length || 0) >= 3 })}`;
   const p = $('#todayPage');
   wireSupportCard();
+  wireErrorDnaCard(p.querySelector('#todayErrorDna'), dna, {
+    onVisual: (prompt) => composeAndSend(prompt),
+    onMakeCards: async () => {
+      const generated = buildDiscriminatorCards(mistakes, questions);
+      if (!generated.length) return toast('No open mistakes available for discriminator flashcards yet.', 'warning');
+      const byConcept = new Map();
+      for (const c of generated) {
+        const key = `${c.concept || ''}||${c.system || ''}`;
+        if (!byConcept.has(key)) byConcept.set(key, { concept: c.concept || '', system: c.system || '', list: [] });
+        byConcept.get(key).list.push(c);
+      }
+      let added = 0;
+      for (const g of byConcept.values()) {
+        added += await addCards(g.list, { concept: g.concept, topic: g.concept, system: g.system, source: 'error-dna' });
+      }
+      toast(
+        added
+          ? `Added ${added} Error-DNA discriminator card${added === 1 ? '' : 's'} to your FSRS deck.`
+          : 'All discriminator cards for your current misses are already in your deck.',
+        added ? 'success' : 'dark',
+        3000,
+      );
+    },
+    onRetest: () => {
+      const ids = [...new Set(mistakes.map((m) => m.questionId))].slice(0, 20);
+      if (!ids.length) return toast('No open mistakes left to re-test.', 'dark');
+      startBankBlock(ids, 'Error-DNA mistake re-test', 'tutor');
+    },
+    onNavigate: (href) => {
+      location.hash = href;
+    },
+  });
   $('[data-t="cards"]', p)?.addEventListener('click', () => startReview(null));
   $('[data-t="mistakes"]', p)?.addEventListener('click', () => startBankBlock([...new Set(mistakes.map((m) => m.questionId))].slice(0, 20), 'Mistake re-test'));
   $('[data-t="mixed"]', p)?.addEventListener('click', () => (location.hash = `#/questions?source=${weak.length ? 'weak' : 'topics'}&count=10&mode=tutor`));
@@ -147,6 +194,7 @@ let practice = { tab: 'calc', key: null, problem: null, done: 0, right: 0 };
 
 const PRACTICE_TABS = [
   ['visuals', 'bi-play-circle', 'Visual Lab'],
+  ['diagnostics', 'bi-soundwave', 'Imaging & Sounds'],
   ['calc', 'bi-calculator', 'Calculations'],
   ['detective', 'bi-search-heart', 'Detective'],
   ['blitz', 'bi-lightning-charge', 'Rapid Blitz'],
@@ -162,9 +210,10 @@ export async function renderPractice(params = {}) {
     practice = { ...practice, tab: 'calc', key: params.calc, problem: null };
   }
   if (params.scene) practice.tab = 'visuals';
+  if (params.dtab || params.item) practice.tab = 'diagnostics';
   if (params.tab && PRACTICE_TABS.some(([k]) => k === params.tab)) practice.tab = params.tab;
   const page = $('#practicePage');
-  page.innerHTML = `<div class="page-head"><div><h2 class="page-title">Practice</h2><p class="page-sub">Interactive Visual Motion Lab, calculations, clue-by-clue Clinical Detective, 60-second Rapid Blitz, physiology lab, ECG strips, patient simulator, mechanism maps, and image reading.</p></div></div>
+  page.innerHTML = `<div class="page-head"><div><h2 class="page-title">Practice</h2><p class="page-sub">Interactive Visual Motion Lab, Imaging &amp; Sounds (heart murmurs, lung sounds, radiology plates), calculations, clue-by-clue Clinical Detective, 60-second Rapid Blitz, physiology lab, ECG strips, patient simulator, mechanism maps, and image reading.</p></div></div>
     <div class="seg nb-tabs practice-tabs" role="tablist">
       ${PRACTICE_TABS.map(([k, icon, label]) => `<button type="button" class="seg-btn ${practice.tab === k ? 'active' : ''}" data-ptab="${k}"><i class="bi ${icon}"></i><span>${label}</span></button>`).join('')}
     </div><div id="practiceBody"></div>`;
@@ -175,7 +224,9 @@ export async function renderPractice(params = {}) {
   const body = $('#practiceBody');
   if (practice.tab !== 'blitz') stopRapidBlitz();
   if (practice.tab !== 'visuals') stopMotionLab();
+  if (practice.tab !== 'diagnostics') stopDiagnosticsLab();
   if (practice.tab === 'visuals') renderMotionLab(body, { scene: params.scene, onAskAi: composeAndSend });
+  else if (practice.tab === 'diagnostics') renderDiagnosticsLab(body, { subtab: params.dtab, item: params.item, onAskAi: composeAndSend, onRecordEvidence: recordEvidence });
   else if (practice.tab === 'calc') renderCalc();
   else if (practice.tab === 'detective') renderClueDetective(body);
   else if (practice.tab === 'blitz') renderRapidBlitz(body);

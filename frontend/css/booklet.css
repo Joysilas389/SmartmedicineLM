@@ -812,35 +812,35 @@ button.story-node:hover, button.story-node:focus-visible { border-color: var(--s
 #diagramFull.has-motion svg line[data-motion="flow"],
 #diagramFull.has-motion svg polyline[data-motion="flow"] {
   stroke-dasharray: 10 6;
-  animation: smMotionFlowDash 1.3s linear infinite;
+  animation: smMotionFlowDash calc(1.3s / var(--illust-speed, 1)) linear infinite;
 }
 .diagram.netter.has-motion svg [data-motion="flow"]:not(.sm-flow-line):not(.sm-flow-group),
 #diagramFull.has-motion svg [data-motion="flow"]:not(.sm-flow-line):not(.sm-flow-group) {
-  animation: smMotionFlowDrift 2.4s ease-in-out infinite;
+  animation: smMotionFlowDrift calc(2.4s / var(--illust-speed, 1)) ease-in-out infinite;
 }
 .diagram.netter.has-motion svg [data-motion="pulse"],
 #diagramFull.has-motion svg [data-motion="pulse"] {
-  animation: smMotionPulse 2s ease-in-out infinite;
+  animation: smMotionPulse calc(2s / var(--illust-speed, 1)) ease-in-out infinite;
 }
 .diagram.netter.has-motion svg [data-motion="bind"],
 #diagramFull.has-motion svg [data-motion="bind"] {
-  animation: smMotionBind 2.6s cubic-bezier(.34, 1.3, .64, 1) infinite;
+  animation: smMotionBind calc(2.6s / var(--illust-speed, 1)) cubic-bezier(.34, 1.3, .64, 1) infinite;
 }
 .diagram.netter.has-motion svg [data-motion="bounce"],
 #diagramFull.has-motion svg [data-motion="bounce"] {
-  animation: smMotionBounce 2.2s cubic-bezier(.36, .07, .19, .97) infinite;
+  animation: smMotionBounce calc(2.2s / var(--illust-speed, 1)) cubic-bezier(.36, .07, .19, .97) infinite;
 }
 .diagram.netter.has-motion svg [data-motion="wash"],
 #diagramFull.has-motion svg [data-motion="wash"] {
-  animation: smMotionWash 2.8s ease-in-out infinite;
+  animation: smMotionWash calc(2.8s / var(--illust-speed, 1)) ease-in-out infinite;
 }
 .diagram.netter.has-motion svg [data-motion="contract"],
 #diagramFull.has-motion svg [data-motion="contract"] {
-  animation: smMotionContract 2.2s cubic-bezier(.4, 0, .2, 1) infinite;
+  animation: smMotionContract calc(2.2s / var(--illust-speed, 1)) cubic-bezier(.4, 0, .2, 1) infinite;
 }
 .diagram.netter.has-motion svg [data-motion="dilate"],
 #diagramFull.has-motion svg [data-motion="dilate"] {
-  animation: smMotionDilate 2.4s cubic-bezier(.4, 0, .2, 1) infinite;
+  animation: smMotionDilate calc(2.4s / var(--illust-speed, 1)) cubic-bezier(.4, 0, .2, 1) infinite;
 }
 
 @keyframes smMotionFlowDash {
@@ -888,18 +888,490 @@ button.story-node:hover, button.story-node:focus-visible { border-color: var(--s
 #diagramFull.motion-paused svg .sm-flow-line {
   animation-play-state: paused !important;
 }
+
+/* ---- Live Generative Interactive Visual Studio (Modes, Speed, Visual Key, Spotlight, Enhance) ---- */
+.diagram.netter svg .svg-mode-hidden,
+#diagramFull svg .svg-mode-hidden {
+  display: none !important;
+}
+
+.diagram.netter.illust-spotlight-moving svg [data-role="static"],
+#diagramFull.illust-spotlight-moving svg [data-role="static"] {
+  opacity: .28;
+  transition: opacity .22s ease;
+}
+.diagram.netter.illust-spotlight-moving svg [data-role="moving"],
+.diagram.netter.illust-spotlight-moving svg [data-motion],
+#diagramFull.illust-spotlight-moving svg [data-role="moving"],
+#diagramFull.illust-spotlight-moving svg [data-motion] {
+  opacity: 1;
+  filter: drop-shadow(0 0 5px rgba(21, 128, 61, .45));
+}
+
+/* Enhance visual toolbar button */
+.illust-enhance-btn {
+  border-color: rgba(194, 69, 111, .34);
+  color: var(--sm-eosin, #c2456f);
+  background: rgba(255, 255, 255, .9);
+}
+.illust-enhance-btn:hover {
+  background: var(--sm-eosin-soft, #fbe9ef);
+  border-color: var(--sm-eosin, #c2456f);
+  color: var(--sm-eosin, #c2456f);
+}
+
+/* Interactive mode-switcher bar + live clinical telemetry */
+.illust-mode-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  padding: 9px 14px;
+  background: linear-gradient(180deg, rgba(255, 253, 248, .96) 0%, rgba(246, 241, 230, .92) 100%);
+  border-bottom: 1px solid rgba(206, 194, 172, .58);
+  font-family: var(--sm-font-ui, inherit);
+}
+.diagram.sketch .illust-mode-bar {
+  max-width: 640px;
+  margin: 0 auto 8px;
+  border: 1px solid #e6dfd0;
+  border-radius: 12px;
+}
+.illust-mode-pills {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.illust-mode-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 30px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--sm-rule, #d8d4e6);
+  background: #ffffff;
+  color: var(--sm-ink, #1f1b2d);
+  font-family: var(--sm-font-ui, inherit);
+  font-size: .79rem;
+  font-weight: 600;
+  line-height: 1.25;
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+  transition: background .16s ease, border-color .16s ease, color .16s ease, box-shadow .16s ease;
+}
+.illust-mode-btn:hover {
+  border-color: var(--sm-hema, #4a3f8f);
+  background: var(--sm-hema-soft, #ebe8f7);
+}
+.illust-mode-btn:focus-visible,
+.illust-speed-btn:focus-visible,
+.illust-spotlight-btn:focus-visible {
+  outline: 2px solid var(--sm-hema, #4a3f8f);
+  outline-offset: 2px;
+}
+.illust-mode-btn.active {
+  background: var(--sm-hema, #4a3f8f);
+  border-color: var(--sm-hema, #4a3f8f);
+  color: #ffffff;
+  box-shadow: 0 2px 8px rgba(74, 63, 143, .24);
+}
+.illust-mode-btn.tone-normal.active {
+  background: var(--sm-green, #2e7d52);
+  border-color: var(--sm-green, #2e7d52);
+  color: #ffffff;
+}
+.illust-mode-btn.tone-pathology.active {
+  background: var(--sm-red, #b3261e);
+  border-color: var(--sm-red, #b3261e);
+  color: #ffffff;
+}
+.illust-mode-btn.tone-drug.active {
+  background: var(--sm-anchor, #2f6f9f);
+  border-color: var(--sm-anchor, #2f6f9f);
+  color: #ffffff;
+}
+.illust-mode-btn.tone-accent.active {
+  background: var(--sm-eosin, #c2456f);
+  border-color: var(--sm-eosin, #c2456f);
+  color: #ffffff;
+}
+
+.illust-telemetry {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.illust-telemetry[hidden] { display: none !important; }
+.illust-metric-chip {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--sm-rule, #e4e2ee);
+  background: var(--sm-paper, #fbfbfd);
+  color: var(--sm-ink, #1f1b2d);
+  font-size: .76rem;
+  line-height: 1.25;
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+  overflow-wrap: anywhere;
+}
+.illust-metric-chip span {
+  color: var(--sm-muted, #676379);
+  font-weight: 500;
+}
+.illust-metric-chip b {
+  color: var(--sm-ink, #1f1b2d);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Live Speed Regulator (0.25x - 2x) */
+.illust-speed-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 10px;
+  padding: 8px 14px;
+  background: rgba(248, 243, 232, .82);
+  border-top: 1px solid rgba(212, 200, 178, .55);
+  font-family: var(--sm-font-ui, inherit);
+}
+.diagram.sketch .illust-speed-bar {
+  max-width: 640px;
+  margin: 8px auto 0;
+  border: 1px solid #e6dfd0;
+  border-radius: 12px;
+}
+.illust-speed-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: .76rem;
+  font-weight: 700;
+  letter-spacing: .04em;
+  text-transform: uppercase;
+  color: var(--sm-muted, #676379);
+}
+.illust-speed-pills {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+.illust-speed-btn {
+  min-width: 44px;
+  min-height: 28px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--sm-rule, #dad6e6);
+  background: #ffffff;
+  color: var(--sm-ink, #1f1b2d);
+  font-family: var(--sm-font-ui, inherit);
+  font-size: .76rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  transition: background .15s ease, border-color .15s ease, color .15s ease;
+}
+.illust-speed-btn:hover {
+  border-color: var(--sm-hema, #4a3f8f);
+  background: var(--sm-hema-soft, #ebe8f7);
+}
+.illust-speed-btn.active {
+  background: var(--sm-hema, #4a3f8f);
+  border-color: var(--sm-hema, #4a3f8f);
+  color: #ffffff;
+}
+
+/* Automatic Color-Coded Moving vs Static Visual Key + Spotlight */
+.illust-legend-card {
+  padding: 10px 14px 12px;
+  background: rgba(255, 253, 249, .92);
+  border-top: 1px solid rgba(212, 200, 178, .55);
+  font-family: var(--sm-font-ui, inherit);
+}
+.illust-legend-card[hidden] { display: none !important; }
+.diagram.sketch .illust-legend-card {
+  max-width: 640px;
+  margin: 8px auto 0;
+  border: 1px solid #e6dfd0;
+  border-radius: 12px;
+}
+.illust-legend-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.illust-legend-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: .76rem;
+  font-weight: 700;
+  letter-spacing: .04em;
+  text-transform: uppercase;
+  color: var(--sm-hema, #4a3f8f);
+}
+.illust-spotlight-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 28px;
+  padding: 4px 11px;
+  border-radius: 999px;
+  border: 1px solid rgba(46, 125, 82, .34);
+  background: var(--sm-green-soft, #e5f4ea);
+  color: var(--sm-green, #246c44);
+  font-family: var(--sm-font-ui, inherit);
+  font-size: .76rem;
+  font-weight: 600;
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+  cursor: pointer;
+  transition: background .15s ease, border-color .15s ease, color .15s ease;
+}
+.illust-spotlight-btn:hover {
+  border-color: var(--sm-green, #246c44);
+}
+.illust-spotlight-btn.active {
+  background: var(--sm-green, #246c44);
+  border-color: var(--sm-green, #246c44);
+  color: #ffffff;
+}
+.illust-legend-groups {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px 14px;
+}
+.illust-legend-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--sm-panel, #f3f2f8);
+  border: 1px solid var(--sm-rule, #e4e2ee);
+}
+.illust-legend-col-head {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: .73rem;
+  font-weight: 700;
+  letter-spacing: .03em;
+  text-transform: uppercase;
+  color: var(--sm-muted, #676379);
+}
+.illust-legend-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+}
+.illust-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: .8rem;
+  line-height: 1.3;
+  color: var(--sm-ink, #1f1b2d);
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+  overflow-wrap: anywhere;
+}
+.illust-legend-label {
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+  overflow-wrap: anywhere;
+}
+.illust-swatch-moving {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--sm-green, #2e7d52);
+  box-shadow: 0 0 0 2px rgba(46, 125, 82, .22);
+  animation: smLegendDotPulse calc(1.8s / var(--illust-speed, 1)) ease-in-out infinite;
+}
+.illust-swatch-static {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+  background: var(--sm-hema, #4a3f8f);
+}
+@keyframes smLegendDotPulse {
+  0%, 100% { transform: scale(1); opacity: 1; }
+  50% { transform: scale(1.22); opacity: .72; }
+}
+
+/* ---- Dark mode ([data-bs-theme="dark"]) — strict WCAG AA+ contrast (#16141f on dark solid accents) ---- */
+[data-bs-theme="dark"] .illust-enhance-btn {
+  background: rgba(239, 134, 168, .12);
+  border-color: rgba(239, 134, 168, .34);
+  color: var(--sm-eosin, #ef86a8);
+}
+[data-bs-theme="dark"] .illust-enhance-btn:hover {
+  background: rgba(239, 134, 168, .22);
+  border-color: var(--sm-eosin, #ef86a8);
+}
+[data-bs-theme="dark"] .illust-mode-bar {
+  background: linear-gradient(180deg, #272336 0%, #201c2d 100%);
+  border-bottom-color: rgba(220, 204, 178, .14);
+}
+[data-bs-theme="dark"] .diagram.sketch .illust-mode-bar,
+[data-bs-theme="dark"] .diagram.sketch .illust-speed-bar,
+[data-bs-theme="dark"] .diagram.sketch .illust-legend-card {
+  background: #231f30;
+  border-color: rgba(220, 204, 178, .18);
+}
+[data-bs-theme="dark"] .illust-mode-btn {
+  background: var(--sm-panel, #1e1b2a);
+  border-color: var(--sm-rule, #2f2b40);
+  color: var(--sm-ink, #ecebf3);
+}
+[data-bs-theme="dark"] .illust-mode-btn:hover {
+  background: var(--sm-hema-soft, #2a2542);
+  border-color: var(--sm-hema, #a99cf0);
+}
+[data-bs-theme="dark"] .illust-mode-btn.active {
+  background: var(--sm-hema, #a99cf0);
+  border-color: var(--sm-hema, #a99cf0);
+  color: #16141f;
+  box-shadow: 0 2px 10px rgba(169, 156, 240, .28);
+}
+[data-bs-theme="dark"] .illust-mode-btn.tone-normal.active {
+  background: var(--sm-green, #74c79a);
+  border-color: var(--sm-green, #74c79a);
+  color: #16141f;
+}
+[data-bs-theme="dark"] .illust-mode-btn.tone-pathology.active {
+  background: var(--sm-eosin, #ef86a8);
+  border-color: var(--sm-eosin, #ef86a8);
+  color: #16141f;
+}
+[data-bs-theme="dark"] .illust-mode-btn.tone-drug.active {
+  background: var(--sm-anchor, #7db6e0);
+  border-color: var(--sm-anchor, #7db6e0);
+  color: #16141f;
+}
+[data-bs-theme="dark"] .illust-mode-btn.tone-accent.active {
+  background: var(--sm-amber, #e5b04e);
+  border-color: var(--sm-amber, #e5b04e);
+  color: #16141f;
+}
+[data-bs-theme="dark"] .illust-metric-chip {
+  background: var(--sm-panel, #1e1b2a);
+  border-color: var(--sm-rule, #2f2b40);
+  color: var(--sm-ink, #ecebf3);
+}
+[data-bs-theme="dark"] .illust-metric-chip span { color: var(--sm-muted, #a4a0b8); }
+[data-bs-theme="dark"] .illust-metric-chip b { color: var(--sm-ink, #ecebf3); }
+
+[data-bs-theme="dark"] .illust-speed-bar {
+  background: #221e2f;
+  border-top-color: rgba(220, 204, 178, .12);
+}
+[data-bs-theme="dark"] .illust-speed-label { color: var(--sm-muted, #a4a0b8); }
+[data-bs-theme="dark"] .illust-speed-btn {
+  background: var(--sm-panel, #1e1b2a);
+  border-color: var(--sm-rule, #2f2b40);
+  color: var(--sm-ink, #ecebf3);
+}
+[data-bs-theme="dark"] .illust-speed-btn:hover {
+  background: var(--sm-hema-soft, #2a2542);
+  border-color: var(--sm-hema, #a99cf0);
+}
+[data-bs-theme="dark"] .illust-speed-btn.active {
+  background: var(--sm-hema, #a99cf0);
+  border-color: var(--sm-hema, #a99cf0);
+  color: #16141f;
+}
+
+[data-bs-theme="dark"] .illust-legend-card {
+  background: #201c2c;
+  border-top-color: rgba(220, 204, 178, .12);
+}
+[data-bs-theme="dark"] .illust-legend-title { color: var(--sm-hema, #a99cf0); }
+[data-bs-theme="dark"] .illust-legend-group {
+  background: var(--sm-panel, #1e1b2a);
+  border-color: var(--sm-rule, #2f2b40);
+}
+[data-bs-theme="dark"] .illust-legend-col-head { color: var(--sm-muted, #a4a0b8); }
+[data-bs-theme="dark"] .illust-legend-item { color: var(--sm-ink, #ecebf3); }
+[data-bs-theme="dark"] .illust-spotlight-btn {
+  background: var(--sm-green-soft, #16301f);
+  border-color: rgba(116, 199, 154, .36);
+  color: var(--sm-green, #74c79a);
+}
+[data-bs-theme="dark"] .illust-spotlight-btn:hover {
+  border-color: var(--sm-green, #74c79a);
+}
+[data-bs-theme="dark"] .illust-spotlight-btn.active {
+  background: var(--sm-green, #74c79a);
+  border-color: var(--sm-green, #74c79a);
+  color: #16141f;
+}
+
+/* ---- Mobile responsiveness (<= 640px): zero ellipsis truncation ---- */
+@media (max-width: 640px) {
+  .illust-mode-bar,
+  .illust-speed-bar,
+  .illust-legend-card {
+    padding: 8px 10px;
+  }
+  .illust-legend-groups {
+    grid-template-columns: 1fr;
+  }
+  .illust-mode-btn,
+  .illust-metric-chip,
+  .illust-legend-item,
+  .illust-legend-label,
+  .illust-spotlight-btn,
+  .illust-enhance-btn {
+    white-space: normal;
+    overflow: visible;
+    text-overflow: clip;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .diagram.netter.has-motion:not(.motion-user-play) svg [data-motion],
   .diagram.netter.has-motion:not(.motion-user-play) svg .sm-flow-line,
   #diagramFull.has-motion:not(.motion-user-play) svg [data-motion],
-  #diagramFull.has-motion:not(.motion-user-play) svg .sm-flow-line {
+  #diagramFull.has-motion:not(.motion-user-play) svg .sm-flow-line,
+  .illust-swatch-moving {
     animation-play-state: paused !important;
     animation: none !important;
   }
 }
 @media print {
   .diagram.netter svg [data-motion],
-  .diagram.netter svg .sm-flow-line {
+  .diagram.netter svg .sm-flow-line,
+  .illust-swatch-moving {
     animation: none !important;
+  }
+  .illust-mode-bar,
+  .illust-speed-bar,
+  .illust-spotlight-btn {
+    display: none !important;
   }
 }

@@ -225,4 +225,41 @@ Shape: {"title":"...","levels":[{"level":"patient","summary":"one sentence","ste
   };
 }
 
-export const TOOL_TASKS = { pairs: buildPairsRequest, sim: buildSimRequest, dialogue: buildDialogueRequest, ecg: buildEcgRequest, physio: buildPhysioRequest, calc: buildCalcRequest, mech: buildMechRequest };
+/* ------------------------------------------------------------------ imaging & auscultation diagnostics */
+const DIAGNOSTIC_MODALITIES = {
+  any: 'any high-yield Chest X-Ray, Head CT, Abdominal X-Ray, heart murmur, or lung sound',
+  cxr: 'Chest X-Ray (CXR)',
+  'head-ct': 'Head CT (non-contrast or contrast)',
+  'abdo-xr': 'Abdominal X-Ray (AXR)',
+  murmur: 'Cardiac Auscultation / Heart Murmur',
+  lung: 'Pulmonary Auscultation / Lung Sound',
+};
+
+export function buildDiagnosticsRequest(body = {}) {
+  const b = body && typeof body === 'object' ? body : {};
+  const exam = examOf(b.exam);
+  const rawMod = String(b.modality || 'any').toLowerCase().trim();
+  const modalityKey = DIAGNOSTIC_MODALITIES[rawMod] ? rawMod : 'any';
+  const modalityLabel = DIAGNOSTIC_MODALITIES[modalityKey];
+  const focus = line(b.focus, 140) || 'any high-yield radiology finding, heart murmur, or lung sound tested on the exam';
+  const avoid = (Array.isArray(b.avoid) ? b.avoid : []).slice(-20).map((x) => line(x, 80)).filter(Boolean);
+  return {
+    system: `You write interactive USMLE imaging and bedside auscultation diagnostic cases for ${EXAMS[exam].label}.
+${ACCURACY}
+Rules:
+- Modality requested: ${modalityLabel}. Set "modality" in your JSON to one of: "cxr", "head-ct", "abdo-xr", "murmur", or "lung".
+- Write a realistic 2–4 sentence clinical vignette with patient context and exam/imaging setup WITHOUT spoiling the diagnosis.
+- Write "finding_cue" as an objective bedside/radiographic description of what is seen on the film or heard through the stethoscope BEFORE naming the diagnosis.
+- Provide 4 or 5 plausible USMLE options in "choices" (including classic look-alikes) with "correct" as the 0-based index of the single best answer.
+- Include 3–6 specific "landmarks" (radiographic landmarks or acoustic features): set "guided": true for objective clues safe to inspect before answering, and "guided": false for diagnostic hallmarks revealed after answering.
+- For heart murmurs (and when relevant to cardiopulmonary auscultation), include 3–4 accurate bedside "maneuvers" (Squatting, Valsalva, Handgrip, Inspiration) with exact hemodynamic effect and 1-sentence physiological reason; for pure imaging cases where bedside maneuvers do not apply, you may return an empty "maneuvers" array [].
+- Explain in plain everyday English FIRST ("plain_english") what is physically happening before jargon, then give pathophysiology ("mechanism"), #1 look-alike discriminator ("lookalike"), immediate/definitive management ("management"), and a crisp 1-sentence exam pearl ("high_yield").
+${JSON_ONLY}
+Shape: {"modality":"cxr | head-ct | abdo-xr | murmur | lung","title":"<short neutral case header without giving away the answer>","answer":"<exact diagnosis / finding / murmur / lung sound>","vignette":"<2–4 sentence USMLE vignette, no spoiler>","finding_cue":"<objective film or auscultation finding before naming the diagnosis>","question":"<e.g. Which of the following is the most likely diagnosis?>","choices":["<4 or 5 plausible USMLE options>"],"correct":0,"landmarks":[{"name":"<landmark or acoustic feature>","detail":"<what you notice and why it matters>","guided":true}],"maneuvers":[{"maneuver":"Squatting | Valsalva | Handgrip | Inspiration","effect":"Louder | Softer | Unchanged | Earlier click | Later click","why":"<1-sentence hemodynamic reason>"}],"plain_english":"<2–3 plain everyday sentences before jargon>","mechanism":"<3–4 sentences explaining the pathophysiology>","lookalike":"<1–2 sentences contrasting the #1 look-alike and pivot feature>","management":"<1–2 sentences on immediate next step / definitive management>","high_yield":"<one-sentence USMLE takeaway>"}`,
+    messages: [{ role: 'user', content: `Write one diagnostic case.\nModality: ${modalityLabel}\nFocus: ${focus}.${avoid.length ? `\nRecently practised (choose something different): ${avoid.join('; ')}` : ''}` }],
+    maxTokens: 4500,
+    temperature: 0.75,
+  };
+}
+
+export const TOOL_TASKS = { pairs: buildPairsRequest, sim: buildSimRequest, dialogue: buildDialogueRequest, ecg: buildEcgRequest, physio: buildPhysioRequest, calc: buildCalcRequest, mech: buildMechRequest, diagnostics: buildDiagnosticsRequest };

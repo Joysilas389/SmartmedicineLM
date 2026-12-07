@@ -15,6 +15,7 @@ import { startBankBlock } from './questions.js';
 import { composeAndSend, startBooklet } from './chat.js';
 import { renderMessage } from './render.js';
 import { buildCloze } from './notebook-pure.js';
+import { analyzeErrorDna, classifyAttemptDna, buildDiscriminatorCards, buildVisualRemediationPrompt, renderErrorDnaCard, wireErrorDnaCard } from './error-dna.js';
 export { buildCloze };
 
 let tab = 'mistakes';
@@ -69,9 +70,31 @@ export async function openMistakes() {
   return out.sort((a, b) => b.at - a.at);
 }
 
+async function saveErrorDnaCards(misses, questions) {
+  const generated = buildDiscriminatorCards(misses, questions);
+  if (!generated.length) return toast('No open mistakes available to build discriminator cards.', 'warning');
+  const byConcept = new Map();
+  for (const c of generated) {
+    const key = `${c.concept || ''}||${c.system || ''}`;
+    if (!byConcept.has(key)) byConcept.set(key, { concept: c.concept || '', system: c.system || '', list: [] });
+    byConcept.get(key).list.push(c);
+  }
+  let added = 0;
+  for (const g of byConcept.values()) {
+    added += await addCards(g.list, { concept: g.concept, topic: g.concept, system: g.system, source: 'error-dna' });
+  }
+  toast(
+    added
+      ? `Added ${added} Error-DNA discriminator card${added === 1 ? '' : 's'} to your FSRS deck.`
+      : 'Those discriminator cards are already in your deck.',
+    added ? 'success' : 'dark',
+    3000,
+  );
+}
+
 async function renderMistakes(body) {
-  const misses = await openMistakes();
-  const lost = (await db.all('messages')).filter((m) => m.rating === 'lost');
+  const [misses, attempts, allMessages] = await Promise.all([openMistakes(), db.all('attempts'), db.all('messages')]);
+  const lost = allMessages.filter((m) => m.rating === 'lost');
   if (!misses.length && !lost.length) {
     body.innerHTML = `<div class="empty-block"><i class="bi bi-emoji-smile"></i><p class="mb-1 fw-semibold">No open mistakes</p><p class="mb-0">Missed questions and lessons you rated "Lost me" collect here until you get them right.</p></div>`;
     return;
@@ -84,13 +107,23 @@ async function renderMistakes(body) {
   }
   const questions = new Map();
   for (const a of misses) questions.set(a.questionId, await db.get('questions', a.questionId));
+  const dna = analyzeErrorDna({
+    attempts,
+    questions: [...questions.values()].filter(Boolean),
+    openMisses: misses,
+    lostMessages: lost,
+  });
+  const missesByQid = new Map(misses.map((a) => [a.questionId, a]));
+
   body.innerHTML = `
-    ${misses.length ? `<div class="nb-actions"><button class="btn btn-primary btn-sm" data-retest="all"><i class="bi bi-arrow-repeat me-1"></i>Re-test all ${misses.length}</button>
-      <button class="btn btn-outline-primary btn-sm" data-repair="1" title="An illustrated page for each missed question, built around the option that caught you"><i class="bi bi-bandaid me-1"></i>Repair booklet (${Math.min(misses.length, REPAIR_MAX)} page${Math.min(misses.length, REPAIR_MAX) === 1 ? '' : 's'})</button></div>` : ''}
+    <div id="nbErrorDna" class="mb-3">${renderErrorDnaCard(dna, { compact: true, title: 'Error-DNA Root-Cause Coach' })}</div>
+    ${misses.length ? `<div class="nb-actions"><button type="button" class="btn btn-primary btn-sm" data-retest="all"><i class="bi bi-arrow-repeat me-1"></i>Re-test all ${misses.length}</button>
+      <button type="button" class="btn btn-outline-primary btn-sm" data-edna-cards="1" title="Build offline FSRS contrast cards from your missed questions"><i class="bi bi-stack me-1"></i>Discriminator flashcards</button>
+      <button type="button" class="btn btn-outline-primary btn-sm" data-repair="1" title="An illustrated page for each missed question, built around the option that caught you"><i class="bi bi-bandaid me-1"></i>Repair booklet (${Math.min(misses.length, REPAIR_MAX)} page${Math.min(misses.length, REPAIR_MAX) === 1 ? '' : 's'})</button></div>` : ''}
     ${[...groups.entries()]
       .map(
         ([k, list]) => `<section class="nb-group"><h3 class="section-title">${escapeHtml(ERROR_TYPES[k]?.label || 'Not yet classified')} <small class="text-body-secondary fw-normal">${list.length}</small>
-          <button class="btn btn-sm btn-link ms-1" data-retest="${k}">Re-test these</button></h3>
+          <button type="button" class="btn btn-sm btn-link ms-1" data-retest="${escapeHtml(k)}">Re-test these</button></h3>
           ${list
             .map((a) => {
               const q = questions.get(a.questionId);
@@ -99,20 +132,50 @@ async function renderMistakes(body) {
               const mine = q.options?.find((o) => o.id === a.chosen);
               return `<div class="nb-item"><b>${escapeHtml(q.concept)}</b><p class="mb-1 small">${escapeHtml(q.stem.slice(0, 180))}…</p>
                 <div class="small"><span class="text-danger">You: ${escapeHtml(mine?.text || '—')}</span> · <span class="text-success">Answer: ${escapeHtml(right?.text || '')}</span></div>
-                <div class="small text-body-secondary">${formatDate(a.at)}</div></div>`;
+                <div class="d-flex flex-wrap align-items-center gap-2 mt-1"><span class="small text-body-secondary">${formatDate(a.at)}</span>
+                  <button type="button" class="btn btn-sm btn-outline-primary py-0 px-2" data-edna-item-visual="${escapeHtml(a.questionId)}"><i class="bi bi-stars me-1"></i>Live visual</button></div></div>`;
             })
             .join('')}</section>`
       )
       .join('')}
     ${lost.length ? `<section class="nb-group"><h3 class="section-title">Lessons that lost you <small class="text-body-secondary fw-normal">${lost.length}</small></h3>
-      ${lost.map((m) => `<div class="nb-item"><b>${escapeHtml(m.concept || 'Lesson')}</b><div><button class="btn btn-sm btn-outline-primary mt-1" data-relearn="${escapeHtml(m.concept || '')}">Explain it differently</button> <a class="btn btn-sm btn-link mt-1" href="#/chat/${m.chatId}">Open lesson</a></div></div>`).join('')}</section>` : ''}`;
+      ${lost.map((m) => `<div class="nb-item"><b>${escapeHtml(m.concept || 'Lesson')}</b><div><button type="button" class="btn btn-sm btn-outline-primary mt-1" data-relearn="${escapeHtml(m.concept || '')}">Explain it differently</button> <a class="btn btn-sm btn-link mt-1" href="#/chat/${escapeHtml(m.chatId)}">Open lesson</a></div></div>`).join('')}</section>` : ''}`;
+
+  wireErrorDnaCard($('#nbErrorDna', body), dna, {
+    onVisual: (prompt) => composeAndSend(prompt),
+    onMakeCards: () => saveErrorDnaCards(misses, questions),
+    onRetest: () => startBankBlock([...new Set(misses.map((a) => a.questionId))].slice(0, 20), 'Error-DNA mistake re-test', 'tutor'),
+    onNavigate: (href) => {
+      location.hash = href;
+    },
+  });
+
   $$('[data-retest]', body).forEach((b) =>
     b.addEventListener('click', () => {
       const pickFrom = b.dataset.retest === 'all' ? misses : groups.get(b.dataset.retest) || [];
       startBankBlock([...new Set(pickFrom.map((a) => a.questionId))], 'Mistake re-test', 'tutor');
     })
   );
+  $('[data-edna-cards]', body)?.addEventListener('click', () => saveErrorDnaCards(misses, questions));
   $('[data-repair]', body)?.addEventListener('click', () => startRepairBooklet(misses, questions));
+  $$('[data-edna-item-visual]', body).forEach((b) =>
+    b.addEventListener('click', () => {
+      const qid = b.dataset.ednaItemVisual;
+      const a = missesByQid.get(qid);
+      const q = questions.get(qid);
+      const right = q?.options?.find((o) => o.correct);
+      const mine = q?.options?.find((o) => o.id === a?.chosen);
+      const archetype = classifyAttemptDna(a, q, { rushSeconds: dna.rushSeconds });
+      composeAndSend(
+        buildVisualRemediationPrompt({
+          concept: q?.concept || a?.concept || '',
+          chosenText: mine?.text || '',
+          correctText: right?.text || '',
+          archetype,
+        }),
+      );
+    })
+  );
   $$('[data-relearn]', body).forEach((b) => b.addEventListener('click', () => composeAndSend(`I didn't understand ${b.dataset.relearn} the first time. Explain it differently, from first principles, one step at a time.`)));
 }
 

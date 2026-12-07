@@ -890,7 +890,7 @@ function renderCardiacTamponadeSvg({ mode = 'inspiration', step = 3, paused = fa
     <line x1="566" y1="${bpY(100)}" x2="764" y2="${bpY(100)}" stroke="var(--mlab-rule)" stroke-width="1" stroke-dasharray="3 3"/>
     <line x1="566" y1="${bpY(80)}" x2="764" y2="${bpY(80)}" stroke="var(--mlab-rule)" stroke-width="1" stroke-dasharray="3 3"/>
     <path d="${wavePath}" fill="none" stroke="${badgeColor}" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>
-    <text x="666" y="214" text-anchor="middle" font-size="10.5" font-weight="800" fill="${badgeColor}">${isNormal ? 'ΔSBP = 4 mmHg (Normal <10)' : 'ΔSBP = 22 mmHg (>10 = Pulsus Paradoxus!)'}</text>
+    <text x="666" y="214" text-anchor="middle" font-size="10.5" font-weight="800" fill="${badgeColor}">${isNormal ? 'ΔSBP = 4 mmHg (Normal &lt;10)' : 'ΔSBP = 22 mmHg (&gt;10 = Pulsus Paradoxus!)'}</text>
 
     <!-- Live Hemodynamics Readout -->
     <rect x="562" y="236" width="208" height="172" rx="11" fill="var(--mlab-surface-2)" stroke="var(--mlab-rule)" stroke-width="1"/>
@@ -1271,6 +1271,137 @@ export const MOTION_SCENES = [
       { short: '4. Clinical Effect', caption: 'Read the intracellular vs. blood compartment changes below — zero memorisation needed when you can see the gates!' },
     ],
     renderSvg: renderIonDrugCellSvg,
+  },
+  {
+    id: 'nephron-diuretics',
+    title: 'Nephron Diuretics & Segment Transporters',
+    shortTitle: 'Nephron & Diuretics',
+    discipline: 'Renal · Pharmacology',
+    icon: 'bi-funnel',
+    tagline: 'Spot every diuretic site along the nephron — and watch Na⁺, K⁺, Cl⁻, Ca²⁺, HCO₃⁻, and blood pH shift live.',
+    plainEnglish:
+      'Think of the nephron as a four-station salt-recycling assembly line: the PCT recycles bicarbonate (blocked by Acetazolamide → metabolic acidosis), the Thick Ascending Limb pulls in salt and drives calcium back into blood (blocked by Loop diuretics → "Loops Lose Calcium" + alkalosis), the DCT reabsorbs salt while swapping calcium into blood (blocked by Thiazides → hypercalcemia + alkalosis), and the Collecting Duct trades Na⁺ for K⁺ and H⁺ (blocked by K⁺-sparing diuretics → hyperkalemia + acidosis)!',
+    usmleTakeaway:
+      'Acetazolamide (PCT CA-i) → NAGMA (bicarbonaturia, hypokalemia). Loop diuretics (TAL NKCC2-i) → hypokalemia, hypocalcemia, hypomagnesemia, contraction metabolic alkalosis, ototoxicity. Thiazides (DCT NCC-i) → hypokalemia, HYPERcalcemia, hyperuricemia, hyperglycemia, metabolic alkalosis. K⁺-sparing (CD ENaC / Aldo-R blockers) → HYPERkalemia & metabolic acidosis.',
+    askPrompt:
+      'Explain all five nephron diuretic classes (Acetazolamide, Loop, Thiazide, K+-sparing, Mannitol) with an interactive multi-mode SVG diagram showing each nephron segment transporter, moving Na+/K+/Cl-/Ca2+/HCO3-/H+ ions, and acid-base outcomes.',
+    hasSlider: false,
+    defaultMode: 'loop',
+    defaultStep: 3,
+    legend: {
+      moving: [
+        { label: 'Na⁺ & Cl⁻ Salt Flux (reabsorbed vs wasted)', color: '#c2410c' },
+        { label: 'K⁺, Ca²⁺ & HCO₃⁻ / H⁺ Electrolyte Shifts', color: '#0f766e' },
+        { label: 'H₂O Urine Flow & Active Diuretic Blockade', color: '#2563eb' },
+      ],
+      static: [
+        { label: 'Glomerulus & Nephron Tubular Segments (PCT–CD)', color: '#64748b' },
+        { label: 'Segment Transporters (CA/NHE3, NKCC2, NCC, ENaC)', color: '#4a3f8f' },
+        { label: 'Serum & Urine Telemetry Monitor', color: '#1d6f44' },
+      ],
+    },
+    modes: [
+      {
+        id: 'normal',
+        label: 'Normal Nephron',
+        tone: 'ok',
+        summary: 'PCT reabsorbs 65% Na⁺ & 85% HCO₃⁻; TAL reabsorbs 25% Na⁺ + paracellular Ca²⁺; DCT reabsorbs 5–8% Na⁺; Collecting Duct fine-tunes K⁺/H⁺.',
+      },
+      {
+        id: 'acetazolamide',
+        label: 'Acetazolamide (PCT · CA-i)',
+        tone: 'warn',
+        summary: 'Inhibits carbonic anhydrase in PCT → HCO₃⁻ & Na⁺ spill into urine → urine pH rises while blood develops hyperchloremic NAGMA!',
+      },
+      {
+        id: 'loop',
+        label: 'Furosemide (TAL · NKCC2-i)',
+        tone: 'bad',
+        summary: 'Blocks NKCC2 in TAL → destroys lumen (+) potential → massive Na⁺/H₂O diuresis + Ca²⁺ & Mg²⁺ loss + hypokalemic metabolic alkalosis!',
+      },
+      {
+        id: 'thiazide',
+        label: 'HCTZ (DCT · NCC-i)',
+        tone: 'treat',
+        summary: 'Blocks NCC in early DCT → boosts basolateral Na⁺/Ca²⁺ exchange → SAVES Ca²⁺ (hypercalcemia, prevents stones) + hypokalemic metabolic alkalosis.',
+      },
+      {
+        id: 'k-sparing',
+        label: 'Spironolactone / Amiloride (CD)',
+        tone: 'ok',
+        summary: 'Blocks Aldosterone receptor or ENaC in Collecting Duct → stops K⁺ & H⁺ secretion → HYPERkalemia + non-anion gap metabolic acidosis!',
+      },
+    ],
+    steps: [
+      { short: '1. Filtration', caption: 'Plasma filters at the glomerulus into Bowman’s capsule carrying Na⁺, Cl⁻, K⁺, Ca²⁺, HCO₃⁻, and H₂O down the tubular lumen.' },
+      { short: '2. Segment Target', caption: 'Switch diuretic modes above to spotlight the exact nephron segment and dock the drug onto CA/NHE3, NKCC2, NCC, or ENaC.' },
+      { short: '3. Ion & Acid-Base Shift', caption: 'Watch labelled Na⁺, K⁺, Cl⁻, Ca²⁺, HCO₃⁻, and H⁺ ions either cross back into blood or wash downstream into urine!' },
+      { short: '4. Serum & Urine Outcome', caption: 'Check the right-hand telemetry panel for exact serum K⁺, serum Ca²⁺, blood pH, and signature USMLE clinical pearl.' },
+    ],
+    renderSvg: renderNephronDiureticsSvg,
+  },
+  {
+    id: 'cardiac-cycle',
+    title: 'Cardiac Cycle, Wiggers Curves & Valve Sounds',
+    shortTitle: 'Cardiac Cycle (Wiggers)',
+    discipline: 'Cardiology · Physiology',
+    icon: 'bi-activity',
+    tagline: 'Step through all 5 Wiggers phases and watch pressure curves, mitral/aortic valves, and S1/S2/S3/S4 align in real time.',
+    plainEnglish:
+      'Every heartbeat is a simple pressure race between three rooms: Left Atrium (LA), Left Ventricle (LV), and Aorta. Blood only flows from higher pressure to lower pressure, and valves slam shut the instant pressure flips! When LV pressure rises above LA pressure, the Mitral valve slams shut = S1 ("lub"). When LV pressure climbs above Aortic pressure, the Aortic valve pops open and blood ejects. When LV relaxes below Aortic pressure, the Aortic valve slams shut = S2 ("dub") — leaving the dicrotic notch!',
+    usmleTakeaway:
+      'S1 = Mitral/Tricuspid closure (start of isovolumetric contraction). S2 = Aortic/Pulmonic closure (start of isovolumetric relaxation, dicrotic notch). S3 = rapid ventricular filling in volume overload (systolic HF, MR). S4 = atrial kick against a stiff non-compliant ventricle (LVH, AS, diastolic HF).',
+    askPrompt:
+      'Explain the Cardiac Cycle Wiggers diagram (Aortic, LV, and LA pressure curves with a/c/v waves, S1/S2/S3/S4, valve openings/closures) across Normal, Aortic Stenosis, Mitral Regurgitation, and Heart Failure with an interactive multi-mode SVG diagram.',
+    hasSlider: false,
+    defaultMode: 'normal',
+    defaultStep: 2,
+    legend: {
+      moving: [
+        { label: 'Active Phase Cursor & Blood Flow Jet', color: '#dc2626' },
+        { label: 'LV & Aortic Pressure Trace Dynamics', color: '#2563eb' },
+        { label: 'Opening / Closing Mitral & Aortic Leaflets', color: '#d97706' },
+      ],
+      static: [
+        { label: 'Wiggers Pressure Grid & S1 / S2 Reference', color: '#64748b' },
+        { label: 'Left Atrium, Left Ventricle & Aortic Root', color: '#8f3d52' },
+        { label: 'Live Hemodynamics & Heart Sound Readout', color: '#4a3f8f' },
+      ],
+    },
+    modes: [
+      {
+        id: 'normal',
+        label: 'Normal Cardiac Cycle',
+        tone: 'ok',
+        summary: 'LV peaks at ~120 mmHg matching Aorta (zero gradient); crisp S1 & S2; normal LVEDP ~8 mmHg.',
+      },
+      {
+        id: 'aortic-stenosis',
+        label: 'Aortic Stenosis (LV–Ao Gradient)',
+        tone: 'bad',
+        summary: 'LV pressure spikes to 180 mmHg while Aortic pressure lags at 110 mmHg (70 mmHg systolic gradient!) + crescendo–decrescendo murmur + S4.',
+      },
+      {
+        id: 'mitral-regurg',
+        label: 'Mitral Regurgitation (Tall V Wave)',
+        tone: 'warn',
+        summary: 'Blood leaks back into LA during systole → giant LA "v" wave, holosystolic murmur, NO true isovolumetric contraction, and S3 in diastole!',
+      },
+      {
+        id: 'heart-failure',
+        label: 'Systolic HF (S3 + High LVEDP)',
+        tone: 'bad',
+        summary: 'Weak dilated LV ejects poorly (low systolic peak, high residual volume) → elevated LVEDP (24 mmHg) + prominent S3 gallop during rapid filling!',
+      },
+    ],
+    steps: [
+      { short: '1. Atrial Kick', caption: 'LA contracts ("a" wave) topping off the final ~20% of LV filling. Mitral valve is OPEN, Aortic valve CLOSED (S4 if LV is stiff!).' },
+      { short: '2. Isovol. Contraction', caption: 'LV pressure rockets above LA → Mitral valve slams shut = S1 ("lub"). Both valves are CLOSED while LV builds pressure!' },
+      { short: '3. Ventricular Ejection', caption: 'LV pressure exceeds Aorta → Aortic valve opens wide and blood surges into systemic circulation (watch the AS gradient or MR backflow!).' },
+      { short: '4. Isovol. Relaxation', caption: 'LV pressure drops below Aorta → Aortic valve snaps shut = S2 ("dub") creating the dicrotic notch. Both valves CLOSED while LV relaxes.' },
+      { short: '5. Rapid Filling', caption: 'LV pressure falls below LA → Mitral valve swings open and blood rushes passively into LV (produces S3 gallop in volume-overloaded HF/MR!).' },
+    ],
+    renderSvg: renderCardiacCycleSvg,
   },
 ];
 
@@ -1782,6 +1913,368 @@ function renderStarlingPerfusionSvg({ mode = 'normal', step = 3, paused = false 
   </svg>`;
 }
 
+function renderNephronDiureticsSvg({ mode = 'loop', step = 3, paused = false }) {
+  const isNormal = mode === 'normal';
+  const isAceta = mode === 'acetazolamide';
+  const isLoop = mode === 'loop';
+  const isThiaz = mode === 'thiazide';
+  const isKspar = mode === 'k-sparing';
+  const showTarget = step >= 1 && !isNormal;
+  const showIons = step >= 2;
+
+  const meta = {
+    normal: {
+      badge: 'NORMAL NEPHRON · BALANCED',
+      color: 'var(--mlab-green)',
+      bg: 'var(--mlab-green-bg)',
+      serumK: '4.1 mEq/L (Normal)',
+      serumCa: '9.4 mg/dL (Normal)',
+      bloodPh: '7.40 (Balanced)',
+      urineOut: '1.5 L/day · Normal Na⁺',
+      pearl: 'PCT 65% Na⁺ · TAL 25% · DCT 6% · CD 3%',
+      spotX: 0, spotY: 0,
+    },
+    acetazolamide: {
+      badge: 'ACETAZOLAMIDE · PCT CA-i',
+      color: 'var(--mlab-amber)',
+      bg: 'var(--mlab-amber-bg)',
+      serumK: '↓ Hypokalemia',
+      serumCa: 'Normal Ca²⁺',
+      bloodPh: '↓ Acidosis (NAGMA)',
+      urineOut: '↑ Alkaline urine (↑ HCO₃⁻)',
+      pearl: 'Glaucoma, altitude sickness, IIH',
+      spotX: 196, spotY: 146,
+    },
+    loop: {
+      badge: 'FUROSEMIDE · TAL NKCC2-i',
+      color: 'var(--mlab-eosin)',
+      bg: 'var(--mlab-eosin-bg)',
+      serumK: '↓↓ Hypokalemia',
+      serumCa: '↓ Hypocalcemia ("Loops Lose")',
+      bloodPh: '↑ Contraction Alkalosis',
+      urineOut: '↑↑↑ Massive Na⁺/H₂O/Ca²⁺ loss',
+      pearl: 'Edema (CHF/cirrhosis), ototoxicity',
+      spotX: 294, spotY: 256,
+    },
+    thiazide: {
+      badge: 'HCTZ · DCT NCC-i',
+      color: 'var(--mlab-hema)',
+      bg: 'var(--mlab-hema-bg)',
+      serumK: '↓ Hypokalemia',
+      serumCa: '↑ HYPERcalcemia (saves Ca²⁺!)',
+      bloodPh: '↑ Metabolic Alkalosis',
+      urineOut: '↑ Moderate Na⁺/Cl⁻ loss',
+      pearl: 'HTN, Ca²⁺ kidney stones, nephrogenic DI',
+      spotX: 382, spotY: 138,
+    },
+    'k-sparing': {
+      badge: 'SPIRONOLACTONE / AMILORIDE · CD',
+      color: 'var(--mlab-green)',
+      bg: 'var(--mlab-green-bg)',
+      serumK: '↑↑ HYPERkalemia!',
+      serumCa: 'Normal Ca²⁺',
+      bloodPh: '↓ Acidosis (H⁺ retained)',
+      urineOut: 'Mild Na⁺ loss · K⁺ spared',
+      pearl: 'CHF mortality ↓, cirrhosis ascites, Conn',
+      spotX: 468, spotY: 236,
+    },
+  }[mode] || {
+    badge: 'NORMAL NEPHRON · BALANCED',
+    color: 'var(--mlab-green)',
+    bg: 'var(--mlab-green-bg)',
+    serumK: '4.1 mEq/L',
+    serumCa: '9.4 mg/dL',
+    bloodPh: '7.40',
+    urineOut: '1.5 L/day',
+    pearl: 'Segmental reabsorption',
+    spotX: 0, spotY: 0,
+  };
+
+  const ionDot = (x, y, label, fill, anim = 'mlab-anim-drift', delay = '0s') => `
+    <g class="${anim}" style="animation-delay:${delay}">
+      <circle cx="${x}" cy="${y}" r="12.5" fill="${fill}" stroke="#ffffff" stroke-width="1.4"/>
+      <text x="${x}" y="${y + 3.5}" text-anchor="middle" font-size="8.2" font-weight="800" fill="#ffffff">${label}</text>
+    </g>`;
+
+  const xMark = (x, y) => `
+    <g class="mlab-anim-pulse">
+      <circle cx="${x}" cy="${y}" r="13" fill="#dc2626" stroke="#ffffff" stroke-width="2"/>
+      <text x="${x}" y="${y + 4.5}" text-anchor="middle" font-size="13" font-weight="900" fill="#ffffff">✕</text>
+    </g>`;
+
+  const activeIons = showIons
+    ? isAceta
+      ? `${ionDot(176, 188, 'HCO₃⁻', '#0f766e', 'mlab-anim-bounce', '0s')}
+         ${ionDot(204, 214, 'Na⁺', '#c2410c', 'mlab-anim-drift', '0.2s')}
+         ${ionDot(454, 344, 'HCO₃⁻', '#0f766e', 'mlab-anim-wash', '0.35s')}
+         ${ionDot(484, 358, 'H₂O', '#2563eb', 'mlab-anim-wash', '0.5s')}`
+      : isLoop
+        ? `${ionDot(282, 212, 'Na⁺', '#c2410c', 'mlab-anim-bounce', '0s')}
+           ${ionDot(312, 224, 'Cl⁻', '#0f766e', 'mlab-anim-bounce', '0.2s')}
+           ${ionDot(314, 286, 'Ca²⁺', '#ca8a04', 'mlab-anim-wash', '0.35s')}
+           ${ionDot(456, 336, 'K⁺', '#6d28d9', 'mlab-anim-wash', '0.45s')}
+           ${ionDot(486, 358, 'H₂O', '#2563eb', 'mlab-anim-wash', '0.6s')}`
+        : isThiaz
+          ? `${ionDot(378, 178, 'Na⁺', '#c2410c', 'mlab-anim-bounce', '0s')}
+             ${ionDot(406, 178, 'Cl⁻', '#0f766e', 'mlab-anim-bounce', '0.2s')}
+             ${ionDot(352, 92, 'Ca²⁺', '#ca8a04', 'mlab-anim-drift', '0.3s')}
+             ${ionDot(468, 352, 'K⁺', '#6d28d9', 'mlab-anim-wash', '0.5s')}`
+          : isKspar
+            ? `${ionDot(434, 232, 'K⁺', '#6d28d9', 'mlab-anim-pulse', '0s')}
+               ${ionDot(434, 266, 'H⁺', '#b91c1c', 'mlab-anim-pulse', '0.25s')}
+               ${ionDot(484, 348, 'Na⁺', '#c2410c', 'mlab-anim-wash', '0.4s')}
+               ${ionDot(458, 362, 'H₂O', '#2563eb', 'mlab-anim-wash', '0.55s')}`
+            : `${ionDot(176, 114, 'Na⁺', '#c2410c', 'mlab-anim-drift', '0s')}
+               ${ionDot(212, 114, 'HCO₃⁻', '#0f766e', 'mlab-anim-drift', '0.2s')}
+               ${ionDot(326, 250, 'Ca²⁺', '#ca8a04', 'mlab-anim-drift', '0.35s')}
+               ${ionDot(422, 256, 'K⁺', '#6d28d9', 'mlab-anim-drift', '0.5s')}`
+    : '';
+
+  return `<svg viewBox="0 0 800 440" class="mlab-svg ${paused ? 'mlab-paused' : ''}" role="img" aria-label="Nephron diuretics and tubular segment transporters animation">
+    <defs>
+      <marker id="mlab-nd-arr" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="5.5" markerHeight="5.5" orient="auto">
+        <path d="M0 1 L9 5 L0 9 Z" fill="#2563eb"/>
+      </marker>
+    </defs>
+
+    <rect x="0" y="0" width="800" height="440" rx="16" fill="var(--mlab-bg)"/>
+
+    <!-- LEFT PANEL: Anatomical Looping Nephron -->
+    <rect x="16" y="16" width="516" height="408" rx="14" fill="var(--mlab-surface)" stroke="var(--mlab-rule)" stroke-width="1.2"/>
+    <text x="34" y="42" font-size="14" font-weight="800" fill="var(--mlab-ink)">Nephron Segments &amp; Diuretic Targets</text>
+    <rect x="292" y="25" width="228" height="24" rx="12" fill="${meta.bg}"/>
+    <text x="406" y="41" text-anchor="middle" font-size="10" font-weight="800" fill="${meta.color}">${escapeHtml(meta.badge)}</text>
+
+    <!-- Cortex vs Medulla subtle horizon -->
+    <line x1="28" y1="216" x2="520" y2="216" stroke="var(--mlab-rule)" stroke-width="1" stroke-dasharray="5 4"/>
+    <text x="34" y="209" font-size="9" font-weight="700" fill="var(--mlab-muted)">CORTEX</text>
+    <text x="34" y="230" font-size="9" font-weight="700" fill="var(--mlab-muted)">MEDULLA</text>
+
+    <!-- Active segment spotlight halo -->
+    ${showTarget && meta.spotX ? `<circle cx="${meta.spotX}" cy="${meta.spotY}" r="54" fill="${meta.bg}" stroke="${meta.color}" stroke-width="2" stroke-dasharray="5 3" class="mlab-anim-pulse"/>` : ''}
+
+    <!-- Glomerulus & Bowman's Capsule -->
+    <circle cx="88" cy="148" r="34" fill="var(--mlab-eosin-bg)" stroke="var(--mlab-eosin)" stroke-width="2.5"/>
+    <path d="M70 144 C78 128 98 128 104 146 C96 164 78 164 70 144 Z" fill="#dc2626" opacity="0.72"/>
+    <text x="88" y="196" text-anchor="middle" font-size="10" font-weight="800" fill="var(--mlab-ink)">Glomerulus</text>
+
+    <!-- Nephron Tubule Path (PCT -> Thin Descending -> TAL -> DCT -> Collecting Duct) -->
+    <path d="M122 148 C154 128 176 168 206 146 C224 132 230 166 230 208 L230 336 C230 364 294 364 294 336 L294 176 C294 134 336 124 382 142 C416 154 452 138 468 158 L468 378"
+          fill="none" stroke="var(--mlab-well-border)" stroke-width="24" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M122 148 C154 128 176 168 206 146 C224 132 230 166 230 208 L230 336 C230 364 294 364 294 336 L294 176 C294 134 336 124 382 142 C416 154 452 138 468 158 L468 378"
+          fill="none" stroke="var(--mlab-fluid-top)" stroke-width="18" stroke-linecap="round" stroke-linejoin="round"/>
+    <!-- Animated filtrate stream -->
+    <path d="M124 148 C154 128 176 168 206 146 C224 132 230 166 230 208 L230 336 C230 364 294 364 294 336 L294 176 C294 134 336 124 382 142 C416 154 452 138 468 158 L468 372"
+          fill="none" stroke="#2563eb" stroke-width="2.6" stroke-dasharray="7 6" class="mlab-anim-flow-dash" marker-end="url(#mlab-nd-arr)"/>
+
+    <!-- Segment Transporter Badges -->
+    <!-- PCT: CA / NHE3 -->
+    <rect x="148" y="84" width="96" height="26" rx="8" fill="${isAceta ? 'var(--mlab-amber-bg)' : 'var(--mlab-surface-2)'}" stroke="${isAceta ? 'var(--mlab-amber)' : 'var(--mlab-hema)'}" stroke-width="${isAceta ? '2' : '1.2'}"/>
+    <text x="196" y="100" text-anchor="middle" font-size="9.5" font-weight="800" fill="${isAceta ? 'var(--mlab-amber)' : 'var(--mlab-ink)'}">PCT · CA / NHE3</text>
+    ${showTarget && isAceta ? xMark(196, 146) : ''}
+
+    <!-- TAL: NKCC2 -->
+    <rect x="242" y="252" width="104" height="26" rx="8" fill="${isLoop ? 'var(--mlab-eosin-bg)' : 'var(--mlab-surface-2)'}" stroke="${isLoop ? 'var(--mlab-eosin)' : 'var(--mlab-hema)'}" stroke-width="${isLoop ? '2' : '1.2'}"/>
+    <text x="294" y="268" text-anchor="middle" font-size="9.5" font-weight="800" fill="${isLoop ? 'var(--mlab-eosin)' : 'var(--mlab-ink)'}">TAL · NKCC2</text>
+    ${showTarget && isLoop ? xMark(294, 240) : ''}
+
+    <!-- DCT: NCC -->
+    <rect x="334" y="84" width="96" height="26" rx="8" fill="${isThiaz ? 'var(--mlab-hema-bg)' : 'var(--mlab-surface-2)'}" stroke="${isThiaz ? 'var(--mlab-hema)' : 'var(--mlab-hema)'}" stroke-width="${isThiaz ? '2' : '1.2'}"/>
+    <text x="382" y="100" text-anchor="middle" font-size="9.5" font-weight="800" fill="${isThiaz ? 'var(--mlab-hema)' : 'var(--mlab-ink)'}">DCT · NCC</text>
+    ${showTarget && isThiaz ? xMark(382, 138) : ''}
+
+    <!-- Collecting Duct: ENaC / Aldo-R -->
+    <rect x="404" y="188" width="114" height="26" rx="8" fill="${isKspar ? 'var(--mlab-green-bg)' : 'var(--mlab-surface-2)'}" stroke="${isKspar ? 'var(--mlab-green)' : 'var(--mlab-hema)'}" stroke-width="${isKspar ? '2' : '1.2'}"/>
+    <text x="461" y="204" text-anchor="middle" font-size="9.2" font-weight="800" fill="${isKspar ? 'var(--mlab-green)' : 'var(--mlab-ink)'}">CD · ENaC / Aldo-R</text>
+    ${showTarget && isKspar ? xMark(468, 236) : ''}
+
+    <text x="262" y="384" text-anchor="middle" font-size="9.5" font-weight="700" fill="var(--mlab-muted)">Loop of Henle</text>
+    <text x="468" y="402" text-anchor="middle" font-size="10.5" font-weight="800" fill="var(--mlab-anchor)">URINE OUT ↓</text>
+
+    ${activeIons}
+
+    <!-- RIGHT PANEL: Live Serum & Urine Telemetry -->
+    <rect x="546" y="16" width="238" height="408" rx="14" fill="var(--mlab-surface)" stroke="var(--mlab-rule)" stroke-width="1.2"/>
+    <text x="562" y="42" font-size="13.5" font-weight="800" fill="var(--mlab-ink)">Serum &amp; Urine Telemetry</text>
+    <text x="562" y="59" font-size="10" fill="var(--mlab-muted)">Electrolyte &amp; acid-base shifts</text>
+
+    <rect x="560" y="74" width="210" height="62" rx="10" fill="var(--mlab-surface-2)" stroke="var(--mlab-rule)" stroke-width="1"/>
+    <text x="572" y="94" font-size="10" font-weight="700" fill="var(--mlab-muted)">SERUM POTASSIUM (K⁺)</text>
+    <text x="572" y="120" font-size="14" font-weight="800" fill="${isKspar ? 'var(--mlab-green)' : isNormal ? 'var(--mlab-ink)' : 'var(--mlab-eosin)'}">${escapeHtml(meta.serumK)}</text>
+
+    <rect x="560" y="148" width="210" height="62" rx="10" fill="var(--mlab-surface-2)" stroke="var(--mlab-rule)" stroke-width="1"/>
+    <text x="572" y="168" font-size="10" font-weight="700" fill="var(--mlab-muted)">SERUM CALCIUM (Ca²⁺)</text>
+    <text x="572" y="194" font-size="12.5" font-weight="800" fill="${isThiaz ? 'var(--mlab-hema)' : isLoop ? 'var(--mlab-eosin)' : 'var(--mlab-ink)'}">${escapeHtml(meta.serumCa)}</text>
+
+    <rect x="560" y="222" width="210" height="62" rx="10" fill="var(--mlab-surface-2)" stroke="var(--mlab-rule)" stroke-width="1"/>
+    <text x="572" y="242" font-size="10" font-weight="700" fill="var(--mlab-muted)">BLOOD ACID–BASE (pH)</text>
+    <text x="572" y="268" font-size="13" font-weight="800" fill="${isAceta || isKspar ? 'var(--mlab-amber)' : isLoop || isThiaz ? 'var(--mlab-hema)' : 'var(--mlab-green)'}">${escapeHtml(meta.bloodPh)}</text>
+
+    <rect x="560" y="296" width="210" height="112" rx="10" fill="${meta.bg}" stroke="${meta.color}" stroke-width="1.2"/>
+    <text x="572" y="317" font-size="10" font-weight="800" fill="${meta.color}">URINE OUTPUT &amp; PEARL</text>
+    <text x="572" y="340" font-size="11.5" font-weight="800" fill="var(--mlab-ink)">${escapeHtml(meta.urineOut)}</text>
+    <text x="572" y="366" font-size="10.2" font-weight="700" fill="var(--mlab-muted)">Board Signature:</text>
+    <text x="572" y="385" font-size="10.5" font-weight="700" fill="var(--mlab-ink)">${escapeHtml(meta.pearl)}</text>
+  </svg>`;
+}
+
+function renderCardiacCycleSvg({ mode = 'normal', step = 2, paused = false }) {
+  const isNormal = mode === 'normal';
+  const isAs = mode === 'aortic-stenosis';
+  const isMr = mode === 'mitral-regurg';
+  const isHf = mode === 'heart-failure';
+
+  // Phase cursor positions along Wiggers x-axis (x = 58 .. 494)
+  const phases = [
+    { x: 96, w: 68, name: 'Atrial Kick', mvOpen: true, avOpen: false, sound: isAs ? 'S4 (stiff LV)' : 'a wave' },
+    { x: 164, w: 58, name: 'Isovol. Contraction', mvOpen: false, avOpen: false, sound: 'S1 ("lub")' },
+    { x: 222, w: 102, name: 'Ventricular Ejection', mvOpen: false, avOpen: true, sound: isAs ? 'Harsh AS Diamond' : isMr ? 'MR Holosystolic' : 'Ejection' },
+    { x: 324, w: 58, name: 'Isovol. Relaxation', mvOpen: false, avOpen: false, sound: 'S2 ("dub")' },
+    { x: 382, w: 106, name: 'Rapid Filling', mvOpen: true, avOpen: false, sound: isHf || isMr ? 'S3 Gallop!' : 'Passive Filling' },
+  ];
+  const stepNum = Number(step);
+  const stepIdx = Number.isFinite(stepNum) ? Math.max(0, Math.min(phases.length - 1, Math.trunc(stepNum))) : 2;
+  const ph = phases[stepIdx];
+
+  // Y mapping on Wiggers plot: 0 mmHg -> y=276, 180 mmHg -> y=78
+  const py = (mmhg) => (276 - (mmhg / 180) * 198).toFixed(1);
+
+  // LV pressure curve
+  const lvPeak = isAs ? 176 : isHf ? 96 : isMr ? 114 : 122;
+  const lvedp = isHf ? 24 : isAs ? 16 : isMr ? 15 : 8;
+  const lvPath = `M58 ${py(lvedp - 2)} L116 ${py(lvedp)} L164 ${py(lvedp + 4)} L222 ${py(isAs ? 92 : 80)} Q274 ${py(lvPeak + 14)} 324 ${py(isAs ? 96 : 98)} L382 ${py(lvedp + 2)} Q434 ${py(lvedp - 3)} 490 ${py(lvedp - 1)}`;
+
+  // Aortic pressure curve (with dicrotic notch at S2 x=324)
+  const aoPeak = isAs ? 108 : isHf ? 94 : isMr ? 110 : 120;
+  const aoDias = isHf ? 66 : 78;
+  const aoPath = `M58 ${py(aoDias + 4)} L222 ${py(aoDias)} Q276 ${py(aoPeak + 6)} 324 ${py(aoPeak - 20)} L336 ${py(aoPeak - 12)} Q412 ${py(aoDias + 12)} 490 ${py(aoDias + 2)}`;
+
+  // LA pressure curve (a, c, v waves — giant v wave in MR!)
+  const vPeak = isMr ? 54 : isHf ? 28 : 14;
+  const aPeak = isAs ? 22 : isHf ? 26 : 12;
+  const laPath = `M58 ${py(8)} Q96 ${py(aPeak + 8)} 132 ${py(9)} Q176 ${py(14)} 214 ${py(8)} Q292 ${py(vPeak + 6)} 354 ${py(vPeak)} L398 ${py(isHf ? 20 : 7)} L490 ${py(isHf ? 22 : 8)}`;
+
+  const badge = isAs
+    ? { text: 'AORTIC STENOSIS · 70 mmHg GRADIENT', color: 'var(--mlab-eosin)', bg: 'var(--mlab-eosin-bg)', grad: '70 mmHg (Severe!)', murmur: 'Diamond systolic (R 2nd ICS)' }
+    : isMr
+      ? { text: 'MITRAL REGURG · GIANT LA V-WAVE', color: 'var(--mlab-amber)', bg: 'var(--mlab-amber-bg)', grad: '0 mmHg (LV → LA leak)', murmur: 'Holosystolic blowing (Apex)' }
+      : isHf
+        ? { text: 'SYSTOLIC HF · S3 + HIGH LVEDP', color: 'var(--mlab-eosin)', bg: 'var(--mlab-eosin-bg)', grad: '0 mmHg (Low EF)', murmur: 'S3 ventricular gallop' }
+        : { text: 'NORMAL WIGGERS CARDIAC CYCLE', color: 'var(--mlab-green)', bg: 'var(--mlab-green-bg)', grad: '0 mmHg (Normal)', murmur: 'Crisp S1 & S2 (No murmur)' };
+
+  // Animated Left Heart valve geometry (Right panel)
+  const mvLeaflet = ph.mvOpen
+    ? '<line x1="628" y1="162" x2="646" y2="194" stroke="#d97706" stroke-width="4" stroke-linecap="round"/><line x1="684" y1="162" x2="666" y2="194" stroke="#d97706" stroke-width="4" stroke-linecap="round"/>'
+    : '<line x1="628" y1="162" x2="656" y2="162" stroke="#d97706" stroke-width="4" stroke-linecap="round"/><line x1="684" y1="162" x2="656" y2="162" stroke="#d97706" stroke-width="4" stroke-linecap="round"/>';
+  const avLeaflet = ph.avOpen
+    ? '<line x1="704" y1="158" x2="722" y2="128" stroke="#d97706" stroke-width="4" stroke-linecap="round"/><line x1="744" y1="158" x2="728" y2="128" stroke="#d97706" stroke-width="4" stroke-linecap="round"/>'
+    : '<line x1="704" y1="158" x2="724" y2="158" stroke="#d97706" stroke-width="4" stroke-linecap="round"/><line x1="744" y1="158" x2="724" y2="158" stroke="#d97706" stroke-width="4" stroke-linecap="round"/>';
+
+  const flowArrow = ph.avOpen
+    ? `<path d="M686 218 Q716 184 724 114" fill="none" stroke="#dc2626" stroke-width="3.6" stroke-dasharray="6 4" class="mlab-anim-flow-dash" marker-end="url(#mlab-cc-red)"/>${isMr ? '<path d="M656 206 L656 128" fill="none" stroke="#f59e0b" stroke-width="3.4" stroke-dasharray="5 4" class="mlab-anim-flow-dash" marker-end="url(#mlab-cc-amb)"/>' : ''}`
+    : ph.mvOpen
+      ? '<path d="M656 124 L656 216" fill="none" stroke="#2563eb" stroke-width="3.4" stroke-dasharray="6 4" class="mlab-anim-flow-dash" marker-end="url(#mlab-cc-blu)"/>'
+      : '';
+
+  return `<svg viewBox="0 0 800 440" class="mlab-svg ${paused ? 'mlab-paused' : ''}" role="img" aria-label="Cardiac cycle Wiggers pressure curves and valve sounds animation">
+    <defs>
+      <marker id="mlab-cc-red" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="5.5" markerHeight="5.5" orient="auto"><path d="M0 1 L9 5 L0 9 Z" fill="#dc2626"/></marker>
+      <marker id="mlab-cc-blu" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="5.5" markerHeight="5.5" orient="auto"><path d="M0 1 L9 5 L0 9 Z" fill="#2563eb"/></marker>
+      <marker id="mlab-cc-amb" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="5.5" markerHeight="5.5" orient="auto"><path d="M0 1 L9 5 L0 9 Z" fill="#f59e0b"/></marker>
+    </defs>
+
+    <rect x="0" y="0" width="800" height="440" rx="16" fill="var(--mlab-bg)"/>
+
+    <!-- LEFT PANEL: Wiggers Pressure & Sound Curves -->
+    <rect x="16" y="16" width="510" height="408" rx="14" fill="var(--mlab-surface)" stroke="var(--mlab-rule)" stroke-width="1.2"/>
+    <text x="34" y="42" font-size="14" font-weight="800" fill="var(--mlab-ink)">Wiggers Pressure Curves &amp; Heart Sounds</text>
+    <rect x="278" y="25" width="234" height="24" rx="12" fill="${badge.bg}"/>
+    <text x="395" y="41" text-anchor="middle" font-size="9.5" font-weight="800" fill="${badge.color}">${escapeHtml(badge.text)}</text>
+
+    <!-- Plot area -->
+    <rect x="56" y="64" width="446" height="224" rx="10" fill="var(--mlab-surface-2)" stroke="var(--mlab-rule)" stroke-width="1"/>
+    <!-- Active phase highlight band -->
+    <rect x="${ph.x}" y="66" width="${ph.w}" height="220" rx="6" fill="${badge.bg}" opacity="0.72"/>
+    <text x="${ph.x + ph.w / 2}" y="80" text-anchor="middle" font-size="9" font-weight="800" fill="${badge.color}">${escapeHtml(ph.name)}</text>
+
+    <!-- Horizontal pressure gridlines (40, 80, 120, 160 mmHg) -->
+    ${[40, 80, 120, 160].map((v) => `
+      <line x1="58" y1="${py(v)}" x2="498" y2="${py(v)}" stroke="var(--mlab-rule)" stroke-width="1" stroke-dasharray="3 3"/>
+      <text x="50" y="${Number(py(v)) + 3}" text-anchor="end" font-size="9" font-weight="700" fill="var(--mlab-muted)">${v}</text>`).join('')}
+
+    <!-- S1 & S2 vertical markers -->
+    <line x1="164" y1="68" x2="164" y2="338" stroke="var(--mlab-ink)" stroke-width="1.4" stroke-dasharray="4 3" opacity="0.55"/>
+    <line x1="324" y1="68" x2="324" y2="338" stroke="var(--mlab-ink)" stroke-width="1.4" stroke-dasharray="4 3" opacity="0.55"/>
+
+    <!-- Curves: Aorta (red), LV (blue), LA (amber) -->
+    <path d="${aoPath}" fill="none" stroke="#dc2626" stroke-width="2.6" stroke-linecap="round"/>
+    <path d="${lvPath}" fill="none" stroke="#2563eb" stroke-width="3" stroke-linecap="round"/>
+    <path d="${laPath}" fill="none" stroke="#d97706" stroke-width="2.4" stroke-linecap="round"/>
+
+    <!-- Curve labels -->
+    <text x="488" y="${Number(py(aoDias + 10)) - 6}" text-anchor="end" font-size="9.5" font-weight="800" fill="#dc2626">Aorta</text>
+    <text x="272" y="${Number(py(lvPeak)) - 6}" text-anchor="middle" font-size="9.5" font-weight="800" fill="#2563eb">LV (${lvPeak})</text>
+    <text x="358" y="${Number(py(vPeak)) - 7}" text-anchor="middle" font-size="9.5" font-weight="800" fill="#d97706">${isMr ? 'Giant V-wave!' : 'LA (a/c/v)'}</text>
+
+    <!-- Phonocardiogram Sound Strip beneath Wiggers plot -->
+    <rect x="56" y="302" width="446" height="58" rx="10" fill="var(--mlab-surface-2)" stroke="var(--mlab-rule)" stroke-width="1"/>
+    <line x1="68" y1="331" x2="490" y2="331" stroke="var(--mlab-rule)" stroke-width="1.2"/>
+    <!-- S1 spike -->
+    <line x1="164" y1="312" x2="164" y2="350" stroke="var(--mlab-ink)" stroke-width="3.2" stroke-linecap="round"/>
+    <text x="164" y="310" text-anchor="middle" font-size="9.5" font-weight="800" fill="var(--mlab-ink)">S1</text>
+    <!-- S2 spike -->
+    <line x1="324" y1="314" x2="324" y2="348" stroke="var(--mlab-ink)" stroke-width="3" stroke-linecap="round"/>
+    <text x="324" y="310" text-anchor="middle" font-size="9.5" font-weight="800" fill="var(--mlab-ink)">S2</text>
+    ${isAs ? '<path d="M180 331 L248 313 L314 331 L248 349 Z" fill="var(--mlab-eosin-bg)" stroke="var(--mlab-eosin)" stroke-width="1.6"/><text x="108" y="318" text-anchor="middle" font-size="9" font-weight="800" fill="var(--mlab-eosin)">S4</text><line x1="108" y1="322" x2="108" y2="340" stroke="var(--mlab-eosin)" stroke-width="2.6"/>' : ''}
+    ${isMr ? '<rect x="168" y="318" width="152" height="26" rx="4" fill="var(--mlab-amber-bg)" stroke="var(--mlab-amber)" stroke-width="1.5"/>' : ''}
+    ${isHf || isMr ? '<line x1="408" y1="320" x2="408" y2="342" stroke="var(--mlab-eosin)" stroke-width="2.8"/><text x="408" y="315" text-anchor="middle" font-size="9" font-weight="800" fill="var(--mlab-eosin)">S3</text>' : ''}
+
+    <!-- Bottom Legend bar -->
+    <g transform="translate(56, 374)">
+      <rect x="0" y="0" width="446" height="34" rx="9" fill="var(--mlab-surface-2)" stroke="var(--mlab-rule)" stroke-width="1"/>
+      <circle cx="18" cy="17" r="5" fill="#dc2626"/><text x="28" y="20.5" font-size="10" font-weight="700" fill="var(--mlab-ink)">Aortic Pressure</text>
+      <circle cx="146" cy="17" r="5" fill="#2563eb"/><text x="156" y="20.5" font-size="10" font-weight="700" fill="var(--mlab-ink)">LV Pressure</text>
+      <circle cx="256" cy="17" r="5" fill="#d97706"/><text x="266" y="20.5" font-size="10" font-weight="700" fill="var(--mlab-ink)">LA Pressure &amp; Valves</text>
+    </g>
+
+    <!-- RIGHT PANEL: Synchronized 2-Chamber Left Heart + Valve States + Hemodynamics -->
+    <rect x="542" y="16" width="242" height="408" rx="14" fill="var(--mlab-surface)" stroke="var(--mlab-rule)" stroke-width="1.2"/>
+    <text x="558" y="42" font-size="13.5" font-weight="800" fill="var(--mlab-ink)">Left Heart Valves</text>
+    <text x="558" y="59" font-size="10" fill="var(--mlab-muted)">Phase: ${escapeHtml(ph.name)}</text>
+
+    <!-- 2-Chamber Left Heart Schematic -->
+    <rect x="556" y="70" width="214" height="196" rx="11" fill="var(--mlab-surface-2)" stroke="var(--mlab-rule)" stroke-width="1"/>
+    <!-- Aorta outflow trunk -->
+    <path d="M704 158 L704 90 C704 78 744 78 744 90 L744 158" fill="var(--mlab-eosin-bg)" stroke="var(--mlab-myo-stroke)" stroke-width="2.4"/>
+    <text x="724" y="102" text-anchor="middle" font-size="9.5" font-weight="800" fill="var(--mlab-ink)">Aorta</text>
+    <!-- LA chamber -->
+    <rect x="614" y="96" width="84" height="66" rx="22" fill="var(--mlab-myo)" stroke="var(--mlab-myo-stroke)" stroke-width="2.2"/>
+    <text x="656" y="128" text-anchor="middle" font-size="11.5" font-weight="800" fill="var(--mlab-ink)">LA</text>
+    <!-- LV chamber -->
+    <path d="M612 162 L744 162 C748 214 726 254 678 256 C630 254 608 214 612 162 Z" fill="var(--mlab-myo)" stroke="var(--mlab-myo-stroke)" stroke-width="2.6"/>
+    <text x="678" y="238" text-anchor="middle" font-size="12" font-weight="800" fill="var(--mlab-ink)">LV</text>
+    <!-- Animated Mitral & Aortic Valve Leaflets -->
+    ${mvLeaflet}
+    ${avLeaflet}
+    ${flowArrow}
+
+    <!-- Valve Status Pills -->
+    <text x="572" y="156" font-size="8.8" font-weight="800" fill="var(--mlab-amber)">MV:</text>
+    <text x="572" y="168" font-size="8.8" font-weight="800" fill="${ph.mvOpen ? 'var(--mlab-green)' : 'var(--mlab-eosin)'}">${ph.mvOpen ? 'OPEN' : 'SHUT'}</text>
+    <text x="748" y="156" font-size="8.8" font-weight="800" fill="var(--mlab-amber)">AV:</text>
+    <text x="748" y="168" font-size="8.8" font-weight="800" fill="${ph.avOpen ? 'var(--mlab-green)' : 'var(--mlab-eosin)'}">${ph.avOpen ? 'OPEN' : 'SHUT'}</text>
+
+    <!-- Hemodynamics Readout -->
+    <rect x="556" y="278" width="214" height="132" rx="11" fill="var(--mlab-surface-2)" stroke="var(--mlab-rule)" stroke-width="1"/>
+    <text x="568" y="298" font-size="10" font-weight="800" fill="var(--mlab-muted)">LIVE HEMODYNAMICS</text>
+    <text x="568" y="319" font-size="10.2" fill="var(--mlab-muted)">LVEDP: <tspan font-weight="800" fill="var(--mlab-ink)">${lvedp} mmHg</tspan></text>
+    <text x="568" y="339" font-size="10.2" fill="var(--mlab-muted)">Systolic Gradient: <tspan font-weight="800" fill="${badge.color}">${escapeHtml(badge.grad)}</tspan></text>
+    <text x="568" y="362" font-size="10.2" fill="var(--mlab-muted)">Current Phase Sound:</text>
+    <text x="568" y="378" font-size="12" font-weight="800" fill="${badge.color}">${escapeHtml(ph.sound)}</text>
+    <text x="568" y="398" font-size="9.6" font-weight="700" fill="var(--mlab-ink)">${escapeHtml(badge.murmur)}</text>
+  </svg>`;
+}
+
 /* ==========================================================================
    Runtime State & Clean Teardown
    ========================================================================== */
@@ -2006,6 +2499,29 @@ export function renderMotionLab(host, opts = {}) {
         <span class="mlab-disc-badge"><i class="bi ${escapeHtml(sc.icon)}"></i> ${escapeHtml(sc.discipline)}</span>
       </div>
 
+      <!-- On-Demand Live Generative Visual Studio Bar (Pillar 1 Launcher) -->
+      <section class="mlab-gen-studio" aria-label="Generate live interactive visual for any topic">
+        <div class="mlab-gen-head">
+          <span class="mlab-gen-eyebrow"><i class="bi bi-stars"></i> Live Generative Visual Studio · Any Concept</span>
+          <p class="mlab-gen-sub">Don’t stop at the 8 offline benchmarks below — generate a live interactive multi-mode SVG studio with speed controls and Moving-vs-Static key for ANY medical concept in Chat.</p>
+        </div>
+        <div class="mlab-gen-row">
+          <input type="text" class="form-control form-control-sm mlab-gen-input" data-mlab-gen-topic placeholder="Type ANY mechanism, pathway, drug, or disease (e.g., RAAS &amp; ACEi, Coagulation cascade, Michaelis-Menten)…" aria-label="Type any medical topic to generate a live interactive visual">
+          <button type="button" class="btn btn-primary btn-sm mlab-gen-btn" data-mlab-gen-go>
+            <i class="bi bi-magic me-1"></i>Generate Live Visual
+          </button>
+        </div>
+        <div class="mlab-gen-chips" role="group" aria-label="One-tap visual starter topics">
+          ${[
+            'RAAS & ACE Inhibitors',
+            'Coagulation Cascade & Anticoagulants',
+            'Insulin vs Glucagon Signaling',
+            'Cardiac Action Potential Phases',
+            'Heme Synthesis & Porphyrias',
+          ].map((topic) => `<button type="button" class="mlab-gen-chip" data-mlab-gen-chip="${escapeHtml(topic)}"><i class="bi bi-lightning-charge-fill"></i><span>${escapeHtml(topic)}</span></button>`).join('')}
+        </div>
+      </section>
+
       <!-- Scene Switcher -->
       <div class="mlab-scene-grid" role="tablist" aria-label="Interactive medical animations">
         ${MOTION_SCENES.map((item) => `
@@ -2218,13 +2734,32 @@ export function renderMotionLab(host, opts = {}) {
     updateDynamicRegion(host);
   });
 
-  // Wire "Ask SmartMedicineLM to animate another concept"
+  // Wire top "Generate Live Interactive Visual for ANY Topic" studio bar
+  const buildLiveVisualPrompt = (topic) =>
+    `Teach me "${topic}" from absolute zero in plain English first, and generate a live interactive multi-mode SVG visual studio with interactive data-mode toggles (Normal vs Pathology vs Drug/Intervention), explicit data-role="moving|static" and data-legend color-coded annotations, live motion animations, and step-by-step playback so I can see every mechanism happen.`;
+
+  const genInput = $('[data-mlab-gen-topic]', host);
+  const triggerGen = (explicitTopic = '') => {
+    const chosen = String(explicitTopic || genInput?.value || '').trim() || sc.title;
+    stopMotionLab();
+    askAiToAnimate(buildLiveVisualPrompt(chosen), opts.onAskAi);
+  };
+  $('[data-mlab-gen-go]', host)?.addEventListener('click', () => triggerGen());
+  genInput?.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      triggerGen();
+    }
+  });
+  $$('[data-mlab-gen-chip]', host).forEach((btn) => {
+    btn.addEventListener('click', () => triggerGen(btn.dataset.mlabGenChip));
+  });
+
+  // Wire bottom "Ask SmartMedicineLM to animate another concept"
   const topicInput = $('[data-mlab-topic]', host);
   const triggerAsk = () => {
     const custom = topicInput?.value?.trim();
-    const prompt = custom
-      ? `Teach me "${custom}" from absolute zero in plain English first, and include a realistic animated SVG diagram (with step-by-step playback and motion) so I can literally see the mechanism happen.`
-      : sc.askPrompt;
+    const prompt = custom ? buildLiveVisualPrompt(custom) : sc.askPrompt;
     stopMotionLab();
     askAiToAnimate(prompt, opts.onAskAi);
   };

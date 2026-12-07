@@ -284,3 +284,70 @@ export function validatePhysioScenario(obj) {
     highYield: str(obj.high_yield, 300),
   };
 }
+
+const VALID_DIAG_MODALITIES = new Set(['cxr', 'head-ct', 'abdo-xr', 'murmur', 'lung']);
+function normalizeDiagnosticModality(raw) {
+  const s = String(raw || '').toLowerCase().trim();
+  if (VALID_DIAG_MODALITIES.has(s)) return s;
+  if (/head|brain|ct|hematoma|hemorrhage|sah/.test(s)) return 'head-ct';
+  if (/abdo|axr|bowel|kub|volvulus/.test(s)) return 'abdo-xr';
+  if (/murmur|heart|cardiac|valv|auscult/.test(s)) return 'murmur';
+  if (/lung|pulm|breath|wheeze|crackle|stridor|pleur/.test(s)) return 'lung';
+  if (/cxr|chest|x-?ray|radiograph/.test(s)) return 'cxr';
+  return '';
+}
+
+/** An imaging or auscultation diagnostic case from the model. */
+export function validateDiagnosticsCase(obj) {
+  if (!obj || typeof obj !== 'object') return null;
+  const modality = normalizeDiagnosticModality(obj.modality);
+  if (!modality) return null;
+  const choices = (Array.isArray(obj.choices) ? obj.choices : []).map((c) => str(c, 160)).filter(Boolean).slice(0, 5);
+  const rawCorrect = obj.correct;
+  const correct =
+    typeof rawCorrect === 'number' && Number.isInteger(rawCorrect)
+      ? rawCorrect
+      : typeof rawCorrect === 'string' && /^\s*\d+\s*$/.test(rawCorrect)
+        ? Number.parseInt(rawCorrect, 10)
+        : -1;
+  if (choices.length < 3 || choices.length > 5 || correct < 0 || correct >= choices.length) return null;
+  if (new Set(choices.map((c) => c.toLowerCase())).size !== choices.length) return null;
+  const vignette = str(obj.vignette, 900);
+  const findingCue = str(obj.finding_cue ?? obj.findingCue, 600);
+  if (!vignette && !findingCue) return null;
+  const landmarks = (Array.isArray(obj.landmarks) ? obj.landmarks : [])
+    .filter((l) => l && typeof l === 'object')
+    .map((l) => ({
+      name: str(l.name, 100),
+      detail: str(l.detail, 280),
+      guided: Boolean(l.guided),
+    }))
+    .filter((l) => l.name && l.detail)
+    .slice(0, 8);
+  const maneuvers = (Array.isArray(obj.maneuvers) ? obj.maneuvers : [])
+    .filter((m) => m && typeof m === 'object')
+    .map((m) => ({
+      maneuver: str(m.maneuver, 60),
+      effect: str(m.effect, 80),
+      why: str(m.why, 260),
+    }))
+    .filter((m) => m.maneuver && m.effect)
+    .slice(0, 6);
+  return {
+    modality,
+    title: str(obj.title, 120) || 'Diagnostic Case',
+    answer: str(obj.answer, 140) || choices[correct],
+    vignette,
+    findingCue,
+    question: str(obj.question, 220) || 'Which of the following is the most likely diagnosis?',
+    choices,
+    correct,
+    landmarks,
+    maneuvers,
+    plainEnglish: str(obj.plain_english ?? obj.plainEnglish, 900),
+    mechanism: str(obj.mechanism, 1000),
+    lookalike: str(obj.lookalike, 500),
+    management: str(obj.management, 500),
+    highYield: str(obj.high_yield ?? obj.highYield, 320),
+  };
+}
