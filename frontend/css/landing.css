@@ -190,10 +190,11 @@
 @media (max-width: 420px) { .ld-cta-sm { display: none; } }
 
 /* ---- hero, on subtle ECG graph paper ---- */
-.ld { position: relative; }
+.ld { position: relative; overflow-x: clip; }
 .ld-hero {
   position: relative;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 36px;
   align-items: center;
   max-width: var(--ld-max);
@@ -222,7 +223,7 @@
     gap: 52px;
   }
 }
-.ld-hero-copy { min-width: 0; }
+.ld-hero-copy { min-width: 0; max-width: 100%; }
 .ld-eyebrow { margin-bottom: 16px; }
 .ld-pill {
   display: inline-flex;
@@ -274,6 +275,7 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 6px 10px;
+  max-width: 100%;
   padding: 8px 14px;
   margin-bottom: 24px;
   border-radius: 14px;
@@ -345,16 +347,21 @@
 }
 .ld-install:hover { background: var(--sm-hema-soft); border-style: solid; }
 
-.ld-hero-art { position: relative; min-width: 0; }
+.ld-hero-art { position: relative; min-width: 0; max-width: 100%; }
 .ld-workstation {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 14px;
   position: relative;
+  min-width: 0;
+  max-width: 100%;
 }
 
 /* bedside monitor */
 .ld-monitor {
   position: relative;
+  min-width: 0;
+  max-width: 100%;
   border-radius: 22px;
   padding: 10px;
   background: linear-gradient(160deg, #2b313d, #11141c);
@@ -363,9 +370,10 @@
   transition: transform .6s cubic-bezier(.2, .8, .2, 1);
 }
 .ld-monitor:hover { transform: perspective(1400px) rotateY(-1.5deg) rotateX(1deg); }
-.mon { display: grid; grid-template-columns: 1fr 108px; border-radius: 14px; overflow: hidden; background: #071019; }
+.mon { display: grid; grid-template-columns: minmax(0, 1fr) 108px; border-radius: 14px; overflow: hidden; background: #071019; width: 100%; max-width: 100%; }
 .mon-screen {
   position: relative;
+  min-width: 0;
   aspect-ratio: 16 / 10;
   min-height: 210px;
   background:
@@ -374,7 +382,7 @@
     #071019;
 }
 .mon-screen canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
-.mon-vitals { display: grid; grid-template-rows: 1.3fr 1fr 1fr 1fr; border-left: 1px solid rgba(255, 255, 255, .06); }
+.mon-vitals { display: grid; grid-template-rows: 1.3fr 1fr 1fr 1fr; min-width: 0; border-left: 1px solid rgba(255, 255, 255, .06); }
 .mon-vitals .v { padding: 8px 10px; display: flex; flex-direction: column; justify-content: center; border-bottom: 1px solid rgba(255, 255, 255, .06); font-variant-numeric: tabular-nums; }
 .mon-vitals small { font-size: .62rem; font-weight: 700; letter-spacing: .06em; opacity: .85; }
 .mon-vitals b { font-size: 1.5rem; line-height: 1.05; font-weight: 700; }
@@ -387,12 +395,14 @@
 .mon-vitals .bp { color: #f2f4f8; }
 .mon-vitals .ecg.blip b { animation: ld-blip .35s ease-out; }
 @media (max-width: 600px) { .mon-screen { min-height: 0; aspect-ratio: 4 / 3; } .ld-monitor { transform: none; } }
-@media (max-width: 420px) { .mon { grid-template-columns: 1fr 84px; } .mon-vitals b { font-size: 1.2rem; } .mon-vitals .ecg b { font-size: 1.75rem; } .mon-vitals .bp b { font-size: .85rem; } }
+@media (max-width: 420px) { .mon { grid-template-columns: minmax(0, 1fr) 82px; } .mon-vitals .v { padding: 6px 8px; } .mon-vitals b { font-size: 1.15rem; } .mon-vitals .ecg b { font-size: 1.65rem; } .mon-vitals .bp b { font-size: .82rem; } }
 
 /* typed demo conversation */
 .ld-demo {
   position: relative;
   z-index: 2;
+  min-width: 0;
+  max-width: 100%;
   margin: 0;
   border-radius: 18px;
   background: var(--sm-paper);
@@ -414,7 +424,7 @@
 .ld-demo-bar span:nth-child(1) { background: #ff6159; }
 .ld-demo-bar span:nth-child(2) { background: #ffbd2e; }
 .ld-demo-bar span:nth-child(3) { background: #28c941; }
-.ld-demo-bar b { margin-left: 6px; color: var(--sm-muted); font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ld-demo-bar b { margin-left: 6px; min-width: 0; color: var(--sm-muted); font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ld-demo-bar em {
   margin-left: auto;
   flex-shrink: 0;
@@ -428,11 +438,11 @@
   background: var(--sm-hema-soft);
   color: var(--sm-hema);
 }
-.ld-demo-body { padding: 13px 15px 15px; min-height: 232px; font-size: .86rem; line-height: 1.52; }
-.dm-q { margin-left: auto; max-width: 92%; width: fit-content; background: var(--sm-hema); color: #fff; padding: 8px 12px; border-radius: 14px 14px 4px 14px; margin-bottom: 10px; }
+.ld-demo-body { padding: 13px 15px 15px; min-height: 232px; font-size: .86rem; line-height: 1.52; overflow-wrap: break-word; }
+.dm-q { margin-left: auto; max-width: 92%; width: fit-content; background: var(--sm-hema); color: #fff; padding: 8px 12px; border-radius: 14px 14px 4px 14px; margin-bottom: 10px; overflow-wrap: anywhere; }
 [data-bs-theme="dark"] .dm-q { color: #16141f; font-weight: 550; }
 .dm-q.typing::after { content: ''; display: inline-block; width: 2px; height: 1em; background: currentColor; margin-left: 2px; vertical-align: -2px; animation: ld-caret .9s steps(1) infinite; }
-.dm-a { max-width: 100%; }
+.dm-a { max-width: 100%; min-width: 0; }
 .dm-line { opacity: 0; transform: translateY(6px); transition: opacity .45s ease, transform .45s ease; }
 .dm-line.in { opacity: 1; transform: none; }
 .dm-a p { margin: 0 0 6px; color: var(--ld-ink); }
@@ -473,6 +483,7 @@
 
 .ld-section-head {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 12px 36px;
   margin-bottom: 30px;
 }
@@ -518,6 +529,8 @@
    Interactive Medical Plate (3 Hemodynamic Steps + 6-Pin Active Recall)
    ========================================================================== */
 .plate-shell {
+  min-width: 0;
+  max-width: 100%;
   border-radius: 26px;
   background: var(--sm-paper);
   border: 1px solid var(--sm-rule);
@@ -849,6 +862,7 @@
 /* Plate pin bar & inspector */
 .plate-pin-bar {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 12px;
   padding: 14px 18px;
   border-bottom: 1px solid var(--sm-rule);
@@ -1049,6 +1063,7 @@
 /* Plate step narrative caption */
 .plate-caption {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 18px;
   padding: 20px 18px 22px;
   background: var(--sm-paper);
@@ -1110,7 +1125,7 @@
 @media (max-width: 520px) { .plate-cta { width: 100%; justify-content: center; } }
 
 /* ---- why / value pillars (4-card balanced grid) ---- */
-.ld-cards { display: grid; gap: 16px; }
+.ld-cards { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
 @media (min-width: 680px) { .ld-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; } }
 @media (min-width: 1120px) { .ld-cards { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 18px; } }
 .ld-card {
@@ -1166,7 +1181,7 @@
 
 /* ---- how it works ---- */
 .ld-how { position: relative; }
-.ld-steps { list-style: none; padding: 0; margin: 0; display: grid; gap: 16px; position: relative; z-index: 1; }
+.ld-steps { list-style: none; padding: 0; margin: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; position: relative; z-index: 1; }
 @media (min-width: 820px) { .ld-steps { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 22px; } }
 .ld-steps li {
   display: flex;
@@ -1197,7 +1212,7 @@
 }
 
 /* ---- what's inside ---- */
-.ld-grid { display: grid; gap: 14px; }
+.ld-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
 @media (min-width: 640px) { .ld-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (min-width: 980px) { .ld-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; } }
 .ld-feature {
@@ -1626,7 +1641,7 @@
 .ld-steps-pills { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
 .ld-steps-pills span { font-size: .78rem; font-weight: 700; padding: 4px 10px; border-radius: 999px; color: var(--sm-hema); background: var(--sm-hema-soft); border: 1px solid color-mix(in srgb, var(--sm-hema) 18%, transparent); }
 
-.ld-exams { display: grid; gap: 14px; margin-bottom: 24px; }
+.ld-exams { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; margin-bottom: 24px; }
 @media (min-width: 820px) { .ld-exams { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; } }
 .ld-exam {
   position: relative;
@@ -1659,6 +1674,7 @@
   background: var(--sm-paper);
   box-shadow: var(--ld-card-shadow);
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 20px;
 }
 .ld-subject-group { margin: 0; }
@@ -1741,6 +1757,7 @@
   margin: 0;
   padding: 0;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 12px;
 }
 @media (min-width: 780px) {

@@ -484,7 +484,7 @@ export function renderLanding(el, { onAuth, donate = null } = {}) {
           <span class="sep" aria-hidden="true">·</span>
           <span>Step 3</span>
           <span class="sep" aria-hidden="true">·</span>
-          <span class="accent"><i class="bi bi-wifi-off"></i> Free &amp; Offline-First</span>
+          <span class="accent"><i class="bi bi-stars"></i> Free · Offline review + AI online</span>
         </div>
         <div class="ld-ctas reveal">
           <button class="btn btn-primary btn-lg" type="button" data-auth="signup">Create free account <i class="bi bi-arrow-right ms-1"></i></button>
