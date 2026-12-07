@@ -112,6 +112,42 @@ export function stackInBox(lines, box, { gap = 4, pad = 6 } = {}) {
   return { scale, shifts };
 }
 
+/**
+ * Decides which <text> items in an illustration should be masked during "Pin test" (anatomical
+ * & mechanism labels) versus kept visible (main title, subtitle pill, panel headings, step badges,
+ * single-character symbols). Pure function so it can be unit-tested without a DOM.
+ */
+export function classifyPinLabels(items, bounds) {
+  if (!items.length) return [];
+  const alnum = (s) => (String(s || '').match(/[A-Za-z0-9]/g) || []).length;
+  const sizes = items
+    .filter((it) => alnum(it.text) >= 2)
+    .map((it) => Number(it.fontSize) || 16)
+    .sort((a, b) => a - b);
+  const medianFs = sizes.length ? sizes[Math.floor(sizes.length / 2)] : 16;
+  const titleBandY = bounds.y + Math.min(82, bounds.h * 0.13);
+  const panelHeaderRe = /^(?:panel\s*\d|step\s*\d|stage\s*\d|phase\s*\d|legend\b|key\b)/i;
+
+  const mask = items.map((it) => {
+    const txt = String(it.text || '').trim();
+    if (alnum(txt) < 2) return false;
+    if (it.hasLeader) return true;
+    const cy = it.box.y + it.box.h * 0.5;
+    if (cy <= titleBandY) return false;
+    const fs = Number(it.fontSize) || medianFs;
+    if (fs >= medianFs * 1.38 && it.box.y < bounds.y + bounds.h * 0.22) return false;
+    if (it.bold && fs >= medianFs * 1.15) return false;
+    if (panelHeaderRe.test(txt) && fs >= medianFs * 1.05) return false;
+    return true;
+  });
+
+  // Fallback for sparse or all-bold plates so Pin test always masks real labels below the title.
+  if (mask.filter(Boolean).length < 2) {
+    return items.map((it) => alnum(it.text) >= 2 && it.box.y + it.box.h * 0.5 > titleBandY);
+  }
+  return mask;
+}
+
 /* ------------------------------ browser part ------------------------------ */
 
 function userBox(svg, el) {

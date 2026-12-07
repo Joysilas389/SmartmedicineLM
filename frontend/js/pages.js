@@ -25,6 +25,8 @@ import { renderEcgPractice } from './ecg.js';
 import { supportCardHtml, wireSupportCard } from './feedback.js';
 import { renderSimulator } from './sim.js';
 import { renderMechMap } from './mech-map.js';
+import { renderClueDetective } from './clue-detective.js';
+import { renderRapidBlitz, stopRapidBlitz } from './rapid-blitz.js';
 
 const DAY = 86400000;
 const calcOfToday = () => Object.keys(CALCS)[Math.floor(Date.now() / DAY) % Object.keys(CALCS).length];
@@ -144,6 +146,8 @@ let practice = { tab: 'calc', key: null, problem: null, done: 0, right: 0 };
 
 const PRACTICE_TABS = [
   ['calc', 'bi-calculator', 'Calculations'],
+  ['detective', 'bi-search-heart', 'Detective'],
+  ['blitz', 'bi-lightning-charge', 'Rapid Blitz'],
   ['physio', 'bi-sliders', 'Physiology lab'],
   ['ecg', 'bi-activity', 'ECG strips'],
   ['sim', 'bi-hospital', 'Case simulator'],
@@ -157,7 +161,7 @@ export async function renderPractice(params = {}) {
   }
   if (params.tab && PRACTICE_TABS.some(([k]) => k === params.tab)) practice.tab = params.tab;
   const page = $('#practicePage');
-  page.innerHTML = `<div class="page-head"><div><h2 class="page-title">Practice</h2><p class="page-sub">Cases written fresh by SmartMedicineLM: calculations, physiology you can move, ECG strips and a patient who changes with your orders, plus reading practice on your own images.</p></div></div>
+  page.innerHTML = `<div class="page-head"><div><h2 class="page-title">Practice</h2><p class="page-sub">Calculations, clue-by-clue Clinical Detective, 60-second Rapid Blitz, interactive physiology, ECG strips, patient simulator, mechanism maps, and image reading.</p></div></div>
     <div class="seg nb-tabs practice-tabs" role="tablist">
       ${PRACTICE_TABS.map(([k, icon, label]) => `<button type="button" class="seg-btn ${practice.tab === k ? 'active' : ''}" data-ptab="${k}"><i class="bi ${icon}"></i><span>${label}</span></button>`).join('')}
     </div><div id="practiceBody"></div>`;
@@ -166,7 +170,10 @@ export async function renderPractice(params = {}) {
     renderPractice();
   }));
   const body = $('#practiceBody');
+  if (practice.tab !== 'blitz') stopRapidBlitz();
   if (practice.tab === 'calc') renderCalc();
+  else if (practice.tab === 'detective') renderClueDetective(body);
+  else if (practice.tab === 'blitz') renderRapidBlitz(body);
   else if (practice.tab === 'physio') renderPhysioLab(body);
   else if (practice.tab === 'ecg') renderEcgPractice(body);
   else if (practice.tab === 'sim') renderSimulator(body);
