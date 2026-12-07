@@ -101,9 +101,25 @@ test('normal chat includes motion SVG visual guidance, microvascular realism, an
   assert.match(learn.systemStatic, /red blood cells/i);
   assert.match(learn.systemStatic, /phospholipid bilayer/i);
   assert.match(learn.systemStatic, /electrolyte/i);
+  assert.match(learn.systemStatic, /HIGH-CONTRAST LEGIBILITY/i);
   assert.match(learn.systemDynamic, /phospholipid bilayer/i);
   assert.doesNotMatch(concise.systemStatic, /data-motion/);
   assert.doesNotMatch(recall.systemStatic, /data-motion/);
+});
+
+test('all --mlab-* CSS variables used in Visual Lab SVGs are defined for both light and dark themes (zero black fallback cards)', () => {
+  const css = fs.readFileSync('frontend/css/app.css', 'utf8');
+  const mlabJs = fs.readFileSync('frontend/js/motion-lab.js', 'utf8');
+  const bookletPrompt = fs.readFileSync('ai/teacher/booklet.js', 'utf8');
+  const darkSplit = css.split('[data-bs-theme="dark"]');
+  assert.ok(darkSplit.length >= 2, 'app.css must define dark theme overrides');
+
+  const usedVars = new Set([...mlabJs.matchAll(/var\(\s*(--mlab-[a-z0-9-]+)\s*\)/g)].map((m) => m[1]));
+  assert.ok(usedVars.size >= 10, 'motion-lab.js should use theme-aware --mlab-* tokens');
+  for (const token of usedVars) {
+    assert.ok(css.includes(`${token}:`), `${token} must be defined in frontend/css/app.css so SVGs never fall back to black`);
+  }
+  assert.match(bookletPrompt, /HIGH-CONTRAST LEGIBILITY/i);
 });
 
 test('SVG_PURIFY allows data-motion/step/label/for while forbidding dangerous tags', () => {
