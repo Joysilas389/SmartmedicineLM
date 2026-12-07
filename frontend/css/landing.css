@@ -177,6 +177,20 @@
   color: var(--sm-hema);
   background: var(--sm-paper);
 }
+.ld-theme-btn {
+  width: 34px;
+  height: 34px;
+  padding: 0 !important;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  font-size: .95rem;
+}
+.ld-theme-btn i { transition: transform .28s cubic-bezier(.2, .8, .2, 1); }
+.ld-theme-btn:hover i { transform: rotate(-16deg) scale(1.08); }
+[data-bs-theme="dark"] .ld-theme-btn { color: #ffd166; }
+[data-bs-theme="dark"] .ld-theme-btn:hover { color: #ffe08a; border-color: color-mix(in srgb, #ffd166 48%, var(--sm-rule)); }
 .landing .btn { border-radius: 12px; font-weight: 650; letter-spacing: -.005em; }
 .landing .btn-lg { padding: .76rem 1.32rem; font-size: .98rem; }
 .landing .btn-primary {
@@ -429,7 +443,7 @@
   margin-left: auto;
   flex-shrink: 0;
   font-style: normal;
-  font-size: .68rem;
+  font-size: .66rem;
   font-weight: 750;
   letter-spacing: .04em;
   text-transform: uppercase;
@@ -437,8 +451,54 @@
   border-radius: 999px;
   background: var(--sm-hema-soft);
   color: var(--sm-hema);
+  max-width: 48%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
-.ld-demo-body { padding: 13px 15px 15px; min-height: 232px; font-size: .86rem; line-height: 1.52; overflow-wrap: break-word; }
+.ld-demo-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  padding: 7px 12px;
+  border-bottom: 1px solid var(--sm-rule);
+  background: color-mix(in srgb, var(--sm-panel) 54%, var(--sm-paper));
+  min-width: 0;
+  max-width: 100%;
+}
+.ld-demo-tab {
+  appearance: none;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--sm-muted);
+  font-size: .72rem;
+  font-weight: 700;
+  letter-spacing: .01em;
+  padding: 4px 9px;
+  border-radius: 999px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color .2s ease, color .2s ease, border-color .2s ease;
+}
+.ld-demo-tab:hover {
+  color: var(--ld-ink);
+  background: color-mix(in srgb, var(--sm-hema) 8%, transparent);
+}
+.ld-demo-tab.active {
+  background: var(--sm-hema-soft);
+  color: var(--sm-hema);
+  border-color: color-mix(in srgb, var(--sm-hema) 34%, transparent);
+}
+.ld-demo-body {
+  padding: 13px 15px 15px;
+  min-height: 266px;
+  min-width: 0;
+  max-width: 100%;
+  font-size: .86rem;
+  line-height: 1.52;
+  overflow-wrap: break-word;
+}
 .dm-q { margin-left: auto; max-width: 92%; width: fit-content; background: var(--sm-hema); color: #fff; padding: 8px 12px; border-radius: 14px 14px 4px 14px; margin-bottom: 10px; overflow-wrap: anywhere; }
 [data-bs-theme="dark"] .dm-q { color: #16141f; font-weight: 550; }
 .dm-q.typing::after { content: ''; display: inline-block; width: 2px; height: 1em; background: currentColor; margin-left: 2px; vertical-align: -2px; animation: ld-caret .9s steps(1) infinite; }
@@ -613,23 +673,22 @@
   position: relative;
   background: var(--pl-bg);
   border-bottom: 1px solid var(--sm-rule);
-  overflow-x: auto;
-  -webkit-overflow-scrolling: touch;
+  overflow: hidden;
 }
 .plate-svg {
   display: block;
   width: 100%;
+  min-width: 0;
+  max-width: 880px;
+  margin: 0 auto;
   height: auto;
   font-family: var(--sm-font-ui);
 }
-@media (max-width: 680px) {
-  .plate-svg { min-width: 640px; }
-}
 
 .pl-plate-code {
-  font-size: 9.5px;
+  font-size: 9.2px;
   font-weight: 750;
-  letter-spacing: .1em;
+  letter-spacing: .09em;
   fill: var(--sm-muted);
 }
 .pl-plate-mode {
@@ -678,21 +737,21 @@
 [data-bs-theme="dark"] .pl-pill-txt { fill: #16141f; }
 
 /* Step 2: Angiotensin II — efferent constriction, engorged tuft, high P_GC */
-.plate-svg.step-ang2 .pl-eff-lumen { stroke-width: 7.5; }
-.plate-svg.step-ang2 .pl-eff-wall { stroke-width: 17; }
-.plate-svg.step-ang2 .pl-tuft-loops { stroke-width: 17.5; }
-.plate-svg.step-ang2 .pl-filtrate-arrows path { stroke-width: 3.1; }
+.plate-svg.step-ang2 .pl-eff-lumen { stroke-width: 6.8; }
+.plate-svg.step-ang2 .pl-eff-wall { stroke-width: 15.5; }
+.plate-svg.step-ang2 .pl-tuft-loops { stroke-width: 16; }
+.plate-svg.step-ang2 .pl-filtrate-arrows path { stroke-width: 3; }
 .plate-svg.step-ang2 .pl-ang2-cuff { opacity: 1; }
 .plate-svg.step-ang2 .pl-renin-dot { animation: pl-renin 1.25s ease-in-out infinite; }
 .plate-svg.step-ang2 .pl-flow-filtrate { animation-duration: 1.15s; }
 .plate-svg.step-ang2 .pl-flow-blood { animation-duration: 1.95s; }
 
 /* Step 3: ACEi vs NSAID — afferent clamp + efferent dilation, lowered P_GC */
-.plate-svg.step-drugs .pl-aff-lumen { stroke-width: 11; }
-.plate-svg.step-drugs .pl-aff-wall { stroke-width: 20; }
-.plate-svg.step-drugs .pl-eff-lumen { stroke-width: 21; }
-.plate-svg.step-drugs .pl-eff-wall { stroke-width: 29; }
-.plate-svg.step-drugs .pl-tuft-loops { stroke-width: 13; }
+.plate-svg.step-drugs .pl-aff-lumen { stroke-width: 10; }
+.plate-svg.step-drugs .pl-aff-wall { stroke-width: 18.5; }
+.plate-svg.step-drugs .pl-eff-lumen { stroke-width: 19.5; }
+.plate-svg.step-drugs .pl-eff-wall { stroke-width: 27; }
+.plate-svg.step-drugs .pl-tuft-loops { stroke-width: 12; }
 .plate-svg.step-drugs .pl-filtrate-arrows { opacity: .44; }
 .plate-svg.step-drugs .pl-nsaid-badge,
 .plate-svg.step-drugs .pl-acei-halo { opacity: 1; }
@@ -708,7 +767,7 @@
   filter: drop-shadow(0 3px 8px rgba(20, 16, 45, .16));
 }
 .pl-pgc-txt {
-  font-size: 11px;
+  font-size: 10.5px;
   font-weight: 800;
   letter-spacing: .02em;
   fill: var(--ld-ink);
@@ -723,21 +782,21 @@
 /* Leader lines */
 .pl-leader-halo {
   stroke: var(--pl-halo);
-  stroke-width: 4.5;
+  stroke-width: 4.2;
 }
 .pl-leader {
   stroke: var(--pl-leader);
   stroke-width: 1.45;
-  opacity: .78;
+  opacity: .8;
   transition: stroke .25s ease, stroke-width .25s ease, opacity .25s ease;
 }
 .pl-leader.selected {
   stroke: var(--sm-hema);
-  stroke-width: 2.5;
+  stroke-width: 2.4;
   opacity: 1;
 }
 
-/* Label callout cards + Pin Test masked state */
+/* Label callout cards (carrying 1–6 numbered badges outside anatomy) + Pin Test masked state */
 .pl-label-card {
   cursor: pointer;
   outline: none;
@@ -752,14 +811,27 @@
 [data-bs-theme="dark"] .pl-card-bg {
   filter: drop-shadow(0 8px 18px rgba(0, 0, 0, .35));
 }
+.pl-card-badge {
+  fill: var(--sm-hema-soft);
+  stroke: var(--sm-hema);
+  stroke-width: 1.4;
+  transition: fill .22s ease, stroke .22s ease;
+}
+.pl-card-badge-num {
+  font-size: 11px;
+  font-weight: 800;
+  fill: var(--sm-hema);
+  pointer-events: none;
+  transition: fill .22s ease;
+}
 .pl-card-title {
-  font-size: 11.8px;
+  font-size: 11.6px;
   font-weight: 750;
   fill: var(--ld-ink);
   transition: opacity .28s ease;
 }
 .pl-card-sub {
-  font-size: 10.2px;
+  font-size: 9.8px;
   font-weight: 500;
   fill: var(--sm-muted);
   transition: opacity .28s ease;
@@ -781,10 +853,29 @@
   stroke: var(--sm-hema);
   stroke-width: 2.1;
 }
+.pl-label-card.selected .pl-card-badge {
+  fill: var(--sm-hema);
+  stroke: var(--sm-hema);
+}
+.pl-label-card.selected .pl-card-badge-num { fill: #fff; }
+[data-bs-theme="dark"] .pl-label-card.selected .pl-card-badge-num { fill: #12101c; }
+
 .pl-label-card.revealed .pl-card-bg {
   stroke: var(--sm-green);
   stroke-width: 1.9;
 }
+.pl-label-card.revealed .pl-card-badge {
+  fill: var(--sm-green-soft);
+  stroke: var(--sm-green);
+}
+.pl-label-card.revealed .pl-card-badge-num { fill: var(--sm-green); }
+.pl-label-card.revealed.selected .pl-card-badge {
+  fill: var(--sm-green);
+  stroke: var(--sm-green);
+}
+.pl-label-card.revealed.selected .pl-card-badge-num { fill: #fff; }
+[data-bs-theme="dark"] .pl-label-card.revealed.selected .pl-card-badge-num { fill: #12101c; }
+
 .pl-label-card.masked .pl-card-bg {
   fill: color-mix(in srgb, var(--sm-hema) 8%, var(--pl-card-bg));
   stroke: color-mix(in srgb, var(--sm-hema) 42%, transparent);
@@ -798,63 +889,53 @@
   opacity: .92;
 }
 
-/* Interactive numbered pins (1-6) */
+/* Unobstructed precision target dots on anatomical points (r=3.5 + pulse ring r=7.5) */
 .pl-pin {
   cursor: pointer;
   outline: none;
 }
 .pl-pin-pulse {
-  fill: color-mix(in srgb, var(--sm-hema) 20%, transparent);
-  opacity: 0;
+  fill: color-mix(in srgb, var(--sm-hema) 24%, transparent);
+  stroke: color-mix(in srgb, var(--sm-hema) 45%, transparent);
+  stroke-width: 1;
+  opacity: .52;
   transform-box: fill-box;
   transform-origin: center;
-  transition: opacity .25s ease, transform .25s ease, fill .25s ease;
+  transition: opacity .25s ease, transform .25s ease, fill .25s ease, stroke .25s ease;
 }
 .pl-pin-dot {
-  fill: var(--sm-paper);
-  stroke: var(--sm-hema);
-  stroke-width: 2.3;
-  transition: fill .22s ease, stroke .22s ease, transform .22s ease;
-  filter: drop-shadow(0 3px 6px rgba(20, 16, 45, .2));
-}
-.pl-pin-num {
-  font-size: 11.5px;
-  font-weight: 800;
   fill: var(--sm-hema);
-  pointer-events: none;
-  transition: fill .22s ease;
+  stroke: var(--pl-bg);
+  stroke-width: 1.8;
+  transition: fill .22s ease, stroke .22s ease, transform .22s ease;
+  filter: drop-shadow(0 1px 3px rgba(20, 16, 45, .3));
 }
 .pl-pin:hover .pl-pin-pulse,
 .pl-pin:focus-visible .pl-pin-pulse {
   opacity: 1;
-  transform: scale(1.16);
+  transform: scale(1.22);
 }
 .pl-pin:focus-visible .pl-pin-dot {
-  stroke-width: 3;
+  stroke-width: 2.3;
 }
 .pl-pin.selected .pl-pin-pulse {
   opacity: 1;
   animation: pl-pin-ring 1.8s ease-out infinite;
 }
 .pl-pin.selected .pl-pin-dot {
-  fill: var(--sm-hema);
-  stroke: var(--sm-paper);
-  stroke-width: 2.4;
+  fill: var(--sm-eosin);
+  stroke: var(--pl-bg);
+  stroke-width: 2;
 }
-.pl-pin.selected .pl-pin-num { fill: #fff; }
-[data-bs-theme="dark"] .pl-pin.selected .pl-pin-dot { stroke: #12101c; }
-[data-bs-theme="dark"] .pl-pin.selected .pl-pin-num { fill: #12101c; }
-
-.pl-pin.revealed .pl-pin-dot { stroke: var(--sm-green); }
-.pl-pin.revealed .pl-pin-num { fill: var(--sm-green); }
-.pl-pin.revealed .pl-pin-pulse { fill: color-mix(in srgb, var(--sm-green) 24%, transparent); }
-.pl-pin.revealed.selected .pl-pin-dot { fill: var(--sm-green); stroke: var(--sm-paper); }
-.pl-pin.revealed.selected .pl-pin-num { fill: #fff; }
-[data-bs-theme="dark"] .pl-pin.revealed.selected .pl-pin-dot { stroke: #12101c; }
-[data-bs-theme="dark"] .pl-pin.revealed.selected .pl-pin-num { fill: #12101c; }
+.pl-pin.revealed .pl-pin-dot { fill: var(--sm-green); }
+.pl-pin.revealed .pl-pin-pulse {
+  fill: color-mix(in srgb, var(--sm-green) 26%, transparent);
+  stroke: color-mix(in srgb, var(--sm-green) 50%, transparent);
+}
+.pl-pin.revealed.selected .pl-pin-dot { fill: var(--sm-green); }
 
 .pl-legend text {
-  font-size: 10.2px;
+  font-size: 9.8px;
   font-weight: 600;
   fill: var(--sm-muted);
 }

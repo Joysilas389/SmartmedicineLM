@@ -500,8 +500,8 @@ body { counter-reset: smfigure; }
 }
 @media (max-width: 575.98px) {
   .diagram.sketch .diagram-body { padding-left: 34px; }
-  .diagram.netter .diagram-body { overflow-x: auto; padding: 10px; }
-  .diagram.netter svg { min-width: 560px; }
+  .diagram.netter .diagram-body { overflow-x: hidden; padding: 10px; }
+  .diagram.netter svg { width: 100%; min-width: 0; max-width: 100%; height: auto; }
   .diagram.netter .diagram-bar.illust-bar { padding: 7px 8px 7px 11px; }
   .illust-tool { height: 32px; padding: 0 10px; font-size: .76rem; }
   .illust-pin-tip { display: none; }
@@ -546,7 +546,6 @@ body { counter-reset: smfigure; }
 /* Keep the model's line breaks in handwritten notes and vignettes (one clue or option per line). */
 .callout.hand p, .vignette-box p { white-space: pre-line; }
 .netter-hint { display: none; }
-@media (max-width: 575.98px) { .netter-hint { display: block; } }
 @media print { .netter-hint { display: none !important; } }
 
 /* ---- printing from the app page: only the booklet ---- */
@@ -774,3 +773,133 @@ button.story-node:hover, button.story-node:focus-visible { border-color: var(--s
 @media (prefers-reduced-motion: reduce) { .ecg-svg.drawing .eg-mark, .ecg-svg.drawing .eg-mark * { animation: none !important; opacity: 1 !important; stroke-dashoffset: 0 !important; } }
 .diagram g.step-new { animation: stepIn .45s ease; }
 .step-bar .btn-primary { min-width: 86px; }
+
+/* ---- Semantic SVG Motion Engine ([data-motion]) ---- */
+.illust-motion-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(23, 128, 109, .12);
+  border: 1px solid rgba(23, 128, 109, .26);
+  color: #136c5b;
+  font-size: .68rem;
+  font-weight: 700;
+  letter-spacing: .04em;
+  text-transform: uppercase;
+}
+[data-bs-theme="dark"] .illust-motion-pill {
+  background: rgba(52, 211, 153, .14);
+  border-color: rgba(52, 211, 153, .32);
+  color: #6ee7b7;
+}
+.diagram.netter.motion-paused .illust-motion-pill {
+  opacity: .62;
+}
+.diagram.netter.has-motion svg [data-motion],
+#diagramFull.has-motion svg [data-motion] {
+  transform-box: fill-box;
+  transform-origin: center;
+  will-change: transform, opacity;
+}
+.diagram.netter.has-motion svg .sm-flow-line,
+.diagram.netter.has-motion svg path[data-motion="flow"][fill="none"],
+.diagram.netter.has-motion svg line[data-motion="flow"],
+.diagram.netter.has-motion svg polyline[data-motion="flow"],
+#diagramFull.has-motion svg .sm-flow-line,
+#diagramFull.has-motion svg path[data-motion="flow"][fill="none"],
+#diagramFull.has-motion svg line[data-motion="flow"],
+#diagramFull.has-motion svg polyline[data-motion="flow"] {
+  stroke-dasharray: 10 6;
+  animation: smMotionFlowDash 1.3s linear infinite;
+}
+.diagram.netter.has-motion svg [data-motion="flow"]:not(.sm-flow-line):not(.sm-flow-group),
+#diagramFull.has-motion svg [data-motion="flow"]:not(.sm-flow-line):not(.sm-flow-group) {
+  animation: smMotionFlowDrift 2.4s ease-in-out infinite;
+}
+.diagram.netter.has-motion svg [data-motion="pulse"],
+#diagramFull.has-motion svg [data-motion="pulse"] {
+  animation: smMotionPulse 2s ease-in-out infinite;
+}
+.diagram.netter.has-motion svg [data-motion="bind"],
+#diagramFull.has-motion svg [data-motion="bind"] {
+  animation: smMotionBind 2.6s cubic-bezier(.34, 1.3, .64, 1) infinite;
+}
+.diagram.netter.has-motion svg [data-motion="bounce"],
+#diagramFull.has-motion svg [data-motion="bounce"] {
+  animation: smMotionBounce 2.2s cubic-bezier(.36, .07, .19, .97) infinite;
+}
+.diagram.netter.has-motion svg [data-motion="wash"],
+#diagramFull.has-motion svg [data-motion="wash"] {
+  animation: smMotionWash 2.8s ease-in-out infinite;
+}
+.diagram.netter.has-motion svg [data-motion="contract"],
+#diagramFull.has-motion svg [data-motion="contract"] {
+  animation: smMotionContract 2.2s cubic-bezier(.4, 0, .2, 1) infinite;
+}
+.diagram.netter.has-motion svg [data-motion="dilate"],
+#diagramFull.has-motion svg [data-motion="dilate"] {
+  animation: smMotionDilate 2.4s cubic-bezier(.4, 0, .2, 1) infinite;
+}
+
+@keyframes smMotionFlowDash {
+  from { stroke-dashoffset: 32; }
+  to { stroke-dashoffset: 0; }
+}
+@keyframes smMotionFlowDrift {
+  0%, 100% { transform: translate3d(-4px, 0, 0); opacity: .78; }
+  50% { transform: translate3d(6px, 0, 0); opacity: 1; }
+}
+@keyframes smMotionPulse {
+  0%, 100% { transform: scale(1); opacity: 1; }
+  50% { transform: scale(1.07); opacity: .82; }
+}
+@keyframes smMotionBind {
+  0%, 100% { transform: translate3d(0, -8px, 0) scale(.97); opacity: .86; }
+  40%, 72% { transform: translate3d(0, 0, 0) scale(1.02); opacity: 1; }
+  85% { transform: translate3d(0, -2px, 0) scale(1); opacity: .95; }
+}
+@keyframes smMotionBounce {
+  0% { transform: translate3d(0, -10px, 0); opacity: .85; }
+  34% { transform: translate3d(0, 2px, 0); opacity: 1; }
+  55% { transform: translate3d(10px, -12px, 0) rotate(6deg); opacity: .92; }
+  100% { transform: translate3d(0, -10px, 0); opacity: .85; }
+}
+@keyframes smMotionWash {
+  0% { transform: translate3d(-8px, 0, 0); opacity: 0; }
+  18% { transform: translate3d(-2px, 0, 0); opacity: .95; }
+  75% { transform: translate3d(18px, -4px, 0); opacity: .85; }
+  100% { transform: translate3d(26px, -6px, 0); opacity: 0; }
+}
+@keyframes smMotionContract {
+  0%, 100% { transform: scale(1); }
+  38% { transform: scale(.9); }
+  65% { transform: scale(.93); }
+}
+@keyframes smMotionDilate {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.1); }
+}
+
+.diagram.netter.motion-paused svg [data-motion],
+.diagram.netter.motion-paused svg .sm-flow-line,
+#diagramFull.motion-paused svg [data-motion],
+#diagramFull.motion-paused svg .sm-flow-line {
+  animation-play-state: paused !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  .diagram.netter.has-motion:not(.motion-user-play) svg [data-motion],
+  .diagram.netter.has-motion:not(.motion-user-play) svg .sm-flow-line,
+  #diagramFull.has-motion:not(.motion-user-play) svg [data-motion],
+  #diagramFull.has-motion:not(.motion-user-play) svg .sm-flow-line {
+    animation-play-state: paused !important;
+    animation: none !important;
+  }
+}
+@media print {
+  .diagram.netter svg [data-motion],
+  .diagram.netter svg .sm-flow-line {
+    animation: none !important;
+  }
+}

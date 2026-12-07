@@ -1,0 +1,108 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { CHAT_TOPICS, classifyChatTopic, topicIcon } from '../frontend/js/chat-classifier.js';
+import { buildTeachingRequest } from '../ai/teacher/controller.js';
+import { SVG_PURIFY, VALID_MOTIONS, normalizeMotion } from '../frontend/js/booklet-pure.js';
+
+// Minimal DOM stubs for importing browser modules in Node tests.
+if (!globalThis.document) {
+  globalThis.document = {
+    addEventListener() {},
+    removeEventListener() {},
+    querySelector: () => null,
+    querySelectorAll: () => [],
+    getElementById: () => null,
+    documentElement: { getAttribute: () => 'light', setAttribute() {}, classList: { add() {}, remove() {}, toggle() {} } },
+  };
+}
+if (!globalThis.window) globalThis.window = globalThis;
+if (globalThis.innerWidth == null) globalThis.innerWidth = 1024;
+if (globalThis.innerHeight == null) globalThis.innerHeight = 768;
+if (!globalThis.addEventListener) globalThis.addEventListener = () => {};
+if (!globalThis.removeEventListener) globalThis.removeEventListener = () => {};
+if (!globalThis.location) globalThis.location = { protocol: 'https:', hostname: 'smartmedicinelm.vercel.app', origin: 'https://smartmedicinelm.vercel.app', hash: '', href: 'https://smartmedicinelm.vercel.app/' };
+if (!globalThis.localStorage) {
+  const mem = new Map();
+  globalThis.localStorage = { getItem: (k) => mem.get(k) ?? null, setItem: (k, v) => mem.set(k, String(v)), removeItem: (k) => mem.delete(k) };
+}
+if (!globalThis.matchMedia) globalThis.matchMedia = () => ({ matches: false, addEventListener() {} });
+
+const { MOTION_SCENES } = await import('../frontend/js/motion-lab.js');
+
+test('classifyChatTopic accurately classifies key USMLE questions and respects subjectLocked', () => {
+  assert.ok(CHAT_TOPICS.length >= 14);
+  assert.equal(
+    classifyChatTopic({
+      title: 'Help with this question',
+      messages: [
+        {
+          role: 'user',
+          content:
+            'A research scientist is comparing surface antigens X and Y from 2 different viruses. He obtains antibodies against antigen X, attaches them to assay plates, adds fixed radiolabeled X antigen and increasing concentrations of unlabeled Y antigen, washes unbound antigens, and plots measured radioactivity.',
+        },
+      ],
+    }),
+    'Immunology',
+  );
+  assert.equal(classifyChatTopic({ title: 'DKA and Kussmaul breathing in type 1 diabetes' }), 'Endocrine');
+  assert.equal(classifyChatTopic({ title: 'Atrial fibrillation ECG irregularly irregular rhythm' }), 'Cardiovascular');
+  assert.equal(classifyChatTopic({ title: 'Glomerular filtration rate ACEi vs NSAID afferent efferent' }), 'Renal');
+  assert.equal(classifyChatTopic({ title: 'Michaelis-Menten Km Vmax competitive inhibitor Lineweaver-Burk' }), 'Biochemistry & Genetics');
+
+  // Respect manual user override when subjectLocked is true
+  assert.equal(
+    classifyChatTopic({
+      title: 'Atrial fibrillation ECG',
+      existingSubject: 'Pharmacology & Toxicology',
+      subjectLocked: true,
+    }),
+    'Pharmacology & Toxicology',
+  );
+  assert.ok(topicIcon('Immunology').startsWith('bi-'));
+});
+
+test('MOTION_SCENES ships 4 interactive visual scenes including Competitive Binding Assay X vs Y', () => {
+  assert.equal(MOTION_SCENES.length, 4);
+  const ids = MOTION_SCENES.map((s) => s.id);
+  assert.ok(ids.some((id) => /binding|ria|antigen|immuno/i.test(id)), 'must include competitive binding assay scene');
+  for (const s of MOTION_SCENES) {
+    assert.ok(s.id && s.title && s.discipline && s.plainEnglish && s.usmleTakeaway, `${s.id} required metadata`);
+    assert.ok(Array.isArray(s.modes) && s.modes.length >= 2, `${s.id} has interactive modes`);
+    assert.ok(Array.isArray(s.steps) && s.steps.length >= 3, `${s.id} has step-by-step animation stages`);
+    assert.equal(typeof s.renderSvg, 'function', `${s.id} renders SVG`);
+    const svg = s.renderSvg({ mode: s.modes[0].id, step: 0, conc: 50 });
+    assert.match(svg, /<svg\b[^>]*viewBox=/i);
+    assert.doesNotMatch(svg, /<script|onclick=/i);
+  }
+});
+
+test('normal chat includes motion SVG visual guidance for teaching modes but omits it in concise/recall', () => {
+  const learn = buildTeachingRequest({ messages: [{ role: 'user', content: 'Teach me competitive binding radioimmunoassay from zero.' }], controls: { mode: 'learn', exam: 'step1' } });
+  const concise = buildTeachingRequest({ messages: [{ role: 'user', content: 'Quick summary of DKA' }], controls: { mode: 'concise', exam: 'step1' } });
+  const recall = buildTeachingRequest({ messages: [{ role: 'user', content: 'Quiz me on heart failure' }], controls: { mode: 'recall', exam: 'step1' } });
+
+  assert.match(learn.systemStatic, /data-motion/);
+  assert.match(learn.systemStatic, /```svg/);
+  assert.doesNotMatch(concise.systemStatic, /data-motion/);
+  assert.doesNotMatch(recall.systemStatic, /data-motion/);
+});
+
+test('SVG_PURIFY allows data-motion/step/label/for while forbidding dangerous tags', () => {
+  assert.ok(Array.isArray(VALID_MOTIONS) && VALID_MOTIONS.includes('flow') && VALID_MOTIONS.includes('bounce'));
+  assert.equal(normalizeMotion('flow'), 'flow');
+  assert.equal(normalizeMotion('evil-js'), '');
+  assert.ok(SVG_PURIFY.FORBID_TAGS.includes('script'));
+  assert.ok(SVG_PURIFY.FORBID_TAGS.includes('foreignObject'));
+});
+
+test('landing page has theme toggle, 4-slide multi-exam demo, unobstructed pin dots, and zero mobile SVG min-width cropping', () => {
+  const js = fs.readFileSync('frontend/js/landing.js', 'utf8');
+  const css = fs.readFileSync('frontend/css/landing.css', 'utf8');
+  assert.match(js, /id="ldThemeToggle"/);
+  assert.match(js, /DEMO_SLIDES/);
+  assert.match(js, /Step 2 CK/);
+  assert.match(js, /Step 3/);
+  assert.doesNotMatch(css, /\.plate-svg\s*\{\s*min-width:\s*640px/);
+  assert.doesNotMatch(js, /\bonclick\s*=/i);
+});

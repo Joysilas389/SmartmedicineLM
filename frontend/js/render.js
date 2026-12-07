@@ -8,7 +8,7 @@ import { escapeHtml } from './ui.js';
 import { validateMermaid } from './validators.js';
 import { repairSvgLayout, classifyPinLabels } from './svg-layout.js';
 import { splitSentences, parseErrors, matchErrors, gradeSpot } from './spot-pure.js';
-import { HIGHLIGHT_RE, HIGHLIGHT_COLORS, extractSvg, namespaceSvgIds, SVG_PURIFY, isExternalRef, parseRecall, isReferenceText, stripCitationMarks } from './booklet-pure.js';
+import { HIGHLIGHT_RE, HIGHLIGHT_COLORS, extractSvg, namespaceSvgIds, SVG_PURIFY, isExternalRef, parseRecall, isReferenceText, stripCitationMarks, normalizeMotion } from './booklet-pure.js';
 import { loadMermaid } from './lazy-lib.js';
 
 let mermaidReady = false;
@@ -447,6 +447,9 @@ export function handleDiagramAction(btn) {
     if (!svg) return;
     const full = document.getElementById('diagramFull');
     full.innerHTML = '';
+    full.classList.toggle('has-motion', host.classList.contains('has-motion'));
+    full.classList.toggle('motion-paused', host.classList.contains('motion-paused'));
+    full.classList.toggle('motion-user-play', host.classList.contains('motion-user-play'));
     const clone = svg.cloneNode(true);
     stripIllustrationOverlays(clone);
     clone.removeAttribute('style');
@@ -1111,12 +1114,54 @@ function attachIllustrationStudio(host, svg, caption, paper) {
       if (!pinState) return;
       if (pinState.revealed >= pinState.total) resetAllPins();
       else for (const rec of pinState.items) revealItem(rec);
+    } else if (act === 'motion') {
+      const paused = host.classList.toggle('motion-paused');
+      host.classList.toggle('motion-user-play', !paused);
+      b.classList.toggle('active', !paused);
+      b.setAttribute('aria-pressed', String(!paused));
+      b.title = paused ? 'Play motion animation' : 'Pause motion animation';
+      b.innerHTML = paused
+        ? '<i class="bi bi-play-fill"></i><span>Play motion</span>'
+        : '<i class="bi bi-pause-fill"></i><span>Pause motion</span>';
     } else if (act === 'download') {
       exportIllustration(svg, caption, paper, e.shiftKey ? 'svg' : 'png', b);
     } else if (act === 'download-svg') {
       exportIllustration(svg, caption, paper, 'svg', b);
     }
   });
+}
+
+/** Classifies and validates semantic [data-motion] attributes on a sanitised SVG illustration. */
+function prepareMotionIllustration(svg) {
+  const isFlowStroke = (node) => {
+    const tag = node.nodeName.toLowerCase();
+    if (!/^(path|line|polyline)$/.test(tag)) return false;
+    if (tag === 'line') return true;
+    const fill = (node.getAttribute('fill') ?? node.closest('[fill]')?.getAttribute('fill') ?? '').trim().toLowerCase();
+    return !fill || fill === 'none' || fill === 'transparent';
+  };
+  let count = 0;
+  for (const el of svg.querySelectorAll('[data-motion]')) {
+    const m = normalizeMotion(el.getAttribute('data-motion'));
+    if (!m) {
+      el.removeAttribute('data-motion');
+      continue;
+    }
+    el.setAttribute('data-motion', m);
+    count++;
+    if (m === 'flow') {
+      if (isFlowStroke(el)) {
+        el.classList.add('sm-flow-line');
+      } else if (el.nodeName.toLowerCase() === 'g') {
+        const shapes = [...el.querySelectorAll('path, line, polyline, circle, ellipse, rect, polygon')];
+        if (shapes.length && shapes.every(isFlowStroke)) {
+          for (const s of shapes) s.classList.add('sm-flow-line');
+          el.classList.add('sm-flow-group');
+        }
+      }
+    }
+  }
+  return count > 0;
 }
 
 /** A model-drawn illustration, sanitised: shapes, gradients and text only, nothing external. */
@@ -1160,11 +1205,24 @@ function buildIllustration(src) {
     svg.appendChild(defs);
     svg.appendChild(g);
   }
+  const hasMotion = prepareMotionIllustration(svg);
+  const prefersReduced = typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if (hasMotion) {
+    host.classList.add('has-motion');
+    if (prefersReduced) host.classList.add('motion-paused');
+  }
   svg.setAttribute('role', 'img');
   svg.setAttribute('aria-label', caption);
+  const motionBadge = hasMotion
+    ? '<span class="illust-motion-pill" title="Live semantic motion illustration"><i class="bi bi-activity" aria-hidden="true"></i>Motion</span>'
+    : '';
+  const motionBtn = hasMotion
+    ? `<button class="illust-tool illust-motion-btn${prefersReduced ? '' : ' active'}" type="button" data-illust="motion" aria-pressed="${prefersReduced ? 'false' : 'true'}" title="${prefersReduced ? 'Play motion animation' : 'Pause motion animation'}"><i class="bi ${prefersReduced ? 'bi-play-fill' : 'bi-pause-fill'}"></i><span>${prefersReduced ? 'Play motion' : 'Pause motion'}</span></button>`
+    : '';
   host.innerHTML = `<div class="diagram-bar illust-bar">
-      <span class="illust-title"><span class="illust-badge"><i class="bi ${sketch ? 'bi-pencil' : 'bi-layers'}"></i> ${sketch ? 'Visual sketch-note' : 'Medical plate'}</span></span>
+      <span class="illust-title"><span class="illust-badge"><i class="bi ${sketch ? 'bi-pencil' : 'bi-layers'}"></i> ${sketch ? 'Visual sketch-note' : 'Medical plate'}</span>${motionBadge}</span>
       <span class="illust-actions">
+        ${motionBtn}
         <button class="illust-tool" type="button" data-illust="pin-test" aria-pressed="false" title="Hide labels to quiz yourself"><i class="bi bi-pin-angle"></i><span>Pin test</span></button>
         <button class="btn-icon illust-icon" type="button" data-illust="download" aria-label="Save high-resolution PNG" title="Save high-res PNG (Shift+click for SVG)"><i class="bi bi-download"></i></button>
         <button class="btn-icon illust-icon" type="button" data-illust="download-svg" aria-label="Download vector SVG" title="Download clean SVG"><i class="bi bi-filetype-svg"></i></button>
@@ -1223,6 +1281,7 @@ function addStepControls(host, svg) {
   const drawIn = (g) => {
     if (still) return;
     for (const el of g.querySelectorAll('path, line, polyline, polygon, circle, ellipse, rect')) {
+      if (el.closest('[data-motion]')) continue; // preserve semantic motion dash/transform animations
       const fill = el.getAttribute('fill') ?? el.closest('[fill]')?.getAttribute('fill');
       const stroked = (el.getAttribute('stroke') ?? el.closest('[stroke]')?.getAttribute('stroke')) && (el.getAttribute('stroke') || el.closest('[stroke]')?.getAttribute('stroke')) !== 'none';
       if (!stroked || typeof el.getTotalLength !== 'function') continue;

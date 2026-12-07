@@ -34,9 +34,13 @@ export function resolveCollisions(items, bounds, gap = 3) {
       }
       return null;
     };
-    let y = tryDir(1);
-    if (y == null) y = tryDir(-1);
-    if (y == null) y = it.y; // nowhere free: leave it (the halo keeps it readable)
+    const down = tryDir(1);
+    const up = tryDir(-1);
+    let y;
+    if (down != null && up != null) y = Math.abs(up - it.y) < Math.abs(down - it.y) ? up : down;
+    else if (down != null) y = down;
+    else if (up != null) y = up;
+    else y = it.y; // nowhere free: leave it (the halo keeps it readable)
     shifts[i] = y - it.y;
     placed.push({ ...it, y });
   }
@@ -69,14 +73,14 @@ export const crosses = (label, shape) => intersection(label, shape) > 0.5 && !co
  * of it, or fully inside it when it fits, without leaving the canvas, landing on another label
  * or cutting across another shape. Returns { dx, dy } or null when there is no clean spot.
  */
-export function escapeShape(label, shape, { labels = [], shapes = [], bounds, gap = 4, pad = 6 } = {}) {
+export function escapeShape(label, shape, { labels = [], shapes = [], bounds, gap = 4, pad = 6, allowInside = true } = {}) {
   const c = [
     { dx: 0, dy: shape.y - gap - (label.y + label.h) },
     { dx: 0, dy: shape.y + shape.h + gap - label.y },
     { dx: shape.x - gap - (label.x + label.w), dy: 0 },
     { dx: shape.x + shape.w + gap - label.x, dy: 0 },
   ];
-  if (label.w <= shape.w - 2 * pad && label.h <= shape.h - 2 * pad) {
+  if (allowInside && label.w <= shape.w - 2 * pad && label.h <= shape.h - 2 * pad) {
     const x = Math.min(Math.max(label.x, shape.x + pad), shape.x + shape.w - pad - label.w);
     const y = Math.min(Math.max(label.y, shape.y + pad), shape.y + shape.h - pad - label.h);
     c.push({ dx: x - label.x, dy: y - label.y });
@@ -265,11 +269,25 @@ function setEnd(svg, L, which, pt) {
  */
 function dragLeaders(svg, oldBox, dx, dy) {
   const newBox = { x: oldBox.x + dx, y: oldBox.y + dy, w: oldBox.w, h: oldBox.h };
+  const byId = new Map();
+  for (const n of svg.querySelectorAll('[id]')) if (!n.closest('marker, defs')) byId.set(n.id, n);
   for (const L of leaders(svg)) {
     const da = near(L.a, oldBox) ? Math.hypot(L.a.x - (oldBox.x + oldBox.w / 2), L.a.y - (oldBox.y + oldBox.h / 2)) : Infinity;
     const db = near(L.b, oldBox) ? Math.hypot(L.b.x - (oldBox.x + oldBox.w / 2), L.b.y - (oldBox.y + oldBox.h / 2)) : Infinity;
     if (da === Infinity && db === Infinity) continue;
-    const which = da <= db ? 'a' : 'b';
+    let which = da <= db ? 'a' : 'b';
+    const targetId = L.el.getAttribute('data-for') || L.el.closest('[data-for]')?.getAttribute('data-for');
+    if (targetId && byId.has(targetId)) {
+      const tb = userBox(svg, byId.get(targetId));
+      if (tb) {
+        const tc = { x: tb.x + tb.w / 2, y: tb.y + tb.h / 2 };
+        const ta = Math.hypot(L.a.x - tc.x, L.a.y - tc.y);
+        const tbDist = Math.hypot(L.b.x - tc.x, L.b.y - tc.y);
+        const labelEnd = ta >= tbDist ? 'a' : 'b';
+        if ((labelEnd === 'a' && da === Infinity) || (labelEnd === 'b' && db === Infinity)) continue;
+        which = labelEnd;
+      }
+    }
     const other = which === 'a' ? L.b : L.a;
     setEnd(svg, L, which, attachPoint(newBox, other));
   }
@@ -351,10 +369,25 @@ function snapArrowTips(svg, labelBoxes, attached = new Set()) {
  * Exact pointing: a label line or arrow that names its structure (data-for="tumour", with
  * id="tumour" on the shape or group) is attached to that structure: its pointing end moves to
  * the nearest point of the structure on the way from the label, wherever the model left it.
- * Returns the lines it attached, so the guessing repairs below leave them alone.
+ * Any tiny pinpoint dot sitting on the old tip moves with it. Returns the lines it attached.
  */
 function attachToTargets(svg) {
   const done = new Set();
+  const pinDots = [...svg.querySelectorAll('circle')]
+    .filter((c) => !c.closest('marker, defs') && (parseFloat(c.getAttribute('r')) || 0) <= 6)
+    .map((c) => ({ c, b: userBox(svg, c) }))
+    .filter((d) => d.b);
+  const movePinDot = (oldTip, newTip) => {
+    for (const d of pinDots) {
+      const dc = { x: d.b.x + d.b.w / 2, y: d.b.y + d.b.h / 2 };
+      if (Math.hypot(dc.x - oldTip.x, dc.y - oldTip.y) <= 8) {
+        const p = toLocal(svg, d.c, newTip.x, newTip.y);
+        d.c.setAttribute('cx', p.x.toFixed(1));
+        d.c.setAttribute('cy', p.y.toFixed(1));
+        d.b = { ...d.b, x: newTip.x - d.b.w / 2, y: newTip.y - d.b.h / 2 };
+      }
+    }
+  };
   for (const L of leaders(svg)) {
     const id = L.el.getAttribute('data-for') || L.el.closest('[data-for]')?.getAttribute('data-for');
     if (!id) continue;
@@ -371,19 +404,20 @@ function attachToTargets(svg) {
     const da = Math.hypot(L.a.x - c.x, L.a.y - c.y);
     const db = Math.hypot(L.b.x - c.x, L.b.y - c.y);
     const which = da > db ? 'b' : 'a';
+    const oldTip = { ...L[which] };
     const from = which === 'b' ? L.a : L.b;
     const on = (pt) => parts.some((p) => onShape(svg, p.sh, p.b, pt));
-    if (on(L[which]) && !on(from)) {
+    if (on(oldTip) && !on(from)) {
       done.add(L.el);
       continue; // already on its structure
     }
     const dist = Math.hypot(c.x - from.x, c.y - from.y);
     const hit = marchToTarget(from, { x: c.x - from.x, y: c.y - from.y }, on, { maxAhead: dist + 4, step: 1 });
-    if (hit) {
-      // one step inside the outline, so a thin line visibly touches the structure
-      const k = 1.5 / (dist || 1);
-      setEnd(svg, L, which, { x: hit.x + (c.x - from.x) * k, y: hit.y + (c.y - from.y) * k });
-    } else setEnd(svg, L, which, c);
+    const nextTip = hit
+      ? { x: hit.x + (c.x - from.x) * (1.5 / (dist || 1)), y: hit.y + (c.y - from.y) * (1.5 / (dist || 1)) }
+      : c;
+    setEnd(svg, L, which, nextTip);
+    movePinDot(oldTip, nextTip);
     done.add(L.el);
   }
   return done;
@@ -557,28 +591,55 @@ export function repairSvgLayout(svg, { paper = '#fffdf6' } = {}) {
   svg.dataset.laidOut = '1';
   const bounds = { x: vb.x, y: vb.y, w: vb.width, h: vb.height };
   const texts = [...svg.querySelectorAll('text')].filter((t) => t.textContent.trim());
+  const textBoxes = new Map(texts.map((t) => [t, userBox(svg, t)]));
   const highlights = pairHighlighters(svg, texts, bounds);
   const strips = new Set(highlights.map((h) => h.r));
   const boxes = [...svg.querySelectorAll('rect')]
-    .filter((r) => !strips.has(r)) // a highlighter strip is not a box a label must fit inside
-    .map((r) => ({ el: r, b: userBox(svg, r) }))
+    .filter((r) => !strips.has(r) && !r.closest('defs, marker')) // a highlighter strip is not a box a label must fit inside
+    .map((r) => ({ el: r, b: userBox(svg, r), isPill: false }))
     .filter(({ el, b }) => b && b.w >= 70 && b.h >= 34 && b.w < bounds.w * 0.9 && el.getAttribute('fill') !== 'none');
+  const boxEls = new Set(boxes.map((x) => x.el));
+  // Detect compact rounded pills (subtitle/tag pills) and numbered circular badges containing text.
+  const pills = [
+    ...[...svg.querySelectorAll('rect')]
+      .filter((r) => !strips.has(r) && !boxEls.has(r) && !r.closest('defs, marker'))
+      .map((r) => ({ el: r, b: userBox(svg, r), isPill: true }))
+      .filter(({ el, b }) => b && b.w >= 24 && b.h >= 16 && b.w < bounds.w * 0.9 && b.h <= 46 && el.getAttribute('fill') !== 'none' && el.getAttribute('fill') !== 'transparent'),
+    ...[...svg.querySelectorAll('circle, ellipse')]
+      .filter((c) => !c.closest('defs, marker'))
+      .map((c) => ({ el: c, b: userBox(svg, c), isPill: true }))
+      .filter(({ el, b }) => {
+        if (!b || b.w < 16 || b.h < 16 || b.w > 56 || b.h > 56) return false;
+        const f = el.getAttribute('fill') ?? el.closest('[fill]')?.getAttribute('fill');
+        if (!f || f === 'none' || f === 'transparent') return false;
+        return texts.some((t) => {
+          const tb = textBoxes.get(t);
+          if (!tb) return false;
+          const cx = tb.x + tb.w / 2;
+          const cy = tb.y + tb.h / 2;
+          return cx > b.x && cx < b.x + b.w && cy > b.y && cy < b.y + b.h;
+        });
+      }),
+  ];
+  const containers = [...boxes, ...pills];
 
-  // 1. text inside a box: shrink to fit the box, then treat as fixed
+  // 1. text inside a box, pill, or badge: shrink to fit, then treat as fixed
   const items = [];
   for (const t of texts) {
-    let b = userBox(svg, t);
+    let b = textBoxes.get(t);
     if (!b) continue;
     const c = { x: b.x + b.w / 2, y: b.y + b.h / 2 };
-    const host = boxes.filter(({ b: r }) => c.x > r.x && c.x < r.x + r.w && c.y > r.y && c.y < r.y + r.h).sort((p, q) => p.b.w * p.b.h - q.b.w * q.b.h)[0];
+    const host = containers
+      .filter(({ b: r }) => c.x > r.x && c.x < r.x + r.w && c.y > r.y && c.y < r.y + r.h)
+      .sort((p, q) => p.b.w * p.b.h - q.b.w * q.b.h)[0];
     if (host) {
-      const k = fitScale(b.w, host.b.w);
+      const k = fitScale(b.w, host.b.w, host.isPill ? 4 : 8);
       if (k < 1) {
         scaleText(t, k);
         b = userBox(svg, t) || b;
       }
       // …and slides fully inside it if it hangs over an edge
-      const { dx, dy } = clampShift(b, host.b, 4);
+      const { dx, dy } = clampShift(b, host.b, host.isPill ? 2 : 4);
       if (dx || dy) {
         translate(svg, t, dx, dy);
         b = { ...b, x: b.x + dx, y: b.y + dy };
@@ -622,33 +683,83 @@ export function repairSvgLayout(svg, { paper = '#fffdf6' } = {}) {
     }
   }
 
-  // 2b. a label cutting across a shape's outline moves just clear of it (or fully inside it)
+  // 2b. free labels overlapping pills/badges or cutting across shapes move clear with leader re-attachment
+  const allLeaders = leaders(svg);
+  const hasLeader = (box) => allLeaders.some((L) => near(L.a, box, 24) || near(L.b, box, 24));
   const shapes = [...svg.querySelectorAll('rect, circle, ellipse, polygon, path')]
     .filter((el) => {
       const f = el.getAttribute('fill') ?? el.closest('[fill]')?.getAttribute('fill');
-      return f && f !== 'none' && f !== 'transparent' && !el.closest('marker, defs') && Number(el.getAttribute('fill-opacity') ?? el.getAttribute('opacity') ?? 1) > 0.15;
+      return f && f !== 'none' && f !== 'transparent' && !el.closest('marker, defs') && !strips.has(el) && Number(el.getAttribute('fill-opacity') ?? el.getAttribute('opacity') ?? 1) > 0.15;
     })
     .map((el) => ({ el, b: userBox(svg, el) }))
     .filter(({ b }) => b && area(b) >= 500 && b.w < bounds.w * 0.95 && b.h < bounds.h * 0.95);
-  for (const it of items) {
-    if (it.inBox) continue;
-    const hit = shapes.find(({ b }) => crosses(it.box, b));
-    if (!hit) continue;
-    const others = items.filter((o) => o !== it).map((o) => o.box);
-    const move = escapeShape(it.box, hit.b, { labels: others, shapes: shapes.filter((sh) => sh !== hit).map((sh) => sh.b), bounds });
-    if (!move) continue;
-    translate(svg, it.t, move.dx, move.dy);
-    dragLeaders(svg, it.box, move.dx, move.dy);
-    it.box = { ...it.box, x: it.box.x + move.dx, y: it.box.y + move.dy };
-  }
+  const pillBoxes = pills.map((p) => p.b);
 
-  // 3. colliding labels move apart
-  const shifts = resolveCollisions(items.map((it) => ({ ...it.box, movable: !it.inBox })), bounds, 3);
+  const escapeFreeLabel = (it) => {
+    const others = [...items.filter((o) => o !== it).map((o) => o.box), ...pillBoxes];
+    const hitPill = pills.find(({ b }) => overlaps(it.box, b, 2));
+    if (hitPill) {
+      const move = escapeShape(it.box, hitPill.b, {
+        labels: others.filter((o) => o !== hitPill.b),
+        shapes: shapes.map((sh) => sh.b),
+        bounds,
+        allowInside: false,
+      });
+      if (move) {
+        translate(svg, it.t, move.dx, move.dy);
+        dragLeaders(svg, it.box, move.dx, move.dy);
+        it.box = { ...it.box, x: it.box.x + move.dx, y: it.box.y + move.dy };
+      }
+    }
+    const leaderAttached = hasLeader(it.box);
+    const hitShape = shapes.find(({ el, b }) =>
+      crosses(it.box, b) || (leaderAttached && el.nodeName !== 'rect' && area(b) < bounds.w * bounds.h * 0.35 && overlaps(it.box, b, 1)),
+    );
+    if (hitShape) {
+      const move = escapeShape(it.box, hitShape.b, {
+        labels: others,
+        shapes: shapes.filter((sh) => sh !== hitShape).map((sh) => sh.b),
+        bounds,
+        allowInside: !leaderAttached,
+      });
+      if (move) {
+        translate(svg, it.t, move.dx, move.dy);
+        dragLeaders(svg, it.box, move.dx, move.dy);
+        it.box = { ...it.box, x: it.box.x + move.dx, y: it.box.y + move.dy };
+      }
+    }
+  };
+
+  for (const it of items) if (!it.inBox) escapeFreeLabel(it);
+
+  // 3. colliding labels move apart (keeping pills/badges and boxed text as fixed obstacles)
+  const collisionInputs = [
+    ...items.map((it) => ({ ...it.box, movable: !it.inBox })),
+    ...pillBoxes.map((b) => ({ ...b, movable: false })),
+  ];
+  const shifts = resolveCollisions(collisionInputs, bounds, 4);
+  const shiftedItems = [];
   items.forEach((it, i) => {
     if (!shifts[i]) return;
+    const oldBox = { ...it.box };
     translate(svg, it.t, 0, shifts[i]);
-    dragLeaders(svg, it.box, 0, shifts[i]);
+    dragLeaders(svg, oldBox, 0, shifts[i]);
+    it.box = { ...it.box, y: it.box.y + shifts[i] };
+    shiftedItems.push(it);
   });
+
+  // 3a. post-shift verification: if a shifted label landed on a shape outline or pill, nudge it clear
+  for (const it of shiftedItems) {
+    if (it.inBox) continue;
+    escapeFreeLabel(it);
+    const { dx, dy } = clampShift(it.box, bounds);
+    if (dx || dy) {
+      const oldBox = { ...it.box };
+      translate(svg, it.t, dx, dy);
+      dragLeaders(svg, oldBox, dx, dy);
+      it.box = { ...it.box, x: it.box.x + dx, y: it.box.y + dy };
+    }
+  }
 
   // 3b. arrow tips land exactly on what they point at
   const attached = attachToTargets(svg);
