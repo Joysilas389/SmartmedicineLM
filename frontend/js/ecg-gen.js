@@ -345,3 +345,179 @@ export function annotateStrip(r) {
   }
   return { pointers, spans, count: beats.length };
 }
+
+/**
+ * Resolves a semantic wave/interval target ('p', 'qrs', 't', 'st', 'pr', 'qt', 'rr', 'baseline',
+ * 'pvc', 'dropped_p', 'delta', 'u') onto the EXACT mathematical coordinates the waveform engine drew.
+ */
+function resolveEcgAnchor(r, target) {
+  const { samples, beats, p, spec } = r;
+  const at = (t) => samples[Math.max(0, Math.min(samples.length - 1, Math.round(t * HZ)))] || 0;
+  const rPeak = (b) => b.t0 + 0.038 * (b.qrs / 0.08);
+  const pvcSet = new Set(beats.filter((b) => b.wide && b.qrs >= 0.14 && !spec.ventricle.wide && spec.rhythm.kind === 'atrial_driven').map((b) => b.t0));
+  const normal = beats.filter((b) => !pvcSet.has(b.t0));
+  const mid = normal[Math.min(1, normal.length - 1)] || beats[0];
+  const conducted = (pc) => beats.find((b) => b.t0 > pc && b.t0 - pc < 0.55);
+
+  if (target === 'p' && p.length) {
+    const firstP = p.find((pc) => conducted(pc)) ?? p[0];
+    return { kind: 'pointer', t: firstP, mv: at(firstP) };
+  }
+  if (target === 'dropped_p' && p.length) {
+    const dropped = p.find((pc) => !conducted(pc) && pc < (beats.at(-1)?.t0 ?? 9.5)) ?? p[Math.min(2, p.length - 1)];
+    return { kind: 'pointer', t: dropped, mv: at(dropped) };
+  }
+  if (target === 'baseline') {
+    if (beats.length >= 2) {
+      const gaps = beats.slice(1).map((b, i) => [beats[i], b]);
+      const [x, y] = gaps.reduce((m, g) => (g[1].t0 - g[0].t0 > m[1].t0 - m[0].t0 ? g : m), gaps[0]);
+      const t = x.t0 + (y.t0 - x.t0) * 0.62;
+      return { kind: 'pointer', t, mv: at(t) };
+    }
+    return { kind: 'pointer', t: 4.5, mv: at(4.5) };
+  }
+  if (target === 'pvc' && pvcSet.size) {
+    const b = beats.find((x) => pvcSet.has(x.t0));
+    if (b) return { kind: 'pointer', t: rPeak(b), mv: at(rPeak(b)) };
+  }
+  if (target === 'qrs' && mid) {
+    const t = rPeak(mid);
+    return { kind: 'pointer', t, mv: at(t) };
+  }
+  if (target === 'delta' && mid) {
+    const t = mid.t0 + 0.02;
+    return { kind: 'pointer', t, mv: at(t) };
+  }
+  if (target === 'st' && mid) {
+    const t = mid.t0 + mid.qrs + 0.05;
+    return { kind: 'pointer', t, mv: at(t) };
+  }
+  if (target === 't' && mid) {
+    const t = Math.min(STRIP_SECONDS - 0.1, mid.t0 + mid.qt - 0.1);
+    return { kind: 'pointer', t, mv: at(t) };
+  }
+  if (target === 'u' && mid) {
+    const t = Math.min(STRIP_SECONDS - 0.1, mid.t0 + mid.qt + 0.07);
+    return { kind: 'pointer', t, mv: at(t) };
+  }
+  if (target === 'pr' && p.length) {
+    const firstP = p.find((pc) => conducted(pc));
+    const b = firstP != null ? conducted(firstP) : null;
+    if (firstP != null && b) return { kind: 'span', t1: firstP - 0.05, t2: b.t0 };
+  }
+  if (target === 'qt' && mid) {
+    return { kind: 'span', t1: mid.t0, t2: mid.t0 + mid.qt };
+  }
+  if (target === 'rr' && beats.length >= 2) {
+    const i = Math.min(1, beats.length - 2);
+    return { kind: 'span', t1: rPeak(beats[i]), t2: rPeak(beats[i + 1]) };
+  }
+  return null;
+}
+
+/**
+ * Non-spoiler Guided Study labels for learners reading a strip BEFORE answering:
+ * marks exact paper calibration, wave landmarks (P, QRS, T, ST), and measured box/second
+ * intervals, plus any AI-authored `guided: true` cues snapped to real wave peaks.
+ */
+export function annotateGuidedStrip(r, aiLabels = []) {
+  const { samples, beats, p, spec } = r;
+  const at = (t) => samples[Math.max(0, Math.min(samples.length - 1, Math.round(t * HZ)))] || 0;
+  const rPeak = (b) => b.t0 + 0.038 * (b.qrs / 0.08);
+  const pointers = [{ t: 0.09, mv: 1, label: 'Calibration: 1 mV = 10 small boxes' }];
+  const spans = [];
+
+  const pvcSet = new Set(beats.filter((b) => b.wide && b.qrs >= 0.14 && !spec.ventricle.wide && spec.rhythm.kind === 'atrial_driven').map((b) => b.t0));
+  const normal = beats.filter((b) => !pvcSet.has(b.t0));
+  const mid = normal[Math.min(1, normal.length - 1)] || beats[0];
+  const conducted = (pc) => beats.find((b) => b.t0 > pc && b.t0 - pc < 0.55);
+
+  const guidedAi = (Array.isArray(aiLabels) ? aiLabels : []).filter((l) => l && l.guided && l.label);
+  const coveredTargets = new Set();
+
+  for (const item of guidedAi) {
+    const anchor = resolveEcgAnchor(r, item.target);
+    if (!anchor) continue;
+    coveredTargets.add(item.target);
+    if (anchor.kind === 'span') spans.push({ t1: anchor.t1, t2: anchor.t2, label: item.label });
+    else pointers.push({ t: anchor.t, mv: anchor.mv, label: item.label });
+  }
+
+  // Fill in core objective wave/interval landmarks so every strip is clearly guided even if AI omitted one
+  if (beats.length >= 2 && !coveredTargets.has('rr')) {
+    const gaps = beats.slice(1).map((b, i) => ({ a: beats[i], b, d: b.t0 - beats[i].t0 }));
+    const clean = gaps.filter((g) => !pvcSet.has(g.a.t0) && !pvcSet.has(g.b.t0));
+    const g = clean[Math.min(1, clean.length - 1)] || gaps[0];
+    if (g) spans.push({ t1: rPeak(g.a), t2: rPeak(g.b), label: `R–R = ${s2(g.d)} (${boxes(g.d)})` });
+  }
+  if (!coveredTargets.has('p') && !coveredTargets.has('baseline')) {
+    const firstP = p.find((pc) => conducted(pc)) ?? p[0];
+    if (firstP != null) {
+      pointers.push({ t: firstP, mv: at(firstP), label: 'P wave (atrial wave)' });
+      const b = conducted(firstP);
+      if (b && !coveredTargets.has('pr')) {
+        const prVal = b.t0 - firstP + 0.05;
+        spans.push({ t1: firstP - 0.05, t2: b.t0, label: `PR = ${s2(prVal)} (${(prVal / 0.04).toFixed(1).replace(/\.0$/, '')} sm boxes)` });
+      }
+    } else if (beats.length >= 2) {
+      const a = resolveEcgAnchor(r, 'baseline');
+      if (a) pointers.push({ t: a.t, mv: a.mv, label: 'Inspect baseline for P waves' });
+    } else {
+      pointers.push({ t: 4.5, mv: at(4.5), label: 'Inspect baseline & waves' });
+    }
+  }
+  if (mid) {
+    if (!coveredTargets.has('qrs')) {
+      pointers.push({ t: rPeak(mid), mv: at(rPeak(mid)), label: `QRS spike (${s2(mid.qrs)})` });
+      spans.push({ t1: mid.t0, t2: mid.t0 + mid.qrs, label: `QRS = ${s2(mid.qrs)} (${(mid.qrs / 0.04).toFixed(1).replace(/\.0$/, '')} sm boxes)` });
+    }
+    if (!coveredTargets.has('t') && spec.rhythm.kind !== 'vt' && spec.rhythm.kind !== 'torsades') {
+      const tT = Math.min(STRIP_SECONDS - 0.1, mid.t0 + mid.qt - 0.1);
+      pointers.push({ t: tT, mv: at(tT), label: 'T wave' });
+    }
+    if (!coveredTargets.has('st') && Math.abs(spec.ventricle.st) >= 0.08) {
+      const stT = mid.t0 + mid.qrs + 0.05;
+      pointers.push({ t: stT, mv: at(stT), label: `ST segment (${spec.ventricle.st > 0 ? '+' : '−'}${Math.round(Math.abs(spec.ventricle.st) * 10)} mm)` });
+    }
+    if (!coveredTargets.has('qt') && spec.rhythm.kind !== 'vt' && spec.rhythm.kind !== 'torsades') {
+      spans.push({ t1: mid.t0, t2: mid.t0 + mid.qt, label: `QT = ${s2(mid.qt)}` });
+    }
+  }
+  return { pointers, spans, count: beats.length, guided: true };
+}
+
+/**
+ * Unified strip annotator supporting three learning modes:
+ * - 'off': raw unlabeled strip (null)
+ * - 'guided': non-spoiler objective wave/interval markers + AI guided cues (default while reading!)
+ * - 'full': full diagnostic teaching labels from AI snapped onto exact drawn waves + deterministic fallback
+ */
+export function annotateWithAiLabels(r, aiLabels = [], { mode = 'full' } = {}) {
+  if (mode === 'off') return null;
+  if (mode === 'guided') return annotateGuidedStrip(r, aiLabels);
+
+  const base = annotateStrip(r);
+  const cleanAi = (Array.isArray(aiLabels) ? aiLabels : []).filter((l) => l && l.label);
+  if (!cleanAi.length) return base;
+
+  // Replace or add matching wave pointers/spans with the AI's case-specific teaching labels
+  // while preserving Calibration and exact mathematical coordinates.
+  const pointers = [...base.pointers];
+  const spans = [...base.spans];
+
+  for (const item of cleanAi) {
+    const anchor = resolveEcgAnchor(r, item.target);
+    if (!anchor) continue;
+    if (anchor.kind === 'span') {
+      const nearIdx = spans.findIndex((s) => Math.abs(s.t1 - anchor.t1) < 0.15 && Math.abs(s.t2 - anchor.t2) < 0.15);
+      if (nearIdx >= 0) spans[nearIdx] = { ...spans[nearIdx], label: item.label };
+      else spans.push({ t1: anchor.t1, t2: anchor.t2, label: item.label });
+    } else {
+      const nearIdx = pointers.findIndex((p, idx) => idx > 0 && Math.abs(p.t - anchor.t) < 0.18);
+      if (nearIdx >= 0) pointers[nearIdx] = { ...pointers[nearIdx], label: item.label };
+      else pointers.push({ t: anchor.t, mv: anchor.mv, label: item.label });
+    }
+  }
+  return { pointers, spans, count: base.count, aiEnhanced: true };
+}
+

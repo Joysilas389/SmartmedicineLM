@@ -977,7 +977,7 @@ function paint(host) {
 
         <div class="cd-grid">
           <div class="cd-clues">
-            <div class="cd-subhead"><i class="bi bi-folder2-open me-1"></i>Clinical Evidence File (${visibleClues}/5 Clues)</div>
+            <div class="cd-subhead"><span><i class="bi bi-folder2-open me-1"></i>Clinical Evidence File (${visibleClues}/5 Clues)</span></div>
             ${c.clues.slice(0, visibleClues).map((txt, idx) => {
               const meta = STAGE_META[idx];
               const isNew = !finished && idx === cd.stage - 1;
