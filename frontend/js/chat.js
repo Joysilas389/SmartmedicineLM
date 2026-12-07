@@ -2,7 +2,7 @@
 import { state, saveSettings, POLICY_TOGGLES, isOwnerView } from './state.js';
 import { db } from './store.js';
 import { $, $$, uid, escapeHtml, safeImageSrc, toast, confirmDialog, promptDialog, selectDialog, downloadText, debounce } from './ui.js';
-import { SYSTEMS } from './graph-seed.js';
+import { CHAT_TOPICS, OTHER_TOPIC, classifyChatTopic, topicIcon, shortTopicLabel } from './chat-classifier.js';
 import { renderMessage, handleDiagramAction, extractConceptBlock } from './render.js';
 import { planFor, mergeLessonBlock, recordEvidence } from './knowledge-store.js';
 import { enableHighlighting } from './highlights.js';
@@ -122,14 +122,20 @@ export function initChat() {
 
   // thread delegation: citations, sources, diagrams, flashcards, copy, retry
   els.thread.addEventListener('click', onThreadClick);
-  document.addEventListener('chats:regroup', () => renderChatList());
+  document.addEventListener('chats:regroup', () => {
+    if (state.settings.chatView !== 'starred') {
+      state.settings.chatView = state.settings.chatGrouping === 'flat' ? 'recent' : 'topics';
+    }
+    renderChatList();
+  });
   // Interactive diagrams: turn a tapped diagram box or chain step into a follow-up question.
   els.thread.addEventListener('diagram:node', (e) => prefill(`In the diagram above, explain "${e.detail.label}": what causes it, and what does it lead to?`));
   els.thread.addEventListener('chain:step', (e) =>
     prefill(e.detail.prev ? `In the chain above, why does "${e.detail.prev}" lead to "${e.detail.step}"?` : `In the chain above, explain "${e.detail.step}" from first principles.`)
   );
 
-  // sidebar list
+  // sidebar list + quick-view bar
+  ensureChatViewBar();
   els.search?.addEventListener('input', debounce(renderChatList, 120)); // searching chats now lives in Search everything
   $('#toggleArchived').addEventListener('click', (e) => {
     state.showArchived = !state.showArchived;
@@ -153,53 +159,217 @@ export function initChat() {
 export async function loadChats() {
   state.chats = (await db.all('chats')).sort((a, b) => b.updatedAt - a.updatedAt);
   renderChatList();
+  // Non-blocking pass: auto-classify existing unlocked chats from their stored messages & concepts.
+  autoClassifyUnlockedChats();
 }
 
 const CHAT_PAGE = 60;
 let chatListLimit = CHAT_PAGE;
 
-/* ---------------- chat list: grouped by subject so it never becomes one long scroll ---------------- */
-const OTHER = 'Other topics';
+/* ---------------- chat list: auto-classified by topic + quick-view bar ---------------- */
+const OTHER = OTHER_TOPIC;
 const GROUP_PAGE = 25;
 const subjectCache = new Map();
+const chatTextCache = new Map();
 const groupShowAll = new Set();
+let autoClassifyInFlight = false;
 
-/** The subject a chat belongs to: chosen by hand, or matched from its title. */
+function cleanCoreTitle(chat) {
+  return String(chat?.booklet?.topic || chat?.title || '')
+    .replace(/^Booklet\s*·\s*/i, '')
+    .replace(/\s+—\s+(From zero|Review|Recall)\s*$/i, '')
+    .trim() || 'this topic';
+}
+
+function buildChatCacheEntry(msgs) {
+  const list = Array.isArray(msgs) ? msgs : [];
+  // Keep opening questions + latest turns so both the original question and recent focus inform classification.
+  const sampled = list.length <= 12 ? list : [...list.slice(0, 4), ...list.slice(-8)];
+  const messages = sampled
+    .filter((m) => m && !m.error && m.content)
+    .map((m) => ({ role: m.role, content: String(m.content).slice(0, 2200) }));
+  const concepts = [];
+  const seen = new Set();
+  for (const m of list) {
+    if (!m?.concept && !m?.system) continue;
+    const k = `${m.system || ''}|${m.concept || ''}`;
+    if (seen.has(k)) continue;
+    seen.add(k);
+    concepts.push({ name: m.concept || '', system: m.system || '' });
+  }
+  return { messages, concepts, sig: `${list.length}|${list.at(-1)?.id || ''}|${concepts.length}` };
+}
+
+function collectChatConcepts(chat, cache = null, extraMsg = null) {
+  const concepts = [...(cache?.concepts || [])];
+  if (extraMsg && (extraMsg.concept || extraMsg.system)) {
+    concepts.push({ name: extraMsg.concept || '', system: extraMsg.system || '' });
+  }
+  const cleanTitle = cleanCoreTitle(chat);
+  const gMatch = graph.match(cleanTitle) || graph.find(cleanTitle);
+  if (gMatch) concepts.push({ name: gMatch.name, system: gMatch.system });
+  return concepts;
+}
+
+/** The medical topic a chat belongs to: respects manual edits (`subjectLocked`) or auto-classifies with multi-signal NLP. */
 export function subjectOf(chat) {
-  if (chat.subject) return chat.subject;
-  const key = `${chat.id}|${chat.title}`;
+  if (!chat) return OTHER;
+  if (chat.subjectLocked && chat.subject) return chat.subject;
+  const cached = chatTextCache.get(chat.id);
+  const key = `${chat.id}|${chat.title || ''}|${(chat.tags || []).join(',')}|${chat.subject || ''}|${cached?.sig || ''}`;
   if (!subjectCache.has(key)) {
-    const title = String(chat.title || '').replace(/\s+—\s+.*$/, '');
-    const c = graph.match(title) || graph.find(title);
-    subjectCache.set(key, c?.system || OTHER);
+    const topic = classifyChatTopic({
+      title: chat.title || '',
+      messages: cached?.messages || [],
+      tags: chat.tags || [],
+      concepts: collectChatConcepts(chat, cached),
+      existingSubject: chat.subject || '',
+      subjectLocked: Boolean(chat.subjectLocked),
+    });
+    subjectCache.set(key, topic);
   }
   return subjectCache.get(key);
 }
 
+/** Auto-classify existing unlocked chats in the background using stored messages & concepts. */
+async function autoClassifyUnlockedChats() {
+  if (autoClassifyInFlight || !state.chats.length) return;
+  autoClassifyInFlight = true;
+  try {
+    const allMsgs = await db.all('messages');
+    const byChat = new Map();
+    for (const m of allMsgs) {
+      if (!m?.chatId) continue;
+      if (!byChat.has(m.chatId)) byChat.set(m.chatId, []);
+      byChat.get(m.chatId).push(m);
+    }
+    let changed = false;
+    for (const chat of state.chats) {
+      const msgs = (byChat.get(chat.id) || []).sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
+      const entry = buildChatCacheEntry(msgs);
+      const prev = chatTextCache.get(chat.id);
+      if (!prev || prev.sig !== entry.sig) {
+        chatTextCache.set(chat.id, entry);
+        changed = true;
+      }
+      if (chat.subjectLocked && chat.subject) continue;
+      const detected = classifyChatTopic({
+        title: chat.title || '',
+        messages: entry.messages,
+        tags: chat.tags || [],
+        concepts: collectChatConcepts(chat, entry),
+        existingSubject: chat.subject || '',
+        subjectLocked: false,
+      });
+      if (detected && detected !== chat.subject) {
+        chat.subject = detected;
+        changed = true;
+        await db.put('chats', chat);
+      }
+    }
+    if (changed) {
+      subjectCache.clear();
+      renderChatList();
+    }
+  } catch { /* offline/unavailable store: title-based classification still active */ } finally {
+    autoClassifyInFlight = false;
+  }
+}
+
+function currentChatView() {
+  if (state.settings.chatView === 'starred') return 'starred';
+  if (state.settings.chatView === 'recent' || state.settings.chatGrouping === 'flat') return 'recent';
+  return 'topics';
+}
+
+function ensureChatViewBar() {
+  if (!els.list || els.viewBar) return els.viewBar;
+  const existing = document.getElementById('chatViewBar');
+  if (existing) {
+    els.viewBar = existing;
+    return existing;
+  }
+  const bar = document.createElement('div');
+  bar.id = 'chatViewBar';
+  bar.className = 'chat-view-bar';
+  bar.setAttribute('role', 'tablist');
+  bar.setAttribute('aria-label', 'Chat history view');
+  bar.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-chat-view]');
+    if (!btn) return;
+    const next = btn.dataset.chatView;
+    if (state.showArchived) {
+      state.showArchived = false;
+      const tgl = $('#toggleArchived');
+      if (tgl) tgl.textContent = 'Show archived';
+    }
+    if (next === 'topics') saveSettings({ chatView: 'topics', chatGrouping: 'grouped' });
+    else if (next === 'recent') saveSettings({ chatView: 'recent', chatGrouping: 'flat' });
+    else if (next === 'starred') saveSettings({ chatView: 'starred' });
+    renderChatList();
+  });
+  els.list.insertAdjacentElement('beforebegin', bar);
+  els.viewBar = bar;
+  return bar;
+}
+
+function renderChatViewBar() {
+  const bar = ensureChatViewBar();
+  if (!bar) return;
+  const active = state.chats.filter((c) => !c.archived);
+  const view = state.showArchived ? '' : currentChatView();
+  const topicCount = new Set(active.map(subjectOf).filter((t) => t && t !== OTHER)).size;
+  const starredCount = active.filter((c) => c.favorite).length;
+  bar.innerHTML = `<button type="button" class="chat-view-btn${view === 'topics' ? ' active' : ''}" data-chat-view="topics" role="tab" aria-selected="${view === 'topics'}" title="Group chats automatically by medical topic"><i class="bi bi-folder2-open"></i><span>By Topic</span></button>` +
+    `<button type="button" class="chat-view-btn${view === 'recent' ? ' active' : ''}" data-chat-view="recent" role="tab" aria-selected="${view === 'recent'}" title="Sort all chats by most recent"><i class="bi bi-clock-history"></i><span>Recent</span></button>` +
+    `<button type="button" class="chat-view-btn${view === 'starred' ? ' active' : ''}" data-chat-view="starred" role="tab" aria-selected="${view === 'starred'}" title="Show starred chats only"><i class="bi bi-star-fill"></i><span>Starred${starredCount ? ` (${starredCount})` : ''}</span></button>`;
+  const head = els.list?.closest('.recent')?.querySelector('.recent-head');
+  if (head) {
+    let badge = head.querySelector('#chatTopicCount');
+    if (!badge) {
+      badge = document.createElement('span');
+      badge.id = 'chatTopicCount';
+      badge.className = 'chat-group-badge ms-1 me-auto';
+      head.firstElementChild?.insertAdjacentElement('afterend', badge);
+    }
+    badge.hidden = !active.length;
+    badge.textContent = `${topicCount} ${topicCount === 1 ? 'topic' : 'topics'}`;
+    badge.title = `${topicCount} distinct medical ${topicCount === 1 ? 'topic' : 'topics'} in your chat history`;
+  }
+}
+
 export function renderChatList() {
+  renderChatViewBar();
   const q = (els.search?.value || '').trim().toLowerCase();
-  if (!q && !state.showArchived && state.settings.chatGrouping !== 'flat') return renderGroupedChats();
+  const view = currentChatView();
+  if (!q && !state.showArchived && view === 'topics') return renderGroupedChats();
   if (q !== renderChatList.lastQuery) {
     chatListLimit = CHAT_PAGE;
     renderChatList.lastQuery = q;
   }
   const chats = state.chats
     .filter((c) => (state.showArchived ? c.archived : !c.archived))
+    .filter((c) => (!q && !state.showArchived && view === 'starred' ? Boolean(c.favorite) : true))
     .filter((c) => {
       if (!q) return true;
-      // "#renal" filters by tag; anything else searches titles and tags.
+      // "#renal" filters by tag; anything else searches titles, tags, and classified topic.
       if (q.startsWith('#')) return (c.tags || []).some((t) => t.toLowerCase().startsWith(q.slice(1)));
-      return c.title.toLowerCase().includes(q) || (c.tags || []).some((t) => t.toLowerCase().includes(q));
+      return c.title.toLowerCase().includes(q) || subjectOf(c).toLowerCase().includes(q) || (c.tags || []).some((t) => t.toLowerCase().includes(q));
     })
-    .sort((a, b) => (b.favorite ? 1 : 0) - (a.favorite ? 1 : 0) || b.updatedAt - a.updatedAt);
+    .sort((a, b) => (view === 'recent' && !q ? b.updatedAt - a.updatedAt : (b.favorite ? 1 : 0) - (a.favorite ? 1 : 0) || b.updatedAt - a.updatedAt));
   if (!chats.length) {
-    els.list.innerHTML = `<li class="chat-list-empty">${q ? 'No chats match your search.' : state.showArchived ? 'No archived chats.' : 'Your chats will appear here.'}</li>`;
+    const emptyMsg = q
+      ? 'No chats match your search.'
+      : state.showArchived
+      ? 'No archived chats.'
+      : view === 'starred'
+      ? 'No starred chats yet. Star any chat from its ⋯ menu.'
+      : 'Your chats will appear here.';
+    els.list.innerHTML = `<li class="chat-list-empty">${emptyMsg}</li>`;
     return;
   }
   const shown = chats.slice(0, chatListLimit);
-  els.list.innerHTML = shown
-    .map(chatItemHtml)
-    .join('');
+  els.list.innerHTML = shown.map((c) => chatItemHtml(c, { showTopic: true })).join('');
   if (chats.length > shown.length)
     els.list.insertAdjacentHTML(
       'beforeend',
@@ -207,21 +377,28 @@ export function renderChatList() {
     );
 }
 
-function chatItemHtml(c) {
+function chatItemHtml(c, { showTopic = false } = {}) {
   const cid = escapeHtml(c.id);
+  const topic = subjectOf(c);
+  const topicBadge = showTopic
+    ? `<button type="button" class="chat-topic-pill flex-shrink-0 me-1" data-act="subject" title="Topic: ${escapeHtml(topic)}${c.subjectLocked ? ' (edited)' : ' (auto)'} — click to edit"><i class="bi ${topicIcon(topic)}"></i><span>${escapeHtml(shortTopicLabel(topic))}</span></button>`
+    : '';
   return `<li class="chat-item${c.id === state.currentChatId ? ' active' : ''}" data-id="${cid}">
-      <a href="#/chat/${cid}" title="${escapeHtml(c.title)}">${c.favorite ? '<i class="bi bi-star-fill"></i>' : ''}<span class="chat-title-text">${escapeHtml(c.title)}</span>${(c.tags || []).length ? `<span class="chat-tags">${c.tags.map((t) => `<span>#${escapeHtml(t)}</span>`).join('')}</span>` : ''}</a>
+      <a href="#/chat/${cid}" title="${escapeHtml(c.title)}">${c.favorite ? '<i class="bi bi-star-fill"></i>' : ''}<span class="chat-title-text">${escapeHtml(c.title)}</span>${(c.tags || []).length ? `<span class="chat-tags">${c.tags.map((t) => `<span>#${escapeHtml(t)}</span>`).join('')}</span>` : ''}</a>${topicBadge}
       <div class="dropdown">
         <button class="btn-icon" type="button" data-bs-toggle="dropdown" aria-expanded="false" aria-label="Options for ${escapeHtml(c.title)}"><i class="bi bi-three-dots"></i></button>
         <ul class="dropdown-menu dropdown-menu-end">
-          <li><button class="dropdown-item" data-act="rename">Rename</button></li>
-          <li><button class="dropdown-item" data-act="subject">Move to subject…</button></li>
-          <li><button class="dropdown-item" data-act="tags">Tags…</button></li>
-          <li><button class="dropdown-item" data-act="favorite">${c.favorite ? 'Remove from favourites' : 'Add to favourites'}</button></li>
-          <li><button class="dropdown-item" data-act="export">Export</button></li>
-          <li><button class="dropdown-item" data-act="archive">${c.archived ? 'Unarchive' : 'Archive'}</button></li>
+          <li><button class="dropdown-item" data-act="subject"><i class="bi bi-tag me-2"></i>Edit topic…</button></li>
+          <li><button class="dropdown-item" data-act="quiz"><i class="bi bi-lightning-charge me-2"></i>Quiz me on this chat</button></li>
+          <li><button class="dropdown-item" data-act="booklet"><i class="bi bi-journal-richtext me-2"></i>Make Illustrated Note</button></li>
           <li><hr class="dropdown-divider"></li>
-          <li><button class="dropdown-item text-danger" data-act="delete">Delete</button></li>
+          <li><button class="dropdown-item" data-act="rename"><i class="bi bi-pencil me-2"></i>Rename</button></li>
+          <li><button class="dropdown-item" data-act="tags"><i class="bi bi-hash me-2"></i>Tags…</button></li>
+          <li><button class="dropdown-item" data-act="favorite"><i class="bi ${c.favorite ? 'bi-star-fill' : 'bi-star'} me-2"></i>${c.favorite ? 'Remove from favourites' : 'Add to favourites'}</button></li>
+          <li><button class="dropdown-item" data-act="export"><i class="bi bi-download me-2"></i>Export</button></li>
+          <li><button class="dropdown-item" data-act="archive"><i class="bi bi-archive me-2"></i>${c.archived ? 'Unarchive' : 'Archive'}</button></li>
+          <li><hr class="dropdown-divider"></li>
+          <li><button class="dropdown-item text-danger" data-act="delete"><i class="bi bi-trash me-2"></i>Delete</button></li>
         </ul>
       </div></li>`;
 }
@@ -245,17 +422,17 @@ function renderGroupedChats() {
   const saved = state.settings.chatGroupsOpen || {};
   const current = state.currentChatId;
   const isOpen = (name, list, i) => (name in saved ? saved[name] : list.some((c) => c.id === current) || (i === 0 && !favourites.some((c) => c.id === current)));
-  const section = (name, list, icon, i) => {
+  const section = (name, list, icon, i, showTopic = false) => {
     const open = isOpen(name, list, i);
     const limit = groupShowAll.has(name) ? list.length : GROUP_PAGE;
     return `<li class="chat-group"><button type="button" class="chat-group-head" data-group="${escapeHtml(name)}" aria-expanded="${open}">
         <i class="bi ${open ? 'bi-chevron-down' : 'bi-chevron-right'}"></i><i class="bi ${icon}"></i><span class="label">${escapeHtml(name)}</span><span class="chat-group-count">${list.length}</span></button></li>
-      ${open ? list.slice(0, limit).map(chatItemHtml).join('') : ''}
+      ${open ? list.slice(0, limit).map((c) => chatItemHtml(c, { showTopic })).join('') : ''}
       ${open && list.length > limit ? `<li class="chat-more"><button type="button" class="btn btn-sm btn-link" data-group-all="${escapeHtml(name)}">Show all ${list.length}</button></li>` : ''}`;
   };
   els.list.innerHTML =
-    (favourites.length ? section('Favourites', favourites, 'bi-star', -1) : '') +
-    ordered.map(([name, list], i) => section(name, list, name === OTHER ? 'bi-folder' : 'bi-folder2', i)).join('');
+    (favourites.length ? section('Favourites', favourites, 'bi-star-fill', -1, true) : '') +
+    ordered.map(([name, list], i) => section(name, list, topicIcon(name), i, false)).join('');
 }
 
 function onChatListClick(e) {
@@ -280,8 +457,10 @@ function onChatListClick(e) {
   }
   const act = e.target.closest('[data-act]');
   if (act) {
-    const id = act.closest('.chat-item').dataset.id;
-    chatAction(act.dataset.act, state.chats.find((c) => c.id === id));
+    e.preventDefault();
+    e.stopPropagation();
+    const id = act.closest('.chat-item')?.dataset.id;
+    if (id) chatAction(act.dataset.act, state.chats.find((c) => c.id === id));
     return;
   }
   if (e.target.closest('a')) closeOffcanvas();
@@ -296,18 +475,97 @@ async function chatAction(action, chat) {
   if (!chat) return;
   if (action === 'rename') {
     const name = await promptDialog('Rename chat', chat.title, 'Chat name');
-    if (name) await updateChat(chat, { title: name });
+    if (name) {
+      const patch = { title: name };
+      if (!chat.subjectLocked) {
+        const cached = chatTextCache.get(chat.id);
+        patch.subject = classifyChatTopic({
+          title: name,
+          messages: cached?.messages || [],
+          tags: chat.tags || [],
+          concepts: collectChatConcepts({ ...chat, title: name }, cached),
+          existingSubject: chat.subject || '',
+          subjectLocked: false,
+        });
+      }
+      subjectCache.clear();
+      await updateChat(chat, patch);
+    }
   } else if (action === 'subject') {
-    const choice = await selectDialog('Move to subject', `Group "${chat.title}" under`, [['', 'Automatic (from the title)'], ...SYSTEMS.map((x) => [x, x]), [OTHER, OTHER]], chat.subject || '');
+    const currentTopic = subjectOf(chat);
+    const statusNote = chat.subjectLocked ? 'edited manually' : `auto-detected: ${currentTopic}`;
+    const options = [
+      ['__auto__', 'Auto-detect topic'],
+      ...CHAT_TOPICS.map((t) => [t.id, t.label]),
+      [OTHER, OTHER],
+    ];
+    const selected = chat.subjectLocked && chat.subject ? chat.subject : currentTopic;
+    const choice = await selectDialog('Edit topic', `Topic for "${chat.title}" (${statusNote})`, options, selected);
     if (choice === null) return;
-    await updateChat(chat, { subject: choice || null }, false);
-    renderChatList();
+    subjectCache.clear();
+    if (choice === '__auto__') {
+      const msgs = await chatMessages(chat.id);
+      const entry = buildChatCacheEntry(msgs);
+      chatTextCache.set(chat.id, entry);
+      const detected = classifyChatTopic({
+        title: chat.title || '',
+        messages: entry.messages,
+        tags: chat.tags || [],
+        concepts: collectChatConcepts(chat, entry),
+        existingSubject: '',
+        subjectLocked: false,
+      });
+      await updateChat(chat, { subject: detected, subjectLocked: false }, false);
+      toast(`Auto-classified under ${detected}.`, 'success', 2500);
+    } else {
+      await updateChat(chat, { subject: choice, subjectLocked: true }, false);
+      toast(`Topic set to ${choice}.`, 'success', 2500);
+    }
+  } else if (action === 'quiz') {
+    closeOffcanvas();
+    const msgs = await chatMessages(chat.id);
+    const entry = buildChatCacheEntry(msgs);
+    chatTextCache.set(chat.id, entry);
+    const topic = subjectOf(chat);
+    const core = cleanCoreTitle(chat);
+    const conceptNames = [...new Set(entry.concepts.map((c) => c.name).filter(Boolean))].slice(0, 4);
+    const focus = conceptNames.length ? ` focusing on ${conceptNames.join(', ')}` : '';
+    const opening = msgs.find((m) => m.role === 'user' && m.content)?.content?.replace(/\s+/g, ' ').trim().slice(0, 260);
+    const ctx = opening && opening.toLowerCase() !== core.toLowerCase() ? `\n\nContext from my earlier question: "${opening}"` : '';
+    await composeAndSend(
+      `Quiz me on ${core}. Ask 3 targeted active-recall questions one at a time (${topic}${focus}), wait for my answer before revealing each explanation, and test mechanisms and common USMLE exam traps.${ctx}`,
+      { newChat: true }
+    );
+  } else if (action === 'booklet') {
+    closeOffcanvas();
+    const core = cleanCoreTitle(chat);
+    const topic = subjectOf(chat);
+    const noteTopic = topic && topic !== OTHER ? `${core} (${topic})` : core;
+    startBooklet({
+      topic: noteTopic,
+      total: 1,
+      perBatch: 1,
+      style: 'sketch',
+      options: { illustrate: true, handwritten: true, spellOut: true, noTables: true, audit: true },
+    });
   } else if (action === 'tags') {
     const raw = await promptDialog('Tags', (chat.tags || []).join(', '), 'Comma-separated, e.g. renal, step1, rotation');
     if (raw === null) return;
     const tags = [...new Set(raw.split(',').map((t) => t.trim().replace(/^#/, '').toLowerCase().replace(/\s+/g, '-')).filter(Boolean))].slice(0, 8);
-    await updateChat(chat, { tags }, false);
-    renderChatList();
+    const patch = { tags };
+    if (!chat.subjectLocked) {
+      const cached = chatTextCache.get(chat.id);
+      patch.subject = classifyChatTopic({
+        title: chat.title || '',
+        messages: cached?.messages || [],
+        tags,
+        concepts: collectChatConcepts(chat, cached),
+        existingSubject: chat.subject || '',
+        subjectLocked: false,
+      });
+    }
+    subjectCache.clear();
+    await updateChat(chat, patch, false);
   } else if (action === 'favorite') {
     await updateChat(chat, { favorite: !chat.favorite }, false);
   } else if (action === 'archive') {
@@ -327,6 +585,8 @@ async function chatAction(action, chat) {
     if (!(await confirmDialog('Delete chat?', `"${chat.title}" and all its messages will be permanently deleted.`))) return;
     await db.delByIndex('messages', 'chatId', chat.id);
     await db.del('chats', chat.id);
+    chatTextCache.delete(chat.id);
+    subjectCache.clear();
     state.chats = state.chats.filter((c) => c.id !== chat.id);
     if (chat.id === state.currentChatId) {
       startNewChat({ focus: false });
@@ -364,6 +624,23 @@ export async function openChat(id) {
   }
   state.currentChatId = id;
   const msgs = await chatMessages(id);
+  const entry = buildChatCacheEntry(msgs);
+  chatTextCache.set(id, entry);
+  if (!chat.subjectLocked) {
+    const detected = classifyChatTopic({
+      title: chat.title || '',
+      messages: entry.messages,
+      tags: chat.tags || [],
+      concepts: collectChatConcepts(chat, entry),
+      existingSubject: chat.subject || '',
+      subjectLocked: false,
+    });
+    if (detected && detected !== chat.subject) {
+      chat.subject = detected;
+      subjectCache.clear();
+      await db.put('chats', chat);
+    }
+  }
   els.thread.querySelectorAll('.msg').forEach((m) => m.remove());
   els.empty.hidden = msgs.length > 0;
   for (const m of msgs) await appendMessage(m);
@@ -480,6 +757,17 @@ async function send() {
       if (b.total > 1) chat.title = `Booklet · ${chat.booklet.topic.length > 40 ? chat.booklet.topic.slice(0, 38).replace(/\s\S*$/, '') + '…' : chat.booklet.topic}`;
       composer.bookletTurn = b.total > 1 ? nextRange(b.total, 0, b.perBatch) : true;
     }
+    const initMessages = [{ role: 'user', content: prompt.slice(0, 2200) }];
+    chatTextCache.set(chat.id, { messages: initMessages, concepts: [], sig: `init|${prompt.length}` });
+    chat.subject = classifyChatTopic({
+      title: chat.title,
+      messages: initMessages,
+      tags: chat.tags || [],
+      concepts: collectChatConcepts(chat),
+      subjectLocked: false,
+    });
+    chat.subjectLocked = false;
+    subjectCache.clear();
     state.pendingScope = null;
     state.chats.unshift(chat);
     await db.put('chats', chat);
@@ -819,7 +1107,25 @@ async function finishAnswer({ chat, node, aiMsg, text, sources, inputChars, outC
   aiMsg.cost = addCost && prev ? { inTok: (prev.inTok || 0) + cost.inTok, outTok: (prev.outTok || 0) + cost.outTok, usd: (prev.usd || 0) + cost.usd } : cost;
   renderCost(node, aiMsg);
   await db.put('messages', aiMsg);
-  await updateChat(chat, {});
+  const patch = {};
+  if (!chat.subjectLocked) {
+    try {
+      const allMsgs = await chatMessages(chat.id);
+      const entry = buildChatCacheEntry(allMsgs);
+      chatTextCache.set(chat.id, entry);
+      subjectCache.clear();
+      const detected = classifyChatTopic({
+        title: chat.title || '',
+        messages: entry.messages,
+        tags: chat.tags || [],
+        concepts: collectChatConcepts(chat, entry, aiMsg),
+        existingSubject: chat.subject || '',
+        subjectLocked: false,
+      });
+      if (detected && detected !== chat.subject) patch.subject = detected;
+    } catch { /* non-blocking */ }
+  }
+  await updateChat(chat, patch);
   if (aiMsg.mode === 'booklet') await renderBookletBar(node, aiMsg);
   if (nearBottom()) scrollToBottom();
 }

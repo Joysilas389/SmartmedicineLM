@@ -1,0 +1,1449 @@
+/*
+ * Practice → Visual Motion Lab ("Seeing Is Believing").
+ * 100% offline, zero-AI-cost interactive animated medical SVG lab for high-yield
+ * USMLE concepts that students struggle to abstract in their heads:
+ *   1. Competitive Binding Assay (Antigen X vs. Y — Immunology / USMLE Classic)
+ *   2. Myasthenia Gravis & Pyridostigmine (Neuromuscular Junction)
+ *   3. Beta-Lactam Action, Beta-Lactamase & Clavulanate (Microbiology / Pharmacology)
+ *   4. Cardiac Tamponade & Pulsus Paradoxus (Cardiology / Hemodynamics)
+ *
+ * Pure data + SVG generators work in Node without browser globals so unit tests
+ * can validate every scene, mode, and step directly.
+ */
+import { $, $$, escapeHtml } from './ui.js';
+
+/* ==========================================================================
+   Scene 1: Competitive Binding Radioimmunoassay (Antigen X vs. Y)
+   ========================================================================== */
+
+/** Competitive Hill binding fraction (0..100%) of radiolabeled X* still bound. */
+function boundFraction(mode, conc) {
+  const c = Math.max(0, Math.min(100, Number(conc) || 0));
+  if (mode === 'distinct') return 100;
+  // Shared epitope: classic competitive displacement curve 100 / (1 + [Y] / IC50)
+  return Math.round(100 / (1 + c / 20));
+}
+
+function renderCompetitiveBindingSvg({ mode = 'distinct', step = 4, conc = 60, paused = false }) {
+  const isShared = mode === 'shared';
+  const c = Math.max(0, Math.min(100, Number(conc) || 0));
+  const boundPct = step === 0 ? 0 : step === 1 ? 100 : boundFraction(mode, c);
+  // 6 total Fab pockets (3 antibodies × 2 arms)
+  const pockets = [
+    { x: 96, y: 248, arm: 'L' },
+    { x: 148, y: 248, arm: 'R' },
+    { x: 221, y: 248, arm: 'L' },
+    { x: 273, y: 248, arm: 'R' },
+    { x: 346, y: 248, arm: 'L' },
+    { x: 398, y: 248, arm: 'R' },
+  ];
+  const abCenters = [122, 247, 372];
+  const xBoundCount = step === 0 ? 0 : step === 1 ? 6 : isShared ? Math.max(1, Math.round((boundPct / 100) * 6)) : 6;
+  const yDisplacedCount = step >= 2 && isShared ? Math.min(6 - xBoundCount, c > 0 ? 6 - xBoundCount : 0) : 0;
+  const showX = step >= 1;
+  const showYInWell = step === 2 && c > 0;
+  const showWash = step === 3;
+  const showMeasure = step === 4;
+
+  // Deterministic order of pockets displaced as [Y] rises
+  const displaceOrder = [1, 4, 2, 5, 0, 3];
+  const displacedSet = new Set(displaceOrder.slice(0, yDisplacedCount));
+
+  // Build antibodies anchored to bottom plate
+  const antibodiesSvg = abCenters.map((cx) => `
+    <g class="mlab-ab">
+      <path d="M${cx - 5} 342 L${cx - 5} 292 L${cx - 32} 252 L${cx - 24} 246 L${cx} 280 L${cx + 24} 246 L${cx + 32} 252 L${cx + 5} 292 L${cx + 5} 342 Z"
+            fill="url(#mlab-cb-ab)" stroke="var(--mlab-ab-stroke)" stroke-width="1.5" stroke-linejoin="round"/>
+      <!-- Crisp V-shaped Fab binding notches carved for Antigen X -->
+      <path d="M${cx - 34} 252 L${cx - 26} 260 L${cx - 18} 247" fill="none" stroke="var(--mlab-ab-notch)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M${cx + 18} 247 L${cx + 26} 260 L${cx + 34} 252" fill="none" stroke="var(--mlab-ab-notch)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+    </g>`).join('');
+
+  // Bound Antigen X* (glowing amber wedge) or Bound Unlabeled Y (blue wedge in shared mode)
+  const pocketOccupantsSvg = pockets.map((p, idx) => {
+    if (!showX) return '';
+    const isDisplaced = displacedSet.has(idx);
+    if (!isDisplaced) {
+      // Glowing radiolabeled Antigen X* snugly seated in V-notch
+      const glowCls = showMeasure ? 'mlab-anim-glow' : '';
+      return `
+        <g class="${glowCls}" transform="translate(${p.x}, ${p.y})">
+          <circle cx="0" cy="-4" r="14" fill="url(#mlab-cb-glow)" opacity="${showMeasure ? '0.95' : '0.65'}"/>
+          <polygon points="0,8 -11,-11 11,-11" fill="url(#mlab-cb-x)" stroke="#9a5b04" stroke-width="1.4" stroke-linejoin="round"/>
+          <text x="0" y="-2" text-anchor="middle" font-size="9.5" font-weight="800" fill="#ffffff">X*</text>
+        </g>`;
+    }
+    // In Shared Epitope mode, unlabeled Y wedge sits in the pocket while displaced X* floats away
+    const floatingX = step === 2 || step === 3 ? `
+      <g class="${step === 3 ? 'mlab-anim-wash' : 'mlab-anim-displace'}" transform="translate(${p.x + 12}, ${p.y - 68})">
+        <circle cx="0" cy="-4" r="11" fill="url(#mlab-cb-glow)" opacity="0.5"/>
+        <polygon points="0,7 -9,-9 9,-9" fill="url(#mlab-cb-x)" stroke="#9a5b04" stroke-width="1.2" opacity="0.88"/>
+        <text x="0" y="-1" text-anchor="middle" font-size="8.5" font-weight="800" fill="#ffffff">X*</text>
+      </g>` : '';
+    return `
+      <g transform="translate(${p.x}, ${p.y})">
+        <polygon points="0,8 -11,-11 11,-11" fill="url(#mlab-cb-y-shared)" stroke="#1b4e73" stroke-width="1.4" stroke-linejoin="round"/>
+        <text x="0" y="-2" text-anchor="middle" font-size="9.5" font-weight="800" fill="#ffffff">Y</text>
+      </g>
+      ${floatingX}`;
+  }).join('');
+
+  // Free-floating unlabeled Antigen Y molecules (bounce off in Distinct mode, wash away in Step 4)
+  const freeYCoords = [
+    { x: 96, y: 186, delay: '0s' },
+    { x: 162, y: 156, delay: '0.35s' },
+    { x: 221, y: 188, delay: '0.7s' },
+    { x: 288, y: 150, delay: '0.2s' },
+    { x: 346, y: 186, delay: '0.55s' },
+    { x: 404, y: 160, delay: '0.85s' },
+    { x: 132, y: 122, delay: '0.4s' },
+    { x: 256, y: 118, delay: '0.65s' },
+    { x: 374, y: 124, delay: '0.15s' },
+  ];
+  const freeYCount = c === 0 ? 0 : Math.min(freeYCoords.length, Math.max(2, Math.ceil((c / 100) * freeYCoords.length)));
+  const freeYSvg = (showYInWell || (showWash && c > 0))
+    ? freeYCoords.slice(0, freeYCount).map((pt) => {
+        const cls = showWash ? 'mlab-anim-wash' : (isShared ? 'mlab-anim-drift' : 'mlab-anim-bounce');
+        if (isShared) {
+          return `
+            <g class="${cls}" style="animation-delay:${pt.delay}">
+              <g transform="translate(${pt.x}, ${pt.y})">
+                <polygon points="0,8 -10,-9 10,-9" fill="url(#mlab-cb-y-shared)" stroke="#1b4e73" stroke-width="1.3"/>
+                <text x="0" y="-1" text-anchor="middle" font-size="8.5" font-weight="800" fill="#ffffff">Y</text>
+              </g>
+            </g>`;
+        }
+        return `
+          <g class="${cls}" style="animation-delay:${pt.delay}">
+            <g transform="translate(${pt.x}, ${pt.y})">
+              <circle cx="0" cy="0" r="10.5" fill="url(#mlab-cb-y-distinct)" stroke="#0f6b5c" stroke-width="1.4"/>
+              <text x="0" y="3.5" text-anchor="middle" font-size="9.5" font-weight="800" fill="#ffffff">Y</text>
+            </g>
+          </g>`;
+      }).join('')
+    : '';
+
+  // Wash stream overlay in Step 4
+  const washOverlay = showWash ? `
+    <g class="mlab-anim-flow-dash">
+      <path d="M46 138 H446" stroke="#3b97d3" stroke-width="2.5" stroke-dasharray="10 8" opacity="0.7" marker-end="url(#mlab-cb-arrow)"/>
+      <path d="M46 176 H446" stroke="#3b97d3" stroke-width="2.5" stroke-dasharray="10 8" opacity="0.7" marker-end="url(#mlab-cb-arrow)"/>
+      <path d="M46 212 H446" stroke="#3b97d3" stroke-width="2" stroke-dasharray="8 8" opacity="0.55" marker-end="url(#mlab-cb-arrow)"/>
+    </g>
+    <rect x="136" y="84" width="222" height="24" rx="12" fill="var(--mlab-anchor-bg)" stroke="var(--mlab-anchor)" stroke-width="1"/>
+    <text x="247" y="100" text-anchor="middle" font-size="11" font-weight="700" fill="var(--mlab-anchor)">Buffer wash removes all unbound molecules</text>` : '';
+
+  // Gamma counter detector in Step 5
+  const detectorOverlay = showMeasure ? `
+    <g>
+      <rect x="132" y="80" width="230" height="32" rx="10" fill="var(--mlab-surface-2)" stroke="var(--mlab-hema)" stroke-width="1.5"/>
+      <text x="247" y="100" text-anchor="middle" font-size="11.5" font-weight="700" fill="var(--mlab-ink)">Gamma Counter: ${boundPct}% Radioactivity</text>
+      <line x1="175" y1="112" x2="122" y2="224" stroke="#e59a1a" stroke-width="1.4" stroke-dasharray="4 4" opacity="0.7"/>
+      <line x1="247" y1="112" x2="247" y2="224" stroke="#e59a1a" stroke-width="1.4" stroke-dasharray="4 4" opacity="0.7"/>
+      <line x1="319" y1="112" x2="372" y2="224" stroke="#e59a1a" stroke-width="1.4" stroke-dasharray="4 4" opacity="0.7"/>
+    </g>` : '';
+
+  // Step 3 status pill inside top of well (clear of molecules)
+  const step3Badge = showYInWell ? `
+    <rect x="104" y="84" width="286" height="24" rx="12" fill="${isShared ? 'var(--mlab-eosin-bg)' : 'var(--mlab-green-bg)'}" stroke="${isShared ? 'var(--mlab-eosin)' : 'var(--mlab-green)'}" stroke-width="1"/>
+    <text x="247" y="100" text-anchor="middle" font-size="11" font-weight="700" fill="${isShared ? 'var(--mlab-eosin)' : 'var(--mlab-green)'}">${isShared ? 'Same epitope shape → Y competes &amp; knocks X* off!' : 'Wrong shape for pocket → Y bounces off Anti-X!'}</text>` : '';
+
+  // Right Panel: Synchronized Radioactivity vs [Antigen Y] Graph
+  const gx0 = 546;
+  const gx1 = 760;
+  const gy0 = 266; // 0%
+  const gy1 = 104; // 100%
+  const mapX = (val) => gx0 + (val / 100) * (gx1 - gx0);
+  const mapY = (pct) => gy0 - (pct / 100) * (gy0 - gy1);
+
+  const flatPath = `M${mapX(0)} ${mapY(100)} L${mapX(100)} ${mapY(100)}`;
+  const sharedPts = Array.from({ length: 21 }, (_, i) => {
+    const xVal = i * 5;
+    const yVal = boundFraction('shared', xVal);
+    return `${i === 0 ? 'M' : 'L'}${mapX(xVal).toFixed(1)} ${mapY(yVal).toFixed(1)}`;
+  }).join(' ');
+
+  const dotX = mapX(c);
+  const dotY = mapY(boundPct);
+  const stepShortLabels = ['1. Coat Anti-X', '2. Add X*', '3. Add Y', '4. Wash', '5. Measure'];
+
+  return `<svg viewBox="0 0 800 440" class="mlab-svg ${paused ? 'mlab-paused' : ''}" role="img" aria-label="Competitive binding radioimmunoassay animation comparing distinct epitopes versus shared epitope">
+    <defs>
+      <linearGradient id="mlab-cb-well" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stop-color="var(--mlab-fluid-top)"/>
+        <stop offset="100%" stop-color="var(--mlab-fluid-bot)"/>
+      </linearGradient>
+      <linearGradient id="mlab-cb-ab" x1="0" y1="0" x2="1" y2="1">
+        <stop offset="0%" stop-color="#7c6fd6"/>
+        <stop offset="55%" stop-color="#5346a8"/>
+        <stop offset="100%" stop-color="#372d78"/>
+      </linearGradient>
+      <linearGradient id="mlab-cb-x" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stop-color="#ffd56b"/>
+        <stop offset="55%" stop-color="#f09a1a"/>
+        <stop offset="100%" stop-color="#c96f07"/>
+      </linearGradient>
+      <radialGradient id="mlab-cb-glow" cx="50%" cy="50%" r="50%">
+        <stop offset="0%" stop-color="#ffcf54" stop-opacity="0.9"/>
+        <stop offset="65%" stop-color="#f59e0b" stop-opacity="0.35"/>
+        <stop offset="100%" stop-color="#f59e0b" stop-opacity="0"/>
+      </radialGradient>
+      <radialGradient id="mlab-cb-y-distinct" cx="35%" cy="30%" r="70%">
+        <stop offset="0%" stop-color="#5ce1c9"/>
+        <stop offset="60%" stop-color="#19a58d"/>
+        <stop offset="100%" stop-color="#0f6b5c"/>
+      </radialGradient>
+      <linearGradient id="mlab-cb-y-shared" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stop-color="#6cb8f0"/>
+        <stop offset="55%" stop-color="#2f7cb8"/>
+        <stop offset="100%" stop-color="#1b4e73"/>
+      </linearGradient>
+      <marker id="mlab-cb-arrow" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+        <path d="M0 1 L9 5 L0 9 Z" fill="#3b97d3"/>
+      </marker>
+    </defs>
+
+    <!-- Backdrop frame -->
+    <rect x="0" y="0" width="800" height="440" rx="16" fill="var(--mlab-bg)"/>
+
+    <!-- LEFT PANEL: Microplate Well -->
+    <rect x="16" y="16" width="464" height="408" rx="14" fill="var(--mlab-surface)" stroke="var(--mlab-rule)" stroke-width="1.2"/>
+    <text x="34" y="42" font-size="14" font-weight="800" fill="var(--mlab-ink)">Microplate Well (Anti-X Coated)</text>
+    <rect x="336" y="25" width="128" height="24" rx="12" fill="var(--mlab-hema-bg)"/>
+    <text x="400" y="41" text-anchor="middle" font-size="11" font-weight="700" fill="var(--mlab-hema)">${escapeHtml(stepShortLabels[step] || '5. Measure')}</text>
+
+    <!-- Fluid well interior -->
+    <path d="M36 72 L36 338 Q36 350 48 350 L446 350 Q458 350 458 338 L458 72"
+          fill="url(#mlab-cb-well)" stroke="var(--mlab-well-border)" stroke-width="2.2"/>
+    <!-- Polystyrene coated plate base -->
+    <rect x="40" y="342" width="414" height="8" rx="4" fill="var(--mlab-plate)"/>
+
+    <!-- Clean marginal callout for Anti-X Fab pocket (pinpoint dot r=3, no overlap) -->
+    <line x1="94" y1="258" x2="54" y2="296" stroke="var(--mlab-muted)" stroke-width="1.2" stroke-dasharray="3 2"/>
+    <circle cx="94" cy="258" r="3" fill="var(--mlab-hema)"/>
+    <text x="44" y="311" font-size="10.5" font-weight="700" fill="var(--mlab-muted)">Anti-X</text>
+    <text x="44" y="324" font-size="10.5" font-weight="600" fill="var(--mlab-muted)">Fab notch</text>
+
+    ${antibodiesSvg}
+    ${pocketOccupantsSvg}
+    ${freeYSvg}
+    ${step3Badge}
+    ${washOverlay}
+    ${detectorOverlay}
+
+    <!-- Left Panel Bottom Legend (cleanly spaced, zero collisions) -->
+    <g transform="translate(34, 374)">
+      <rect x="0" y="0" width="426" height="34" rx="9" fill="var(--mlab-surface-2)" stroke="var(--mlab-rule)" stroke-width="1"/>
+      <path d="M18 25 L18 16 L12 10 M18 16 L24 10" fill="none" stroke="#6457bd" stroke-width="2.2" stroke-linecap="round"/>
+      <text x="32" y="21" font-size="11" font-weight="600" fill="var(--mlab-ink)">Anti-X IgG</text>
+
+      <polygon points="146,24 139,11 153,11" fill="#f09a1a" stroke="#9a5b04" stroke-width="1"/>
+      <text x="160" y="21" font-size="11" font-weight="600" fill="var(--mlab-ink)">Radiolabeled X*</text>
+
+      ${isShared
+        ? `<polygon points="292,24 285,11 299,11" fill="#2f7cb8" stroke="#1b4e73" stroke-width="1"/>`
+        : `<circle cx="292" cy="17" r="6.5" fill="#19a58d" stroke="#0f6b5c" stroke-width="1"/>`}
+      <text x="306" y="21" font-size="11" font-weight="600" fill="var(--mlab-ink)">Unlabeled Y (${isShared ? 'same fit' : 'no fit'})</text>
+    </g>
+
+    <!-- RIGHT PANEL: Synchronized Graph -->
+    <rect x="494" y="16" width="290" height="408" rx="14" fill="var(--mlab-surface)" stroke="var(--mlab-rule)" stroke-width="1.2"/>
+    <text x="512" y="42" font-size="14" font-weight="800" fill="var(--mlab-ink)">Radioactivity vs. [Y]</text>
+    <rect x="512" y="52" width="254" height="24" rx="12" fill="${isShared ? 'var(--mlab-eosin-bg)' : 'var(--mlab-green-bg)'}"/>
+    <text x="639" y="68" text-anchor="middle" font-size="11" font-weight="700" fill="${isShared ? 'var(--mlab-eosin)' : 'var(--mlab-green)'}">${isShared ? 'Shared Epitope → Falling Curve' : 'Distinct Epitopes → FLAT LINE'}</text>
+
+    <!-- Grid lines & ticks -->
+    <line x1="${gx0}" y1="${mapY(100)}" x2="${gx1}" y2="${mapY(100)}" stroke="var(--mlab-rule)" stroke-width="1" stroke-dasharray="3 3"/>
+    <line x1="${gx0}" y1="${mapY(50)}" x2="${gx1}" y2="${mapY(50)}" stroke="var(--mlab-rule)" stroke-width="1" stroke-dasharray="3 3"/>
+    <line x1="${gx0}" y1="${gy0}" x2="${gx1}" y2="${gy0}" stroke="var(--mlab-muted)" stroke-width="1.5"/>
+    <line x1="${gx0}" y1="${gy0}" x2="${gx0}" y2="${gy1 - 12}" stroke="var(--mlab-muted)" stroke-width="1.5"/>
+
+    <text x="${gx0 - 8}" y="${mapY(100) + 4}" text-anchor="end" font-size="10.5" fill="var(--mlab-muted)">100%</text>
+    <text x="${gx0 - 8}" y="${mapY(50) + 4}" text-anchor="end" font-size="10.5" fill="var(--mlab-muted)">50%</text>
+    <text x="${gx0 - 8}" y="${gy0 + 4}" text-anchor="end" font-size="10.5" fill="var(--mlab-muted)">0%</text>
+
+    <text x="${mapX(0)}" y="${gy0 + 16}" text-anchor="middle" font-size="10.5" fill="var(--mlab-muted)">0×</text>
+    <text x="${mapX(50)}" y="${gy0 + 16}" text-anchor="middle" font-size="10.5" fill="var(--mlab-muted)">50×</text>
+    <text x="${mapX(100)}" y="${gy0 + 16}" text-anchor="middle" font-size="10.5" fill="var(--mlab-muted)">100×</text>
+    <text x="${(gx0 + gx1) / 2}" y="${gy0 + 34}" text-anchor="middle" font-size="11" font-weight="700" fill="var(--mlab-ink)">Unlabeled [Antigen Y] Added</text>
+
+    <!-- Ghost comparison curve -->
+    <path d="${isShared ? flatPath : sharedPts}" fill="none" stroke="var(--mlab-muted)" stroke-width="1.6" stroke-dasharray="5 4" opacity="0.45"/>
+    <text x="${gx1 - 4}" y="${isShared ? mapY(100) - 6 : mapY(17) + 14}" text-anchor="end" font-size="9.5" fill="var(--mlab-muted)">${isShared ? 'If distinct (flat)' : 'If shared (falls)'}</text>
+
+    <!-- Active curve -->
+    <path d="${isShared ? sharedPts : flatPath}" fill="none" stroke="${isShared ? 'var(--mlab-eosin)' : 'var(--mlab-green)'}" stroke-width="3.2" stroke-linecap="round"/>
+
+    <!-- Current slider position cursor -->
+    <line x1="${dotX.toFixed(1)}" y1="${gy0}" x2="${dotX.toFixed(1)}" y2="${dotY.toFixed(1)}" stroke="${isShared ? 'var(--mlab-eosin)' : 'var(--mlab-green)'}" stroke-width="1.3" stroke-dasharray="3 3"/>
+    <circle cx="${dotX.toFixed(1)}" cy="${dotY.toFixed(1)}" r="5.5" fill="${isShared ? 'var(--mlab-eosin)' : 'var(--mlab-green)'}" stroke="var(--mlab-surface)" stroke-width="2"/>
+
+    <!-- Live Readout Card inside right panel -->
+    <rect x="512" y="316" width="254" height="92" rx="11" fill="var(--mlab-surface-2)" stroke="var(--mlab-rule)" stroke-width="1"/>
+    <text x="526" y="338" font-size="11" font-weight="700" fill="var(--mlab-muted)">LIVE ASSAY READOUT</text>
+    <text x="526" y="362" font-size="18" font-weight="800" fill="${isShared ? 'var(--mlab-eosin)' : 'var(--mlab-green)'}">${boundPct}% bound X*</text>
+    <text x="752" y="362" text-anchor="end" font-size="12" font-weight="700" fill="var(--mlab-ink)">[Y] = ${c}×</text>
+    <text x="526" y="384" font-size="11" font-weight="600" fill="var(--mlab-ink)">${isShared ? 'Y displaces X* → Shared epitope' : 'Zero displacement → Distinct epitopes'}</text>
+    <text x="526" y="399" font-size="10.5" fill="var(--mlab-muted)">${isShared ? 'Cross-reactivity confirmed' : 'No cross-reactivity with Anti-X'}</text>
+  </svg>`;
+}
+
+/* ==========================================================================
+   Scene 2: Myasthenia Gravis & Pyridostigmine (Neuromuscular Junction)
+   ========================================================================== */
+
+function renderMyastheniaSvg({ mode = 'mg', step = 3, paused = false }) {
+  const isNormal = mode === 'normal';
+  const isMg = mode === 'mg';
+  const isTx = mode === 'pyridostigmine';
+
+  // 5 postsynaptic nicotinic receptors
+  const recXs = [154, 224, 294, 364, 434];
+  // In MG and +Pyridostigmine, 3 receptors are blocked by Anti-AChR IgG (indices 0, 2, 4)
+  const blockedSet = isNormal ? new Set() : new Set([0, 2, 4]);
+  const openSet = step >= 2
+    ? (isNormal ? new Set([0, 1, 2, 3, 4]) : isTx ? new Set([1, 3]) : new Set([1]))
+    : new Set();
+
+  // Vesicles inside motor nerve terminal
+  const vesicles = [196, 260, 326, 390].map((vx, i) => `
+    <g class="${step >= 0 ? 'mlab-anim-vesicle' : ''}" style="animation-delay:${(i * 0.28).toFixed(2)}s">
+      <circle cx="${vx}" cy="${step === 0 ? 104 : 124}" r="14" fill="var(--mlab-surface)" stroke="#c77d18" stroke-width="1.8"/>
+      <circle cx="${vx - 4}" cy="${step === 0 ? 102 : 122}" r="3.2" fill="#2e9d63"/>
+      <circle cx="${vx + 4}" cy="${step === 0 ? 101 : 121}" r="3.2" fill="#2e9d63"/>
+      <circle cx="${vx}" cy="${step === 0 ? 108 : 128}" r="3.2" fill="#2e9d63"/>
+    </g>`).join('');
+
+  // Released ACh molecules in synaptic cleft (tripled with Pyridostigmine!)
+  const baseAch = [
+    [164, 186], [220, 206], [286, 184], [358, 204], [428, 190],
+    [192, 232], [298, 228], [364, 240],
+  ];
+  const extraAch = [
+    [152, 214], [216, 178], [234, 242], [262, 212], [326, 196],
+    [350, 226], [376, 180], [398, 224], [438, 218], [224, 256], [364, 256],
+  ];
+  const achPts = step >= 1 ? (isTx ? [...baseAch, ...extraAch] : baseAch) : [];
+  const achSvg = achPts.map(([ax, ay], i) => `
+    <g class="mlab-anim-ach" style="animation-delay:${((i % 5) * 0.22).toFixed(2)}s">
+      <circle cx="${ax}" cy="${ay}" r="4.8" fill="url(#mlab-mg-ach)" stroke="#1b6e42" stroke-width="1"/>
+    </g>`).join('');
+
+  // AChE enzymes at edges of synaptic cleft + Pyridostigmine blocker caps
+  const acheSvg = [120, 474].map((ex) => `
+    <g transform="translate(${ex}, 212)">
+      <path d="M-12 -10 A14 14 0 1 1 -12 10 L-2 0 Z" fill="url(#mlab-mg-ache)" stroke="#9a6408" stroke-width="1.3"/>
+      ${isTx ? `
+        <rect x="-15" y="-6" width="13" height="12" rx="4" fill="#17948c" stroke="#0c5e59" stroke-width="1.2"/>
+        <line x1="-14" y1="-12" x2="14" y2="12" stroke="#17948c" stroke-width="2" stroke-linecap="round"/>` : ''}
+    </g>`).join('');
+
+  // Postsynaptic receptors + Anti-AChR IgG + Na+ influx
+  const receptorsSvg = recXs.map((rx, idx) => {
+    const blocked = blockedSet.has(idx);
+    const open = openSet.has(idx);
+    const fill = blocked ? 'url(#mlab-mg-rec-bad)' : open ? 'url(#mlab-mg-rec-ok)' : 'url(#mlab-mg-rec-idle)';
+    const igg = blocked ? `
+      <g class="mlab-anim-pulse">
+        <path d="M${rx - 14} 238 L${rx - 2} 254 L${rx - 2} 274 L${rx + 2} 274 L${rx + 2} 254 L${rx + 14} 238"
+              fill="none" stroke="#c83760" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+      </g>` : '';
+    const boundAch = open ? `
+      <circle cx="${rx - 8}" cy="272" r="4.5" fill="#2e9d63" stroke="#145c36" stroke-width="1"/>
+      <circle cx="${rx + 8}" cy="272" r="4.5" fill="#2e9d63" stroke="#145c36" stroke-width="1"/>` : '';
+    const naInflux = open && step >= 3 ? `
+      <g class="mlab-anim-flow-dash">
+        <line x1="${rx}" y1="278" x2="${rx}" y2="338" stroke="#22a06b" stroke-width="${isTx ? '3.4' : '2.4'}" stroke-dasharray="6 4" marker-end="url(#mlab-mg-na)"/>
+        <text x="${rx + 12}" y="330" font-size="9.5" font-weight="800" fill="#1d8558">Na⁺</text>
+      </g>` : '';
+    return `
+      <g>
+        <rect x="${rx - 15}" y="274" width="11" height="28" rx="4" fill="${fill}" stroke="var(--mlab-ink)" stroke-opacity="0.28" stroke-width="1"/>
+        <rect x="${rx + 4}" y="274" width="11" height="28" rx="4" fill="${fill}" stroke="var(--mlab-ink)" stroke-opacity="0.28" stroke-width="1"/>
+        ${igg}${boundAch}${naInflux}
+      </g>`;
+  }).join('');
+
+  // Right Panel: Repetitive Nerve Stimulation (RNS) / Endplate Potential Trace
+  const spikes = isNormal
+    ? [122, 122, 121, 122, 121]
+    : isMg
+      ? [128, 148, 166, 178, 184] // progressive decrement below threshold (y=154)
+      : [124, 128, 132, 134, 135]; // restored above threshold!
+  const tracePath = spikes.map((peakY, i) => {
+    const sx = 594 + i * 34;
+    return `${i === 0 ? `M${sx - 12} 196` : ''} L${sx} 196 L${sx + 7} ${peakY} L${sx + 15} 196 L${sx + 24} 196`;
+  }).join(' ');
+
+  const statusTone = isNormal ? 'var(--mlab-green)' : isMg ? 'var(--mlab-eosin)' : 'var(--mlab-anchor)';
+  const statusBg = isNormal ? 'var(--mlab-green-bg)' : isMg ? 'var(--mlab-eosin-bg)' : 'var(--mlab-anchor-bg)';
+  const statusTitle = isNormal ? 'Normal NMJ Firing' : isMg ? 'Myasthenia Gravis (Blocked)' : '+ Pyridostigmine (Restored)';
+  const cleftBadge = isNormal ? 'AChE clears excess ACh' : isMg ? 'IgG blocks AChR → weak Na⁺ influx' : 'Pyridostigmine blocks AChE → ACh floods cleft!';
+
+  return `<svg viewBox="0 0 800 440" class="mlab-svg ${paused ? 'mlab-paused' : ''}" role="img" aria-label="Myasthenia gravis and pyridostigmine animation at the neuromuscular junction">
+    <defs>
+      <linearGradient id="mlab-mg-nerve" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stop-color="#f6d29f"/>
+        <stop offset="55%" stop-color="#e7ad64"/>
+        <stop offset="100%" stop-color="#c98537"/>
+      </linearGradient>
+      <linearGradient id="mlab-mg-muscle" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stop-color="#e39ba9"/>
+        <stop offset="55%" stop-color="#cc7286"/>
+        <stop offset="100%" stop-color="#a85065"/>
+      </linearGradient>
+      <radialGradient id="mlab-mg-ach" cx="35%" cy="30%" r="70%">
+        <stop offset="0%" stop-color="#7ef0ae"/>
+        <stop offset="100%" stop-color="#229958"/>
+      </radialGradient>
+      <radialGradient id="mlab-mg-ache" cx="40%" cy="35%" r="65%">
+        <stop offset="0%" stop-color="#f8d277"/>
+        <stop offset="100%" stop-color="#c98916"/>
+      </radialGradient>
+      <linearGradient id="mlab-mg-rec-ok" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stop-color="#48c78e"/>
+        <stop offset="100%" stop-color="#1d7d52"/>
+      </linearGradient>
+      <linearGradient id="mlab-mg-rec-bad" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stop-color="#e0748e"/>
+        <stop offset="100%" stop-color="#9e2a47"/>
+      </linearGradient>
+      <linearGradient id="mlab-mg-rec-idle" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stop-color="#9aa2c2"/>
+        <stop offset="100%" stop-color="#60698c"/>
+      </linearGradient>
+      <marker id="mlab-mg-na" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="5.5" markerHeight="5.5" orient="auto">
+        <path d="M0 1 L9 5 L0 9 Z" fill="#22a06b"/>
+      </marker>
+    </defs>
+
+    <rect x="0" y="0" width="800" height="440" rx="16" fill="var(--mlab-bg)"/>
+
+    <!-- LEFT PANEL: Neuromuscular Junction -->
+    <rect x="16" y="16" width="538" height="408" rx="14" fill="var(--mlab-surface)" stroke="var(--mlab-rule)" stroke-width="1.2"/>
+    <text x="34" y="42" font-size="14" font-weight="800" fill="var(--mlab-ink)">Neuromuscular Junction</text>
+    <rect x="336" y="25" width="202" height="24" rx="12" fill="${statusBg}"/>
+    <text x="437" y="41" text-anchor="middle" font-size="11" font-weight="700" fill="${statusTone}">${escapeHtml(statusTitle)}</text>
+
+    <!-- Presynaptic Motor Nerve Terminal -->
+    <path d="M236 62 L352 62 C352 84 440 88 446 124 C450 148 424 156 294 156 C164 156 138 148 142 124 C148 88 236 84 236 62 Z"
+          fill="url(#mlab-mg-nerve)" stroke="#9e621c" stroke-width="1.8"/>
+    ${vesicles}
+
+    <!-- Synaptic Cleft Region -->
+    <rect x="96" y="162" width="440" height="114" rx="10" fill="var(--mlab-fluid-top)" opacity="0.55"/>
+    <text x="316" y="177" text-anchor="middle" font-size="10.5" font-weight="700" fill="${statusTone}">${escapeHtml(cleftBadge)}</text>
+    ${acheSvg}
+    ${achSvg}
+
+    <!-- Postsynaptic Skeletal Muscle Fiber -->
+    <rect x="106" y="284" width="424" height="74" rx="14" fill="url(#mlab-mg-muscle)" stroke="#8a394c" stroke-width="1.8"/>
+    <line x1="122" y1="312" x2="514" y2="312" stroke="#ffffff" stroke-opacity="0.18" stroke-width="2" stroke-dasharray="14 8"/>
+    <line x1="122" y1="336" x2="514" y2="336" stroke="#ffffff" stroke-opacity="0.18" stroke-width="2" stroke-dasharray="14 8"/>
+    ${receptorsSvg}
+
+    <!-- Left Margin Anatomical Callouts (clear column x: 26..96, tiny r=3 pinpoint dots) -->
+    <line x1="158" y1="114" x2="96" y2="96" stroke="var(--mlab-muted)" stroke-width="1.2"/>
+    <circle cx="158" cy="114" r="3" fill="#9e621c"/>
+    <text x="28" y="92" font-size="10.5" font-weight="700" fill="var(--mlab-ink)">Motor Nerve</text>
+    <text x="28" y="105" font-size="10" fill="var(--mlab-muted)">ACh vesicles</text>
+
+    <line x1="120" y1="212" x2="96" y2="202" stroke="var(--mlab-muted)" stroke-width="1.2"/>
+    <circle cx="120" cy="212" r="3" fill="#b7790d"/>
+    <text x="28" y="198" font-size="10.5" font-weight="700" fill="var(--mlab-ink)">AChE</text>
+    <text x="28" y="211" font-size="10" fill="var(--mlab-muted)">${isTx ? 'Blocked!' : 'Clears ACh'}</text>
+
+    <line x1="138" y1="316" x2="96" y2="316" stroke="var(--mlab-muted)" stroke-width="1.2"/>
+    <circle cx="138" cy="316" r="3" fill="#8a394c"/>
+    <text x="28" y="312" font-size="10.5" font-weight="700" fill="var(--mlab-ink)">Muscle</text>
+    <text x="28" y="325" font-size="10" fill="var(--mlab-muted)">nAChR wall</text>
+
+    <!-- Bottom Legend Strip -->
+    <g transform="translate(30, 374)">
+      <rect x="0" y="0" width="510" height="34" rx="9" fill="var(--mlab-surface-2)" stroke="var(--mlab-rule)" stroke-width="1"/>
+      <circle cx="18" cy="17" r="5" fill="#229958"/>
+      <text x="29" y="21" font-size="10.5" font-weight="600" fill="var(--mlab-ink)">ACh</text>
+
+      <rect x="74" y="11" width="12" height="12" rx="3" fill="#48c78e"/>
+      <text x="92" y="21" font-size="10.5" font-weight="600" fill="var(--mlab-ink)">nAChR</text>
+
+      <path d="M156 11 L162 17 L162 24 M168 11 L162 17" fill="none" stroke="#c83760" stroke-width="2.4" stroke-linecap="round"/>
+      <text x="176" y="21" font-size="10.5" font-weight="600" fill="var(--mlab-ink)">Anti-AChR IgG</text>
+
+      <rect x="294" y="12" width="12" height="10" rx="3" fill="#17948c"/>
+      <text x="312" y="21" font-size="10.5" font-weight="600" fill="var(--mlab-ink)">Pyridostigmine (AChE-i)</text>
+    </g>
+
+    <!-- RIGHT PANEL: Muscle Firing & Repetitive Stimulation -->
+    <rect x="568" y="16" width="216" height="408" rx="14" fill="var(--mlab-surface)" stroke="var(--mlab-rule)" stroke-width="1.2"/>
+    <text x="584" y="42" font-size="13.5" font-weight="800" fill="var(--mlab-ink)">Muscle Firing (RNS)</text>
+    <text x="584" y="59" font-size="10.5" fill="var(--mlab-muted)">5 rapid nerve impulses</text>
+
+    <!-- Oscilloscope box -->
+    <rect x="582" y="76" width="188" height="146" rx="10" fill="var(--mlab-surface-2)" stroke="var(--mlab-rule)" stroke-width="1"/>
+    <!-- Threshold dashed line -->
+    <line x1="590" y1="154" x2="762" y2="154" stroke="var(--mlab-amber)" stroke-width="1.4" stroke-dasharray="4 3"/>
+    <text x="760" y="148" text-anchor="end" font-size="9.5" font-weight="700" fill="var(--mlab-amber)">Firing threshold</text>
+    <path d="${tracePath}" fill="none" stroke="${statusTone}" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"/>
+    <text x="676" y="213" text-anchor="middle" font-size="10" font-weight="700" fill="${statusTone}">${isNormal ? 'Consistent full contractions' : isMg ? 'Decremental drop → Fatigue!' : 'Back above threshold!'}</text>
+
+    <!-- Clinical Metrics Card -->
+    <rect x="582" y="236" width="188" height="172" rx="11" fill="var(--mlab-surface-2)" stroke="var(--mlab-rule)" stroke-width="1"/>
+    <text x="594" y="258" font-size="10.5" font-weight="800" fill="var(--mlab-muted)">SYNAPTIC READOUT</text>
+
+    <text x="594" y="282" font-size="10.5" fill="var(--mlab-muted)">Cleft ACh level</text>
+    <text x="594" y="298" font-size="13" font-weight="800" fill="${isTx ? 'var(--mlab-anchor)' : 'var(--mlab-ink)'}">${isTx ? '↑↑ Flooded (3×)' : 'Normal'}</text>
+
+    <text x="594" y="324" font-size="10.5" fill="var(--mlab-muted)">Open nAChRs</text>
+    <text x="594" y="340" font-size="13" font-weight="800" fill="${statusTone}">${isNormal ? '5 / 5 (100%)' : isMg ? '1 / 5 (Too few)' : '2 / 5 (Saturated!)'}</text>
+
+    <text x="594" y="366" font-size="10.5" fill="var(--mlab-muted)">Patient symptom</text>
+    <text x="594" y="382" font-size="12" font-weight="700" fill="var(--mlab-ink)">${isNormal ? 'Sustained strength' : isMg ? 'Ptosis &amp; fatigable' : 'Strength restored'}</text>
+    <text x="594" y="397" font-size="10.5" fill="var(--mlab-muted)">${isNormal ? 'Normal safety margin' : isMg ? 'Worsens by evening' : 'Outcompetes IgG block'}</text>
+  </svg>`;
+}
+
+/* ==========================================================================
+   Scene 3: Beta-Lactam Action, Beta-Lactamase & Clavulanate
+   ========================================================================== */
+
+function renderBetaLactamSvg({ mode = 'clavulanate', step = 3, paused = false }) {
+  const isIntact = mode === 'intact';
+  const isPen = mode === 'penicillin';
+  const isRes = mode === 'resistant';
+  const isClav = mode === 'clavulanate';
+  const isLysis = (isPen || isClav) && step >= 2;
+
+  const pbpXs = [152, 246, 340, 434];
+  const wallIntegrity = isLysis ? (step >= 3 ? 16 : 42) : isRes ? 94 : 100;
+
+  // Peptidoglycan horizontal glycan rows + vertical peptide cross-links
+  const brickRows = [148, 190];
+  const wallSvg = brickRows.map((ry, rIdx) => {
+    const bricks = [118, 168, 218, 268, 318, 368, 418, 468];
+    return bricks.map((bx, bIdx) => {
+      // Create visible rupture gaps in the middle when PBPs are inhibited!
+      const ruptured = isLysis && (bIdx === 2 || bIdx === 5);
+      const shiftY = ruptured ? (rIdx === 0 ? -10 : 8) : 0;
+      const rot = ruptured ? (bIdx === 2 ? -14 : 14) : 0;
+      const color = (bIdx + rIdx) % 2 === 0 ? '#7892b8' : '#587199';
+      return `<rect x="${bx}" y="${ry + shiftY}" width="42" height="18" rx="5" fill="${color}" stroke="#394d6b" stroke-width="1.2"
+                    transform="${rot ? `rotate(${rot} ${bx + 21} ${ry + 9})` : ''}" class="${ruptured && step >= 3 ? 'mlab-anim-lysis' : ''}"/>`;
+    }).join('');
+  }).join('');
+
+  // Cross-links connecting the two peptidoglycan strands
+  const crossLinksSvg = pbpXs.map((px) => {
+    if (isLysis) {
+      return `
+        <line x1="${px}" y1="166" x2="${px}" y2="176" stroke="#c83760" stroke-width="2.4" stroke-dasharray="3 3"/>
+        <text x="${px}" y="185" text-anchor="middle" font-size="11" font-weight="800" fill="#c83760">✕</text>`;
+    }
+    return `
+      <line x1="${px}" y1="166" x2="${px}" y2="190" stroke="#28a06b" stroke-width="3.2" stroke-linecap="round"/>
+      <circle cx="${px}" cy="178" r="3.5" fill="#46c98e"/>`;
+  }).join('');
+
+  // PBPs (Transpeptidases) embedded in cytoplasmic membrane
+  const pbpsSvg = pbpXs.map((px) => {
+    const blocked = (isPen || isClav) && step >= 1;
+    return `
+      <g>
+        <path d="M${px - 18} 266 C${px - 18} 236 ${px + 18} 236 ${px + 18} 266 Z"
+              fill="${blocked ? 'url(#mlab-bl-pbp-hit)' : 'url(#mlab-bl-pbp)'}" stroke="#3e3380" stroke-width="1.5"/>
+        <text x="${px}" y="259" text-anchor="middle" font-size="9.5" font-weight="800" fill="#ffffff">PBP</text>
+        ${blocked ? `
+          <g class="mlab-anim-bind">
+            <rect x="${px - 14}" y="220" width="28" height="17" rx="4" fill="url(#mlab-bl-pen)" stroke="#4c2c85" stroke-width="1.4"/>
+            <text x="${px}" y="232" text-anchor="middle" font-size="8.5" font-weight="800" fill="#ffffff">PEN</text>
+          </g>` : ''}
+      </g>`;
+  }).join('');
+
+  // Periplasmic Beta-Lactamase enzymes (in Resistant & +Clavulanate modes)
+  const blaseXs = [194, 386];
+  const blaseSvg = (isRes || isClav) ? blaseXs.map((ex) => `
+    <g transform="translate(${ex}, 110)">
+      <path d="M-16 -12 A17 17 0 1 1 -16 12 L-2 0 Z" fill="url(#mlab-bl-enz)" stroke="#9e620b" stroke-width="1.5"/>
+      <text x="5" y="3" text-anchor="middle" font-size="8" font-weight="800" fill="#4a2e04">β-L</text>
+      ${isClav ? `
+        <g class="mlab-anim-bind">
+          <rect x="-24" y="-8" width="22" height="16" rx="4" fill="url(#mlab-bl-clav)" stroke="#0c5e59" stroke-width="1.4"/>
+          <text x="-13" y="3" text-anchor="middle" font-size="8" font-weight="800" fill="#ffffff">CLV</text>
+        </g>` : ''}
+    </g>`).join('') : '';
+
+  // Cleaved Penicillin fragments in Resistant mode
+  const cleavedSvg = isRes && step >= 1 ? [194, 386].map((ex) => `
+    <g class="mlab-anim-cleave">
+      <path d="M${ex - 36} 86 L${ex - 20} 82 L${ex - 24} 96 Z" fill="#9a83d6" opacity="0.75"/>
+      <path d="M${ex - 16} 76 L${ex - 2} 84 L${ex - 12} 92 Z" fill="#9a83d6" opacity="0.75"/>
+      <text x="${ex - 22}" y="74" text-anchor="middle" font-size="9" font-weight="700" fill="var(--mlab-amber)">Ring cleaved!</text>
+    </g>`).join('') : '';
+
+  // Incoming Penicillin in Step 0
+  const incomingPenSvg = (isPen || isClav) && step === 0 ? [152, 340].map((px) => `
+    <g class="mlab-anim-ach">
+      <rect x="${px - 15}" y="82" width="30" height="18" rx="4" fill="url(#mlab-bl-pen)" stroke="#4c2c85" stroke-width="1.3"/>
+      <text x="${px}" y="94" text-anchor="middle" font-size="8.5" font-weight="800" fill="#ffffff">PEN</text>
+    </g>`).join('') : '';
+
+  // Osmotic lysis arrows bursting outward in Step 3
+  const lysisArrows = isLysis && step >= 3 ? `
+    <g class="mlab-anim-pulse">
+      <path d="M238 308 L238 178" stroke="#2d8bd6" stroke-width="3" stroke-dasharray="6 4" marker-end="url(#mlab-bl-h2o)"/>
+      <path d="M388 308 L388 178" stroke="#2d8bd6" stroke-width="3" stroke-dasharray="6 4" marker-end="url(#mlab-bl-h2o)"/>
+      <rect x="192" y="302" width="216" height="24" rx="12" fill="var(--mlab-eosin-bg)" stroke="var(--mlab-eosin)" stroke-width="1.2"/>
+      <text x="300" y="318" text-anchor="middle" font-size="11" font-weight="800" fill="var(--mlab-eosin)">Osmotic Burst → Bacterial Lysis!</text>
+    </g>` : `
+    <text x="314" y="318" text-anchor="middle" font-size="11" font-weight="700" fill="var(--mlab-muted)">${isRes ? 'Intact wall resists osmotic pressure → Bacteria survives' : 'Cross-linked peptidoglycan protects cell from bursting'}</text>`;
+
+  const toneColor = isLysis ? 'var(--mlab-green)' : isRes ? 'var(--mlab-eosin)' : 'var(--mlab-anchor)';
+  const toneBg = isLysis ? 'var(--mlab-green-bg)' : isRes ? 'var(--mlab-eosin-bg)' : 'var(--mlab-anchor-bg)';
+  const modePill = isIntact ? 'Intact Peptidoglycan' : isPen ? 'Penicillin → Lysis' : isRes ? 'β-Lactamase Resistance' : '+ Clavulanate → Lysis!';
+
+  return `<svg viewBox="0 0 800 440" class="mlab-svg ${paused ? 'mlab-paused' : ''}" role="img" aria-label="Beta-lactam mechanism, beta-lactamase resistance, and clavulanate suicide inhibition animation">
+    <defs>
+      <linearGradient id="mlab-bl-pbp" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stop-color="#6f63c7"/>
+        <stop offset="100%" stop-color="#443996"/>
+      </linearGradient>
+      <linearGradient id="mlab-bl-pbp-hit" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stop-color="#d65c7e"/>
+        <stop offset="100%" stop-color="#962545"/>
+      </linearGradient>
+      <linearGradient id="mlab-bl-pen" x1="0" y1="0" x2="1" y2="1">
+        <stop offset="0%" stop-color="#9c7df2"/>
+        <stop offset="100%" stop-color="#5d3db8"/>
+      </linearGradient>
+      <linearGradient id="mlab-bl-enz" x1="0" y1="0" x2="1" y2="1">
+        <stop offset="0%" stop-color="#f7c85c"/>
+        <stop offset="100%" stop-color="#c97f10"/>
+      </linearGradient>
+      <linearGradient id="mlab-bl-clav" x1="0" y1="0" x2="1" y2="1">
+        <stop offset="0%" stop-color="#3cd1c1"/>
+        <stop offset="100%" stop-color="#148077"/>
+      </linearGradient>
+      <marker id="mlab-bl-h2o" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+        <path d="M0 1 L9 5 L0 9 Z" fill="#2d8bd6"/>
+      </marker>
+    </defs>
+
+    <rect x="0" y="0" width="800" height="440" rx="16" fill="var(--mlab-bg)"/>
+
+    <!-- LEFT PANEL: Bacterial Cell Wall Cross-Section -->
+    <rect x="16" y="16" width="538" height="408" rx="14" fill="var(--mlab-surface)" stroke="var(--mlab-rule)" stroke-width="1.2"/>
+    <text x="34" y="42" font-size="14" font-weight="800" fill="var(--mlab-ink)">Bacterial Cell Wall &amp; PBP Cross-Linking</text>
+    <rect x="346" y="25" width="192" height="24" rx="12" fill="${toneBg}"/>
+    <text x="442" y="41" text-anchor="middle" font-size="11" font-weight="700" fill="${toneColor}">${escapeHtml(modePill)}</text>
+
+    <!-- Periplasmic space -->
+    <rect x="108" y="64" width="424" height="72" rx="10" fill="var(--mlab-fluid-top)" opacity="0.55"/>
+    ${blaseSvg}
+    ${cleavedSvg}
+    ${incomingPenSvg}
+
+    <!-- Peptidoglycan lattice -->
+    ${wallSvg}
+    ${crossLinksSvg}
+
+    <!-- Cytoplasmic membrane & cytoplasm -->
+    <rect x="108" y="264" width="424" height="12" rx="6" fill="#d9a86c" stroke="#9e6d32" stroke-width="1.2"/>
+    <rect x="108" y="276" width="424" height="78" rx="12" fill="var(--mlab-surface-2)" stroke="var(--mlab-rule)" stroke-width="1"/>
+    ${pbpsSvg}
+    ${lysisArrows}
+
+    <!-- Clean Left Margin Labels (x: 26..102, pinpoint dots r=3) -->
+    <line x1="112" y1="98" x2="96" y2="98" stroke="var(--mlab-muted)" stroke-width="1.2"/>
+    <circle cx="112" cy="98" r="3" fill="var(--mlab-anchor)"/>
+    <text x="26" y="94" font-size="10.5" font-weight="700" fill="var(--mlab-ink)">Periplasm</text>
+    <text x="26" y="107" font-size="10" fill="var(--mlab-muted)">Drug entry</text>
+
+    <line x1="118" y1="176" x2="96" y2="176" stroke="var(--mlab-muted)" stroke-width="1.2"/>
+    <circle cx="118" cy="176" r="3" fill="#587199"/>
+    <text x="26" y="172" font-size="10.5" font-weight="700" fill="var(--mlab-ink)">Cell Wall</text>
+    <text x="26" y="185" font-size="10" fill="var(--mlab-muted)">NAM-NAG</text>
+
+    <line x1="136" y1="256" x2="96" y2="256" stroke="var(--mlab-muted)" stroke-width="1.2"/>
+    <circle cx="136" cy="256" r="3" fill="#5346a8"/>
+    <text x="26" y="252" font-size="10.5" font-weight="700" fill="var(--mlab-ink)">PBP</text>
+    <text x="26" y="265" font-size="10" fill="var(--mlab-muted)">Wall builder</text>
+
+    <!-- Bottom Legend -->
+    <g transform="translate(30, 374)">
+      <rect x="0" y="0" width="510" height="34" rx="9" fill="var(--mlab-surface-2)" stroke="var(--mlab-rule)" stroke-width="1"/>
+      <rect x="14" y="11" width="16" height="12" rx="3" fill="#6f63c7"/>
+      <text x="36" y="21" font-size="10.5" font-weight="600" fill="var(--mlab-ink)">PBP</text>
+
+      <rect x="82" y="11" width="18" height="12" rx="3" fill="#8261df"/>
+      <text x="106" y="21" font-size="10.5" font-weight="600" fill="var(--mlab-ink)">Penicillin</text>
+
+      <circle cx="192" cy="17" r="6" fill="#e5a324"/>
+      <text x="204" y="21" font-size="10.5" font-weight="600" fill="var(--mlab-ink)">β-Lactamase</text>
+
+      <rect x="306" y="11" width="18" height="12" rx="3" fill="#1ca397"/>
+      <text x="330" y="21" font-size="10.5" font-weight="600" fill="var(--mlab-ink)">Clavulanate (Suicide Blocker)</text>
+    </g>
+
+    <!-- RIGHT PANEL: Wall Integrity & Ring Status -->
+    <rect x="568" y="16" width="216" height="408" rx="14" fill="var(--mlab-surface)" stroke="var(--mlab-rule)" stroke-width="1.2"/>
+    <text x="584" y="42" font-size="13.5" font-weight="800" fill="var(--mlab-ink)">Wall &amp; Drug Status</text>
+
+    <!-- Beta-lactam ring visual -->
+    <rect x="582" y="60" width="188" height="126" rx="11" fill="var(--mlab-surface-2)" stroke="var(--mlab-rule)" stroke-width="1"/>
+    <text x="676" y="80" text-anchor="middle" font-size="10.5" font-weight="700" fill="var(--mlab-muted)">4-MEMBERED β-LACTAM RING</text>
+    ${isRes ? `
+      <!-- Broken ring -->
+      <path d="M648 102 L696 102 L696 144 M648 102 L648 136" fill="none" stroke="var(--mlab-eosin)" stroke-width="3.2" stroke-linecap="round"/>
+      <line x1="658" y1="144" x2="684" y2="128" stroke="var(--mlab-eosin)" stroke-width="2" stroke-dasharray="3 3"/>
+      <text x="676" y="170" text-anchor="middle" font-size="11" font-weight="800" fill="var(--mlab-eosin)">Hydrolyzed (Inactive!)</text>` : `
+      <!-- Intact ring -->
+      <rect x="652" y="98" width="48" height="44" rx="4" fill="var(--mlab-hema-bg)" stroke="${isIntact ? 'var(--mlab-muted)' : 'var(--mlab-hema)'}" stroke-width="3"/>
+      <text x="676" y="124" text-anchor="middle" font-size="11" font-weight="800" fill="var(--mlab-hema)">${isIntact ? 'No drug' : 'INTACT'}</text>
+      <text x="676" y="170" text-anchor="middle" font-size="11" font-weight="700" fill="${isIntact ? 'var(--mlab-muted)' : 'var(--mlab-green)'}">${isIntact ? 'Baseline synthesis' : isClav ? 'Protected by Clavulanate!' : 'Binds PBP active site'}</text>`}
+
+    <!-- Wall integrity bar -->
+    <rect x="582" y="202" width="188" height="206" rx="11" fill="var(--mlab-surface-2)" stroke="var(--mlab-rule)" stroke-width="1"/>
+    <text x="594" y="224" font-size="10.5" font-weight="800" fill="var(--mlab-muted)">PEPTIDOGLYCAN STRENGTH</text>
+    <rect x="594" y="238" width="164" height="12" rx="6" fill="var(--mlab-rule)"/>
+    <rect x="594" y="238" width="${Math.round((wallIntegrity / 100) * 164)}" height="12" rx="6" fill="${isLysis ? 'var(--mlab-eosin)' : 'var(--mlab-green)'}"/>
+    <text x="594" y="272" font-size="17" font-weight="800" fill="${isLysis ? 'var(--mlab-eosin)' : 'var(--mlab-ink)'}">${wallIntegrity}% intact</text>
+
+    <text x="594" y="302" font-size="10.5" fill="var(--mlab-muted)">β-Lactamase</text>
+    <text x="594" y="318" font-size="12.5" font-weight="700" fill="${isClav ? 'var(--mlab-anchor)' : isRes ? 'var(--mlab-eosin)' : 'var(--mlab-ink)'}">${isClav ? 'Neutralized by CLV' : isRes ? 'Active (Destroying drug)' : 'Absent'}</text>
+
+    <text x="594" y="348" font-size="10.5" fill="var(--mlab-muted)">Outcome</text>
+    <text x="594" y="365" font-size="13" font-weight="800" fill="${isLysis ? 'var(--mlab-green)' : 'var(--mlab-eosin)'}">${isLysis ? 'Bactericidal Lysis!' : 'Bacteria Survives'}</text>
+    <text x="594" y="383" font-size="10.5" fill="var(--mlab-muted)">${isClav ? 'Augmentin synergy' : isPen ? 'Osmotic wall rupture' : isRes ? 'Needs β-lactamase-i' : 'Normal growth'}</text>
+  </svg>`;
+}
+
+/* ==========================================================================
+   Scene 4: Cardiac Tamponade & Pulsus Paradoxus (Cardiology / Hemodynamics)
+   ========================================================================== */
+
+function renderCardiacTamponadeSvg({ mode = 'inspiration', step = 3, paused = false }) {
+  const isInsp = mode === 'inspiration';
+  const isExp = mode === 'expiration';
+  const isNormal = mode === 'normal';
+  const hasFluid = !isNormal;
+  const septShift = isInsp && step >= 2;
+  const highVenous = (isInsp || isNormal) && step >= 1;
+
+  // Septum path: bows dramatically LEFTWARD (viewer's right, into LV) during Tamponade Inspiration!
+  const septumPath = septShift
+    ? 'M286 198 Q336 254 294 316' // bows sharply into LV!
+    : 'M286 198 Q282 254 286 316'; // neutral
+
+  // LV cavity width narrows visibly when septum bows rightward on screen (anatomical left)
+  const lvPath = septShift
+    ? 'M292 204 C338 250 326 286 296 312 C348 318 378 290 378 252 C378 214 342 198 292 204 Z'
+    : 'M290 202 C284 252 284 286 290 314 C350 320 382 292 382 254 C382 214 344 196 290 202 Z';
+
+  // RV expands outward in Normal inspiration, but CANNOT expand outward in Tamponade!
+  const rvLeftX = isNormal && step >= 1 ? 156 : 186;
+  const rvPath = septShift
+    ? `M282 204 Q326 254 288 312 C226 316 ${rvLeftX} 292 ${rvLeftX} 252 C${rvLeftX} 214 228 198 282 204 Z`
+    : `M282 204 Q278 254 282 312 C226 316 ${rvLeftX} 292 ${rvLeftX} 252 C${rvLeftX} 214 228 198 282 204 Z`;
+
+  // Pericardial fluid pressure arrows pushing inward on the ventricles
+  const pressureArrows = hasFluid ? `
+    <g class="mlab-anim-pulse" stroke="#c78312" stroke-width="2" fill="none">
+      <line x1="138" y1="246" x2="168" y2="246" marker-end="url(#mlab-ct-press)"/>
+      <line x1="432" y1="246" x2="402" y2="246" marker-end="url(#mlab-ct-press)"/>
+      <line x1="286" y1="364" x2="286" y2="338" marker-end="url(#mlab-ct-press)"/>
+    </g>` : '';
+
+  // Venous return arrows into RA -> RV
+  const venousArrows = `
+    <g class="mlab-anim-flow-dash">
+      <path d="M150 96 C176 112 202 128 218 154" fill="none" stroke="#2d7cc2" stroke-width="${highVenous ? '4' : '2.2'}" stroke-dasharray="7 4" marker-end="url(#mlab-ct-ven)"/>
+      <path d="M222 184 L222 224" fill="none" stroke="#2d7cc2" stroke-width="${highVenous ? '3.5' : '2'}" stroke-dasharray="5 4" marker-end="url(#mlab-ct-ven)"/>
+    </g>`;
+
+  // Septal shift arrow inside RV pushing septum into LV
+  const shiftArrow = septShift ? `
+    <g class="mlab-anim-septum">
+      <line x1="256" y1="258" x2="314" y2="258" stroke="#c83760" stroke-width="3" marker-end="url(#mlab-ct-shift)"/>
+    </g>` : '';
+
+  // Right Panel: Arterial BP Waveform (Expiration vs Inspiration)
+  // Y mapping: 130 mmHg -> y=90, 70 mmHg -> y=200
+  const bpY = (mmhg) => 200 - ((mmhg - 70) / 60) * 110;
+  const sbpVal = isNormal ? 116 : isExp ? 108 : 86;
+  const deltaSbp = isNormal ? 4 : isExp ? 0 : 22;
+  const wavePath = isNormal
+    ? `M564 176 L582 ${bpY(120)} L596 172 L614 ${bpY(119)} L628 174 L646 ${bpY(116)} L660 175 L678 ${bpY(116)} L692 175 L710 ${bpY(119)} L724 174 L742 ${bpY(120)} L760 176`
+    : `M564 178 L582 ${bpY(108)} L596 176 L614 ${bpY(107)} L628 178 L646 ${bpY(88)} L660 182 L678 ${bpY(86)} L692 182 L710 ${bpY(104)} L724 177 L742 ${bpY(108)} L760 178`;
+
+  const inspHighlightX = isInsp ? 634 : isExp ? 568 : 634;
+  const inspHighlightW = isInsp ? 68 : isExp ? 62 : 68;
+  const badgeColor = isInsp ? 'var(--mlab-eosin)' : isExp ? 'var(--mlab-amber)' : 'var(--mlab-green)';
+  const badgeBg = isInsp ? 'var(--mlab-eosin-bg)' : isExp ? 'var(--mlab-amber-bg)' : 'var(--mlab-green-bg)';
+  const badgeText = isInsp ? 'Inspiration → Pulsus Paradoxus!' : isExp ? 'Expiration → Baseline Squeeze' : 'Normal Inspiration (No Fluid)';
+
+  return `<svg viewBox="0 0 800 440" class="mlab-svg ${paused ? 'mlab-paused' : ''}" role="img" aria-label="Cardiac tamponade and pulsus paradoxus animation showing leftward septal bowing during inspiration">
+    <defs>
+      <radialGradient id="mlab-ct-fluid" cx="50%" cy="50%" r="55%">
+        <stop offset="55%" stop-color="#f7cf6a" stop-opacity="0.28"/>
+        <stop offset="100%" stop-color="#d98b18" stop-opacity="0.58"/>
+      </radialGradient>
+      <linearGradient id="mlab-ct-rv" x1="0" y1="0" x2="1" y2="1">
+        <stop offset="0%" stop-color="#5ea6e0"/>
+        <stop offset="100%" stop-color="#2c6da8"/>
+      </linearGradient>
+      <linearGradient id="mlab-ct-lv" x1="0" y1="0" x2="1" y2="1">
+        <stop offset="0%" stop-color="#df6b82"/>
+        <stop offset="100%" stop-color="#a1324c"/>
+      </linearGradient>
+      <marker id="mlab-ct-press" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="5.5" markerHeight="5.5" orient="auto">
+        <path d="M0 1 L9 5 L0 9 Z" fill="#c78312"/>
+      </marker>
+      <marker id="mlab-ct-ven" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="5.5" markerHeight="5.5" orient="auto">
+        <path d="M0 1 L9 5 L0 9 Z" fill="#2d7cc2"/>
+      </marker>
+      <marker id="mlab-ct-shift" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+        <path d="M0 1 L9 5 L0 9 Z" fill="#c83760"/>
+      </marker>
+    </defs>
+
+    <rect x="0" y="0" width="800" height="440" rx="16" fill="var(--mlab-bg)"/>
+
+    <!-- LEFT PANEL: Heart & Pericardial Sac -->
+    <rect x="16" y="16" width="518" height="408" rx="14" fill="var(--mlab-surface)" stroke="var(--mlab-rule)" stroke-width="1.2"/>
+    <text x="34" y="42" font-size="14" font-weight="800" fill="var(--mlab-ink)">4-Chamber Heart &amp; Pericardial Sac</text>
+    <rect x="304" y="25" width="216" height="24" rx="12" fill="${badgeBg}"/>
+    <text x="412" y="41" text-anchor="middle" font-size="10.5" font-weight="700" fill="${badgeColor}">${escapeHtml(badgeText)}</text>
+
+    <!-- Outer Pericardial Sac -->
+    <ellipse cx="284" cy="236" rx="158" ry="136"
+             fill="${hasFluid ? 'url(#mlab-ct-fluid)' : 'var(--mlab-fluid-top)'}"
+             stroke="${hasFluid ? '#c78312' : 'var(--mlab-rule)'}" stroke-width="${hasFluid ? '3' : '2'}"
+             stroke-dasharray="${hasFluid ? 'none' : '6 4'}"/>
+
+    <!-- Myocardial outer silhouette -->
+    <g class="mlab-anim-beat">
+      <path d="M214 134 C162 152 160 288 214 324 C256 350 326 350 364 322 C412 288 408 156 354 134 C318 120 250 120 214 134 Z"
+            fill="var(--mlab-myo)" stroke="var(--mlab-myo-stroke)" stroke-width="2.2"/>
+
+      <!-- Right Atrium (RA) & Left Atrium (LA) -->
+      <ellipse cx="234" cy="166" rx="40" ry="26" fill="url(#mlab-ct-rv)" opacity="0.92"/>
+      <ellipse cx="334" cy="166" rx="38" ry="25" fill="url(#mlab-ct-lv)" opacity="0.92"/>
+      <text x="234" y="170" text-anchor="middle" font-size="11.5" font-weight="800" fill="#ffffff">RA</text>
+      <text x="334" y="170" text-anchor="middle" font-size="11.5" font-weight="800" fill="#ffffff">LA</text>
+
+      <!-- Right Ventricle (RV) & Left Ventricle (LV) -->
+      <path d="${rvPath}" fill="url(#mlab-ct-rv)"/>
+      <path d="${lvPath}" fill="url(#mlab-ct-lv)"/>
+
+      <!-- Interventricular Septum -->
+      <path d="${septumPath}" fill="none" stroke="var(--mlab-myo-stroke)" stroke-width="7" stroke-linecap="round"/>
+
+      <!-- Crisp chamber codes centered in open lumen -->
+      <text x="${isNormal ? 220 : 230}" y="264" text-anchor="middle" font-size="13" font-weight="800" fill="#ffffff">RV</text>
+      <text x="${septShift ? 348 : 336}" y="264" text-anchor="middle" font-size="13" font-weight="800" fill="#ffffff">LV</text>
+    </g>
+
+    ${pressureArrows}
+    ${venousArrows}
+    ${shiftArrow}
+
+    <!-- Clean Margin Callouts (zero overlap with heart or sac, pinpoint r=3 dots) -->
+    <text x="30" y="90" font-size="10.5" font-weight="700" fill="#2d7cc2">${highVenous ? '↑↑ Venous Return' : 'Baseline Return'}</text>
+    <text x="30" y="103" font-size="10" fill="var(--mlab-muted)">${highVenous ? 'Inspiration pulls blood in' : 'Expiration'}</text>
+
+    <line x1="146" y1="308" x2="108" y2="334" stroke="var(--mlab-muted)" stroke-width="1.2"/>
+    <circle cx="146" cy="308" r="3" fill="${hasFluid ? '#c78312' : 'var(--mlab-muted)'}"/>
+    <text x="30" y="346" font-size="10.5" font-weight="700" fill="${hasFluid ? '#b7790d' : 'var(--mlab-muted)'}">${hasFluid ? 'Tense Effusion' : 'Open Sac'}</text>
+    <text x="30" y="359" font-size="10" fill="var(--mlab-muted)">${hasFluid ? 'Blocks RV expansion' : 'RV expands freely'}</text>
+
+    <line x1="${septShift ? 314 : 286}" y1="274" x2="438" y2="334" stroke="var(--mlab-muted)" stroke-width="1.2"/>
+    <circle cx="${septShift ? 314 : 286}" cy="274" r="3" fill="#c83760"/>
+    <text x="412" y="348" font-size="10.5" font-weight="700" fill="${septShift ? 'var(--mlab-eosin)' : 'var(--mlab-ink)'}">${septShift ? 'Septum Bows → LV' : 'Neutral Septum'}</text>
+    <text x="412" y="361" font-size="10" fill="var(--mlab-muted)">${septShift ? 'Crushes LV preload' : 'Normal LV room'}</text>
+
+    <!-- Bottom Legend -->
+    <g transform="translate(30, 378)">
+      <rect x="0" y="0" width="490" height="32" rx="9" fill="var(--mlab-surface-2)" stroke="var(--mlab-rule)" stroke-width="1"/>
+      <circle cx="18" cy="16" r="5.5" fill="#3a86c9"/>
+      <text x="29" y="20" font-size="10.5" font-weight="600" fill="var(--mlab-ink)">Right Heart (Venous)</text>
+
+      <circle cx="170" cy="16" r="5.5" fill="#c84c68"/>
+      <text x="181" y="20" font-size="10.5" font-weight="600" fill="var(--mlab-ink)">Left Heart (Systemic)</text>
+
+      <circle cx="328" cy="16" r="5.5" fill="#e2a028"/>
+      <text x="339" y="20" font-size="10.5" font-weight="600" fill="var(--mlab-ink)">Pericardial Effusion</text>
+    </g>
+
+    <!-- RIGHT PANEL: Arterial Pressure Waveform & Pulsus Paradoxus -->
+    <rect x="548" y="16" width="236" height="408" rx="14" fill="var(--mlab-surface)" stroke="var(--mlab-rule)" stroke-width="1.2"/>
+    <text x="564" y="42" font-size="13.5" font-weight="800" fill="var(--mlab-ink)">Arterial SBP Waveform</text>
+    <text x="564" y="59" font-size="10.5" fill="var(--mlab-muted)">Expiration → Inspiration → Expiration</text>
+
+    <!-- BP Waveform Monitor -->
+    <rect x="562" y="74" width="208" height="148" rx="10" fill="var(--mlab-surface-2)" stroke="var(--mlab-rule)" stroke-width="1"/>
+    <!-- Highlight active breath phase -->
+    <rect x="${inspHighlightX}" y="80" width="${inspHighlightW}" height="122" rx="6" fill="${badgeBg}" opacity="0.75"/>
+    <text x="${inspHighlightX + inspHighlightW / 2}" y="94" text-anchor="middle" font-size="9" font-weight="800" fill="${badgeColor}">${isExp ? 'EXP' : 'INSP'}</text>
+
+    <line x1="566" y1="${bpY(120)}" x2="764" y2="${bpY(120)}" stroke="var(--mlab-rule)" stroke-width="1" stroke-dasharray="3 3"/>
+    <line x1="566" y1="${bpY(100)}" x2="764" y2="${bpY(100)}" stroke="var(--mlab-rule)" stroke-width="1" stroke-dasharray="3 3"/>
+    <line x1="566" y1="${bpY(80)}" x2="764" y2="${bpY(80)}" stroke="var(--mlab-rule)" stroke-width="1" stroke-dasharray="3 3"/>
+    <path d="${wavePath}" fill="none" stroke="${badgeColor}" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>
+    <text x="666" y="214" text-anchor="middle" font-size="10.5" font-weight="800" fill="${badgeColor}">${isNormal ? 'ΔSBP = 4 mmHg (Normal <10)' : 'ΔSBP = 22 mmHg (>10 = Pulsus Paradoxus!)'}</text>
+
+    <!-- Live Hemodynamics Readout -->
+    <rect x="562" y="236" width="208" height="172" rx="11" fill="var(--mlab-surface-2)" stroke="var(--mlab-rule)" stroke-width="1"/>
+    <text x="574" y="258" font-size="10.5" font-weight="800" fill="var(--mlab-muted)">HEMODYNAMICS</text>
+
+    <text x="574" y="282" font-size="10.5" fill="var(--mlab-muted)">Systolic BP (current)</text>
+    <text x="574" y="299" font-size="16" font-weight="800" fill="${badgeColor}">${sbpVal} mmHg</text>
+
+    <text x="574" y="324" font-size="10.5" fill="var(--mlab-muted)">Inspiratory SBP Drop</text>
+    <text x="574" y="340" font-size="13" font-weight="800" fill="${isInsp ? 'var(--mlab-eosin)' : 'var(--mlab-ink)'}">${isExp ? 'Baseline (Exp)' : `−${deltaSbp} mmHg`}</text>
+
+    <text x="574" y="366" font-size="10.5" fill="var(--mlab-muted)">LV Stroke Volume</text>
+    <text x="574" y="382" font-size="12.5" font-weight="700" fill="var(--mlab-ink)">${isInsp ? '↓↓ Sharply reduced' : isExp ? 'Mildly reduced' : 'Preserved'}</text>
+    <text x="574" y="397" font-size="10" fill="var(--mlab-muted)">${isInsp ? 'Beck triad: ↓BP, ↑JVP, muffled S1/S2' : 'Toggle Inspiration to watch septum shift'}</text>
+  </svg>`;
+}
+
+/* ==========================================================================
+   Exported Scene Catalog (Node-testable!)
+   ========================================================================== */
+
+export const MOTION_SCENES = [
+  {
+    id: 'competitive-binding',
+    title: 'Competitive Binding Assay (Antigen X vs. Y)',
+    shortTitle: 'Competitive Binding',
+    discipline: 'Immunology · USMLE Classic',
+    icon: 'bi-bullseye',
+    tagline: 'See why adding tons of Antigen Y leaves radioactivity completely FLAT when epitopes differ.',
+    plainEnglish:
+      'Think of the Anti-X antibodies glued to the dish as tiny V-shaped pockets molded ONLY for Antigen X. You fill every pocket with glowing Antigen X*, then pour in heaps of unlabeled Antigen Y and rinse the dish. If Y is the wrong shape (a distinct epitope), it bounces right off the pockets and washes down the drain — every glowing X* stays glued in place, so the radioactivity meter reads a completely FLAT 100% line no matter how much Y you add!',
+    usmleTakeaway:
+      'A flat horizontal radioactivity curve vs. increasing unlabeled Antigen Y proves ZERO competitive displacement → Antigens X and Y do NOT share an epitope (no cross-reactivity). Only if Y shares the same epitope does it knock X* out of the Fab pockets and produce a falling curve.',
+    askPrompt:
+      'Explain competitive binding radioimmunoassay vs. sandwich ELISA with a step-by-step animated SVG diagram, starting in plain English before immunology jargon.',
+    hasSlider: true,
+    sliderLabel: 'Unlabeled [Antigen Y] concentration',
+    defaultMode: 'distinct',
+    defaultStep: 4,
+    defaultConc: 60,
+    modes: [
+      {
+        id: 'distinct',
+        label: 'Distinct Epitopes (Flat Line)',
+        tone: 'ok',
+        summary: 'Antigen Y has a different epitope shape — it bounces off Anti-X and washes away. Radioactivity stays flat at 100%.',
+      },
+      {
+        id: 'shared',
+        label: 'Shared Epitope (Falling Curve)',
+        tone: 'bad',
+        summary: 'Antigen Y shares the exact same epitope shape — high [Y] outcompetes and displaces glowing X*, so radioactivity drops sharply!',
+      },
+    ],
+    steps: [
+      { short: '1. Coat Anti-X', caption: 'Antibodies against Antigen X are glued to the bottom of the microplate well, exposing V-shaped Fab binding pockets.' },
+      { short: '2. Add Fixed X*', caption: 'A fixed amount of glowing, radiolabeled Antigen X* is added and snaps snugly into every Anti-X pocket (100% signal).' },
+      { short: '3. Add Unlabeled Y', caption: 'Increasing concentrations of unlabeled Antigen Y are poured in. Watch whether Y bounces off (distinct) or knocks X* out (shared)!' },
+      { short: '4. Wash Plate', caption: 'Buffer rinses away every unbound molecule floating in the fluid. Anything still locked into an Anti-X pocket stays behind.' },
+      { short: '5. Measure', caption: 'The gamma counter measures the glowing X* still bound to the plate and plots it against [Antigen Y] on the right.' },
+    ],
+    renderSvg: renderCompetitiveBindingSvg,
+  },
+  {
+    id: 'myasthenia-gravis',
+    title: 'Myasthenia Gravis & Pyridostigmine',
+    shortTitle: 'Myasthenia Gravis',
+    discipline: 'Neurology · Neuromuscular Junction',
+    icon: 'bi-lightning-charge',
+    tagline: 'Watch anti-AChR antibodies block muscle receptors — and how blocking AChE floods the cleft to restore firing.',
+    plainEnglish:
+      'To move a muscle, your nerve drops little green messenger balls (ACh) across a narrow gap onto muscle "doorbells" (nicotinic receptors). In Myasthenia Gravis, rogue antibodies tape over most of the doorbells, so the muscle weakens the more you try to use it. Pyridostigmine pauses the cleanup crew (AChE) that sweeps ACh away — flooding the gap with so much ACh that the remaining open doorbells ring nonstop and muscle power snaps back!',
+    usmleTakeaway:
+      'Myasthenia Gravis = Type II hypersensitivity (IgG against postsynaptic nicotinic ACh receptors) → fatigable weakness (ptosis, diplopia) worse late in the day, decremental response on repetitive nerve stimulation. First-line symptomatic treatment: Pyridostigmine (reversible AChE inhibitor).',
+    askPrompt:
+      'Compare Myasthenia Gravis vs. Lambert-Eaton Myasthenic Syndrome at the neuromuscular junction with a realistic animated SVG diagram and plain-English intuition.',
+    hasSlider: false,
+    defaultMode: 'mg',
+    defaultStep: 3,
+    modes: [
+      {
+        id: 'normal',
+        label: 'Normal NMJ',
+        tone: 'ok',
+        summary: 'All 5 postsynaptic nicotinic receptors are open → robust Na⁺ influx keeps every contraction above threshold.',
+      },
+      {
+        id: 'mg',
+        label: 'Myasthenia Gravis (Anti-AChR IgG)',
+        tone: 'bad',
+        summary: 'Autoantibodies block postsynaptic receptors → endplate potentials fall below threshold on repeated stimulation (fatigable weakness).',
+      },
+      {
+        id: 'pyridostigmine',
+        label: '+ Pyridostigmine (AChE Inhibitor)',
+        tone: 'treat',
+        summary: 'Blocks AChE breakdown → cleft floods with ACh, maximizing firing at remaining open receptors and restoring muscle strength!',
+      },
+    ],
+    steps: [
+      { short: '1. Vesicle Release', caption: 'An action potential arrives at the motor nerve terminal, triggering Ca²⁺-mediated docking of ACh vesicles.' },
+      { short: '2. Cleft Transit', caption: 'ACh diffuses across the synaptic cleft while AChE enzymes try to break it down (unless Pyridostigmine blocks AChE!).' },
+      { short: '3. Receptor Binding', caption: 'ACh binds open nicotinic receptors — unless Anti-AChR IgG autoantibodies are physically occupying those sites.' },
+      { short: '4. Muscle Firing', caption: 'Open channels let Na⁺ rush in. Watch the repetitive nerve stimulation (RNS) trace on the right cross or miss firing threshold!' },
+    ],
+    renderSvg: renderMyastheniaSvg,
+  },
+  {
+    id: 'beta-lactam',
+    title: 'Beta-Lactams, Beta-Lactamase & Clavulanate',
+    shortTitle: 'β-Lactam & Clavulanate',
+    discipline: 'Microbiology · Pharmacology',
+    icon: 'bi-shield-check',
+    tagline: 'See PBPs stitch bacterial walls, β-lactamase shred penicillin, and clavulanate act as a sacrificial decoy.',
+    plainEnglish:
+      'A bacterium is like a water balloon wrapped inside a woven brick wall. Its builder enzymes (PBPs) constantly glue the bricks together so water pressure does not pop the cell. Penicillin jams the builders so the wall develops holes and explodes. Clever resistant bacteria hire "scissor enzymes" (β-lactamase) to shred penicillin before it reaches the wall — so we pair penicillin with Clavulanate, a sticky decoy that clogs every scissor enzyme and lets penicillin finish the job!',
+    usmleTakeaway:
+      'Beta-lactams (penicillins, cephalosporins, carbapenems) are D-Ala-D-Ala structural analogs that irreversibly bind Penicillin-Binding Proteins (transpeptidases), halting peptidoglycan cross-linking → bactericidal osmotic lysis. Clavulanate, sulbactam, and tazobactam are β-lactamase suicide inhibitors that restore activity against β-lactamase-producing organisms.',
+    askPrompt:
+      'Explain the mechanism of action and resistance mechanisms of beta-lactam antibiotics (PBPs, beta-lactamase, altered PBP2a in MRSA) with an animated SVG diagram.',
+    hasSlider: false,
+    defaultMode: 'clavulanate',
+    defaultStep: 3,
+    modes: [
+      {
+        id: 'intact',
+        label: 'Intact Wall',
+        tone: 'treat',
+        summary: 'PBPs cross-link NAM-NAG peptidoglycan chains smoothly → bacterial cell wall withstands internal osmotic pressure.',
+      },
+      {
+        id: 'penicillin',
+        label: '+ Penicillin (Sensitive)',
+        tone: 'ok',
+        summary: 'Intact β-lactam ring irreversibly binds PBPs → cross-links fail, wall ruptures, and water bursts the cell (bactericidal).',
+      },
+      {
+        id: 'resistant',
+        label: 'Resistant (+ β-Lactamase)',
+        tone: 'bad',
+        summary: 'Bacterial β-lactamase hydrolyzes the 4-membered β-lactam ring before it can reach PBPs → wall stays intact and bacteria survives.',
+      },
+      {
+        id: 'clavulanate',
+        label: '+ Clavulanate (Synergy)',
+        tone: 'ok',
+        summary: 'Clavulanate permanently traps β-lactamase as a suicide inhibitor → intact Penicillin reaches PBPs and restores bacterial lysis!',
+      },
+    ],
+    steps: [
+      { short: '1. Drug Entry', caption: 'Antibiotic molecules enter the bacterial periplasmic space heading toward the membrane-bound PBP builders.' },
+      { short: '2. Enzyme Encounter', caption: 'In resistant bugs, β-lactamase tries to cleave penicillin — unless Clavulanate neutralizes β-lactamase first!' },
+      { short: '3. PBP Cross-Linking', caption: 'Intact penicillin locks onto PBP active sites, preventing new D-Ala-D-Ala peptide cross-links from sealing the wall.' },
+      { short: '4. Osmotic Fate', caption: 'Without intact cross-links, high internal osmotic pressure forces water through wall defects, bursting the bacterium.' },
+    ],
+    renderSvg: renderBetaLactamSvg,
+  },
+  {
+    id: 'cardiac-tamponade',
+    title: 'Cardiac Tamponade & Pulsus Paradoxus',
+    shortTitle: 'Cardiac Tamponade',
+    discipline: 'Cardiology · Hemodynamics',
+    icon: 'bi-heart-pulse',
+    tagline: 'Watch a deep breath surge blood into the RV, bow the septum into the LV, and crash systolic BP >10 mmHg.',
+    plainEnglish:
+      'Your heart sits inside a tough sac. Normally, taking a deep breath pulls extra blood into the right side of the heart, and the right wall simply expands outward into open chest space. In cardiac tamponade, pressurized fluid fills that sac like a tight plaster cast — so when extra blood rushes into the right ventricle on inspiration, it has nowhere to go EXCEPT sideways, pushing the middle wall (septum) straight into the left ventricle, squeezing out its room and making your blood pressure plunge!',
+    usmleTakeaway:
+      'Pulsus paradoxus (>10 mmHg drop in systolic BP during inspiration) occurs in cardiac tamponade, severe asthma/COPD, and constrictive pericarditis. In tamponade, fixed pericardial volume forces ventricular interdependence: ↑ venous return to RV on inspiration → leftward septal bowing → ↓ LV filling → ↓ LV stroke volume & ↓ SBP (Beck triad: hypotension, JVD, muffled heart sounds).',
+    askPrompt:
+      'Explain cardiac tamponade, ventricular interdependence, Beck triad, and pulsus paradoxus vs. constrictive pericarditis (Kussmaul sign) with an animated SVG diagram.',
+    hasSlider: false,
+    defaultMode: 'inspiration',
+    defaultStep: 3,
+    modes: [
+      {
+        id: 'expiration',
+        label: 'Tamponade · Expiration',
+        tone: 'warn',
+        summary: 'Effusion compresses the heart evenly; venous return is modest, septum stays neutral, SBP sits near baseline (~108 mmHg).',
+      },
+      {
+        id: 'inspiration',
+        label: 'Tamponade · Inspiration (Pulsus!)',
+        tone: 'bad',
+        summary: 'Negative intrathoracic pressure pulls extra blood into RV → rigid fluid blocks outward expansion → septum bows into LV → SBP drops 22 mmHg!',
+      },
+      {
+        id: 'normal',
+        label: 'Normal Heart · Inspiration',
+        tone: 'ok',
+        summary: 'Without tense pericardial fluid, the RV expands freely outward on inspiration → septum stays neutral and SBP drops only ~4 mmHg.',
+      },
+    ],
+    steps: [
+      { short: '1. Breath Phase', caption: 'Inspiration drops intrathoracic pressure, creating a vacuum that pulls venous blood back toward the right heart.' },
+      { short: '2. ↑ RV Filling', caption: 'Extra blood surges into the right atrium and right ventricle. Toggle Normal vs. Tamponade to see the pericardial wall constraint!' },
+      { short: '3. Septal Bowing', caption: 'Because the fluid-filled pericardial sac cannot stretch outward, the interventricular septum bows leftward directly into the LV.' },
+      { short: '4. ↓ LV Output', caption: 'Less room in the LV means smaller stroke volume and a >10 mmHg drop in systolic blood pressure (pulsus paradoxus)!' },
+    ],
+    renderSvg: renderCardiacTamponadeSvg,
+  },
+];
+
+/* ==========================================================================
+   Runtime State & Clean Teardown
+   ========================================================================== */
+
+const labState = {
+  sceneId: MOTION_SCENES[0].id,
+  mode: MOTION_SCENES[0].defaultMode,
+  step: MOTION_SCENES[0].defaultStep,
+  conc: MOTION_SCENES[0].defaultConc ?? 60,
+  playing: false,
+  motionPaused: false,
+};
+
+let playTimer = null;
+let hashHandler = null;
+let activeHost = null;
+
+function prefersReducedMotion() {
+  return typeof window !== 'undefined' && Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches);
+}
+
+function clearTimers() {
+  if (playTimer) {
+    clearInterval(playTimer);
+    playTimer = null;
+  }
+  if (hashHandler && typeof window !== 'undefined') {
+    window.removeEventListener('hashchange', hashHandler);
+    hashHandler = null;
+  }
+}
+
+/** Public teardown called on Practice tab switches or navigation away from Practice. */
+export function stopMotionLab() {
+  clearTimers();
+  labState.playing = false;
+  activeHost = null;
+}
+
+function currentScene() {
+  return MOTION_SCENES.find((s) => s.id === labState.sceneId) || MOTION_SCENES[0];
+}
+
+function selectScene(sceneId) {
+  const sc = MOTION_SCENES.find((s) => s.id === sceneId) || MOTION_SCENES[0];
+  clearTimers();
+  labState.playing = false;
+  labState.sceneId = sc.id;
+  labState.mode = sc.defaultMode;
+  labState.step = sc.defaultStep;
+  labState.conc = sc.defaultConc ?? 60;
+}
+
+async function askAiToAnimate(promptText, onAskAi) {
+  const clean = String(promptText || '').trim();
+  if (!clean) return;
+  if (typeof onAskAi === 'function') {
+    onAskAi(clean);
+    return;
+  }
+  const { composeAndSend } = await import('./chat.js');
+  composeAndSend(clean);
+}
+
+function updateDynamicRegion(host) {
+  const sc = currentScene();
+  const modeObj = sc.modes.find((m) => m.id === labState.mode) || sc.modes[0];
+  const stepObj = sc.steps[labState.step] || sc.steps[0];
+  const paused = labState.motionPaused || prefersReducedMotion();
+
+  const stage = $('[data-mlab-stage]', host);
+  if (stage) {
+    stage.innerHTML = sc.renderSvg({
+      mode: labState.mode,
+      step: labState.step,
+      conc: labState.conc,
+      paused,
+    });
+  }
+  const cap = $('[data-mlab-caption]', host);
+  if (cap) {
+    cap.innerHTML = `<strong>${escapeHtml(stepObj.short)}:</strong> ${escapeHtml(stepObj.caption)}`;
+  }
+  const modeNote = $('[data-mlab-mode-note]', host);
+  if (modeNote) {
+    modeNote.textContent = modeObj.summary;
+    modeNote.dataset.tone = modeObj.tone || 'ok';
+  }
+  const sliderVal = $('[data-mlab-conc-val]', host);
+  if (sliderVal) sliderVal.textContent = `${labState.conc}×`;
+
+  $$('[data-mlab-mode]', host).forEach((btn) => {
+    const active = btn.dataset.mlabMode === labState.mode;
+    btn.classList.toggle('active', active);
+    btn.setAttribute('aria-pressed', String(active));
+  });
+  $$('[data-mlab-step]', host).forEach((btn) => {
+    const idx = Number(btn.dataset.mlabStep);
+    const active = idx === labState.step;
+    btn.classList.toggle('active', active);
+    btn.classList.toggle('done', idx < labState.step);
+    btn.setAttribute('aria-current', active ? 'step' : 'false');
+  });
+  const playBtn = $('[data-mlab-play]', host);
+  if (playBtn) {
+    playBtn.innerHTML = labState.playing
+      ? '<i class="bi bi-pause-fill"></i><span>Pause steps</span>'
+      : '<i class="bi bi-play-fill"></i><span>Play steps</span>';
+    playBtn.setAttribute('aria-pressed', String(labState.playing));
+  }
+  const motionBtn = $('[data-mlab-motion]', host);
+  if (motionBtn) {
+    motionBtn.innerHTML = paused
+      ? '<i class="bi bi-play-circle"></i><span>Resume motion</span>'
+      : '<i class="bi bi-pause-circle"></i><span>Pause motion</span>';
+    motionBtn.setAttribute('aria-pressed', String(paused));
+  }
+}
+
+function togglePlaySteps(host) {
+  const sc = currentScene();
+  if (labState.playing) {
+    clearInterval(playTimer);
+    playTimer = null;
+    labState.playing = false;
+    updateDynamicRegion(host);
+    return;
+  }
+  // Start from step 0 if already at the final step so learner watches the full sequence!
+  if (labState.step >= sc.steps.length - 1) labState.step = 0;
+  labState.playing = true;
+  updateDynamicRegion(host);
+  playTimer = setInterval(() => {
+    if (!activeHost || (typeof document !== 'undefined' && !document.body.contains(activeHost))) {
+      stopMotionLab();
+      return;
+    }
+    const cur = currentScene();
+    if (labState.step < cur.steps.length - 1) {
+      labState.step += 1;
+      updateDynamicRegion(activeHost);
+    } else {
+      clearInterval(playTimer);
+      playTimer = null;
+      labState.playing = false;
+      updateDynamicRegion(activeHost);
+    }
+  }, 2400);
+}
+
+export function renderMotionLab(host, opts = {}) {
+  if (!host) return;
+  if (opts.scene && MOTION_SCENES.some((s) => s.id === opts.scene) && opts.scene !== labState.sceneId) {
+    selectScene(opts.scene);
+  }
+  clearTimers();
+  labState.playing = false;
+  activeHost = host;
+
+  if (typeof window !== 'undefined') {
+    hashHandler = () => {
+      if (!location.hash.startsWith('#/practice')) stopMotionLab();
+    };
+    window.addEventListener('hashchange', hashHandler);
+  }
+
+  const sc = currentScene();
+  const modeObj = sc.modes.find((m) => m.id === labState.mode) || sc.modes[0];
+  const stepObj = sc.steps[labState.step] || sc.steps[0];
+  const paused = labState.motionPaused || prefersReducedMotion();
+
+  host.innerHTML = `
+    <div class="mlab-shell">
+      <div class="mlab-banner">
+        <div>
+          <span class="mlab-eyebrow"><i class="bi bi-play-circle-fill"></i> Seeing Is Believing · Offline Motion Lab</span>
+          <h3 class="mlab-title">${escapeHtml(sc.title)}</h3>
+          <p class="mlab-tagline">${escapeHtml(sc.tagline)}</p>
+        </div>
+        <span class="mlab-disc-badge"><i class="bi ${escapeHtml(sc.icon)}"></i> ${escapeHtml(sc.discipline)}</span>
+      </div>
+
+      <!-- Scene Switcher -->
+      <div class="mlab-scene-grid" role="tablist" aria-label="Interactive medical animations">
+        ${MOTION_SCENES.map((item) => `
+          <button type="button" class="mlab-scene-card ${item.id === sc.id ? 'active' : ''}" data-mlab-scene="${escapeHtml(item.id)}" role="tab" aria-selected="${item.id === sc.id}">
+            <i class="bi ${escapeHtml(item.icon)}"></i>
+            <span class="mlab-scene-meta">
+              <b>${escapeHtml(item.shortTitle)}</b>
+              <small>${escapeHtml(item.discipline.split('·')[0].trim())}</small>
+            </span>
+          </button>`).join('')}
+      </div>
+
+      <!-- Plain-English Mental Model FIRST -->
+      <section class="mlab-intuition-card">
+        <div class="mlab-card-kicker"><i class="bi bi-lightbulb-fill"></i> Plain-English Mental Picture (Read This First!)</div>
+        <p class="mlab-intuition-text">${escapeHtml(sc.plainEnglish)}</p>
+      </section>
+
+      <!-- Experiment Controls -->
+      <section class="mlab-controls-card">
+        <div class="mlab-mode-row" role="group" aria-label="Experiment condition">
+          ${sc.modes.map((m) => `
+            <button type="button" class="mlab-mode-btn ${m.id === labState.mode ? 'active' : ''}" data-mlab-mode="${escapeHtml(m.id)}" data-tone="${escapeHtml(m.tone)}" aria-pressed="${m.id === labState.mode}">
+              ${escapeHtml(m.label)}
+            </button>`).join('')}
+        </div>
+
+        <div class="mlab-mode-note" data-mlab-mode-note data-tone="${escapeHtml(modeObj.tone)}">${escapeHtml(modeObj.summary)}</div>
+
+        ${sc.hasSlider ? `
+          <label class="mlab-slider-row">
+            <span class="mlab-slider-head">
+              <span>${escapeHtml(sc.sliderLabel)}</span>
+              <strong data-mlab-conc-val>${labState.conc}×</strong>
+            </span>
+            <input type="range" class="form-range mlab-range" min="0" max="100" step="5" value="${labState.conc}" data-mlab-conc aria-label="${escapeHtml(sc.sliderLabel)}">
+            <span class="mlab-slider-ticks"><span>0× (None)</span><span>25×</span><span>50×</span><span>75×</span><span>100× (Huge excess)</span></span>
+          </label>` : ''}
+      </section>
+
+      <!-- Animated SVG Stage -->
+      <section class="mlab-stage-card">
+        <div class="mlab-stage-wrap" data-mlab-stage>
+          ${sc.renderSvg({ mode: labState.mode, step: labState.step, conc: labState.conc, paused })}
+        </div>
+
+        <!-- Step-by-Step Playback Bar -->
+        <div class="mlab-playback">
+          <div class="mlab-play-actions">
+            <button type="button" class="btn btn-primary btn-sm mlab-play-btn" data-mlab-play aria-pressed="false">
+              <i class="bi bi-play-fill"></i><span>Play steps</span>
+            </button>
+            <button type="button" class="btn btn-outline-secondary btn-sm" data-mlab-prev aria-label="Previous step">
+              <i class="bi bi-skip-backward-fill"></i>
+            </button>
+            <button type="button" class="btn btn-outline-secondary btn-sm" data-mlab-next aria-label="Next step">
+              <i class="bi bi-skip-forward-fill"></i>
+            </button>
+            <button type="button" class="btn btn-outline-secondary btn-sm mlab-motion-btn" data-mlab-motion aria-pressed="${paused}">
+              <i class="bi ${paused ? 'bi-play-circle' : 'bi-pause-circle'}"></i><span>${paused ? 'Resume motion' : 'Pause motion'}</span>
+            </button>
+          </div>
+          <div class="mlab-step-pills" role="list" aria-label="Experiment steps">
+            ${sc.steps.map((st, idx) => `
+              <button type="button" class="mlab-step-pill ${idx === labState.step ? 'active' : idx < labState.step ? 'done' : ''}" data-mlab-step="${idx}" aria-current="${idx === labState.step ? 'step' : 'false'}">
+                ${escapeHtml(st.short)}
+              </button>`).join('')}
+          </div>
+          <div class="mlab-step-caption" data-mlab-caption>
+            <strong>${escapeHtml(stepObj.short)}:</strong> ${escapeHtml(stepObj.caption)}
+          </div>
+        </div>
+      </section>
+
+      <!-- USMLE Takeaway + Ask SmartMedicineLM CTA -->
+      <section class="mlab-takeaway-card">
+        <div class="mlab-card-kicker mlab-kicker-exam"><i class="bi bi-mortarboard-fill"></i> Exact USMLE Exam Takeaway</div>
+        <p class="mlab-takeaway-text">${escapeHtml(sc.usmleTakeaway)}</p>
+        <div class="mlab-ask-bar">
+          <input type="text" class="form-control form-control-sm mlab-ask-input" data-mlab-topic placeholder="Any tough concept (e.g., Michaelis-Menten, Frank-Starling, nephron diuretics)…" aria-label="Concept to animate in chat">
+          <button type="button" class="btn btn-primary btn-sm mlab-ask-btn" data-mlab-ask>
+            <i class="bi bi-stars me-1"></i>Ask SmartMedicineLM to animate another concept
+          </button>
+        </div>
+      </section>
+    </div>`;
+
+  // Wire scene switcher
+  $$('[data-mlab-scene]', host).forEach((btn) => {
+    btn.addEventListener('click', () => {
+      selectScene(btn.dataset.mlabScene);
+      renderMotionLab(host, opts);
+    });
+  });
+
+  // Wire experiment mode toggles
+  $$('[data-mlab-mode]', host).forEach((btn) => {
+    btn.addEventListener('click', () => {
+      labState.mode = btn.dataset.mlabMode;
+      updateDynamicRegion(host);
+    });
+  });
+
+  // Wire concentration slider (Scene 1)
+  const slider = $('[data-mlab-conc]', host);
+  if (slider) {
+    slider.addEventListener('input', (e) => {
+      labState.conc = Number(e.target.value) || 0;
+      if (labState.step < 2) labState.step = 2; // Jump to Add Y so learner immediately sees Y molecules!
+      updateDynamicRegion(host);
+    });
+  }
+
+  // Wire step pills + prev/next/play/pause motion
+  $$('[data-mlab-step]', host).forEach((btn) => {
+    btn.addEventListener('click', () => {
+      if (playTimer) {
+        clearInterval(playTimer);
+        playTimer = null;
+        labState.playing = false;
+      }
+      labState.step = Number(btn.dataset.mlabStep) || 0;
+      updateDynamicRegion(host);
+    });
+  });
+
+  $('[data-mlab-prev]', host)?.addEventListener('click', () => {
+    if (playTimer) {
+      clearInterval(playTimer);
+      playTimer = null;
+      labState.playing = false;
+    }
+    labState.step = Math.max(0, labState.step - 1);
+    updateDynamicRegion(host);
+  });
+
+  $('[data-mlab-next]', host)?.addEventListener('click', () => {
+    if (playTimer) {
+      clearInterval(playTimer);
+      playTimer = null;
+      labState.playing = false;
+    }
+    labState.step = Math.min(sc.steps.length - 1, labState.step + 1);
+    updateDynamicRegion(host);
+  });
+
+  $('[data-mlab-play]', host)?.addEventListener('click', () => togglePlaySteps(host));
+
+  $('[data-mlab-motion]', host)?.addEventListener('click', () => {
+    labState.motionPaused = !labState.motionPaused;
+    updateDynamicRegion(host);
+  });
+
+  // Wire "Ask SmartMedicineLM to animate another concept"
+  const topicInput = $('[data-mlab-topic]', host);
+  const triggerAsk = () => {
+    const custom = topicInput?.value?.trim();
+    const prompt = custom
+      ? `Teach me "${custom}" from absolute zero in plain English first, and include a realistic animated SVG diagram (with step-by-step playback and motion) so I can literally see the mechanism happen.`
+      : sc.askPrompt;
+    stopMotionLab();
+    askAiToAnimate(prompt, opts.onAskAi);
+  };
+  $('[data-mlab-ask]', host)?.addEventListener('click', triggerAsk);
+  topicInput?.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      triggerAsk();
+    }
+  });
+}

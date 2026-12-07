@@ -13,14 +13,61 @@ import { USMLE_SUBJECTS, CLINICAL_SUBJECTS } from './subjects.js';
 import { renderStrip, annotateStrip } from './ecg-gen.js';
 import { stripSvg } from './ecg-draw.js';
 import { escapeHtml, safeHref } from './ui.js';
+import { saveSettings } from './state.js';
 
-const DEMO_Q = 'A 24-year-old with type 1 diabetes has polyuria, fruity breath and deep, rapid breathing. Why is she breathing like that?';
-const DEMO_A = [
-  ['h', 'Start from the basics'],
-  ['p', 'No insulin → cells cannot take up glucose → the liver burns fat → <b>ketoacids</b> pile up in the blood.'],
-  ['p', 'Acid lowers bicarbonate → <b>metabolic acidosis</b>.'],
-  ['p', 'The brainstem answers by blowing off CO₂: deep, rapid <b>Kussmaul breathing</b> is respiratory compensation.'],
-  ['k', 'Exam hook: DKA = high anion gap metabolic acidosis with appropriate respiratory compensation.'],
+export const DEMO_SLIDES = [
+  {
+    id: 'step1-phys',
+    tab: 'Step 1 · Phys',
+    badge: 'Step 1 · Physiology',
+    q: 'A 24-year-old with type 1 diabetes has polyuria, fruity breath and deep, rapid breathing. Why is she breathing like that?',
+    a: [
+      ['h', 'Plain English first'],
+      ['p', 'Without insulin, sugar stays locked outside her cells. The liver burns fat instead, spilling <b>acidic ketones</b> into the blood.'],
+      ['p', 'That acid uses up blood bicarbonate → <b>metabolic acidosis</b>.'],
+      ['p', 'Her brainstem fights back by blowing off CO₂ (an acid gas): deep, rapid <b>Kussmaul breathing</b> is respiratory compensation.'],
+      ['k', 'Exam hook: DKA = high anion gap metabolic acidosis with appropriate respiratory compensation.'],
+    ],
+  },
+  {
+    id: 'step1-immuno',
+    tab: 'Step 1 · Immuno',
+    badge: 'Step 1 · Biochem / Immuno',
+    q: 'Radiolabeled Antigen X is bound to Antibody A. Adding increasing unlabeled Antigen Y leaves bound radioactivity completely flat. Why?',
+    a: [
+      ['h', 'Picture it without jargon'],
+      ['p', 'Antibodies act like <b>locks cut only for key X</b>; unlabeled Y bounces off and washes away.'],
+      ['p', 'Because Y cannot push radiolabeled X off the antibody, the measured radioactivity stays <b>completely flat</b>.'],
+      ['p', 'If X and Y shared a binding site, unlabeled Y would crowd X out and the radioactivity curve would drop.'],
+      ['k', 'Exam hook: Flat competitive-binding RIA curve → Antigens X and Y do NOT share an epitope.'],
+    ],
+  },
+  {
+    id: 'step2-ck',
+    tab: 'Step 2 CK',
+    badge: 'Step 2 CK · Management',
+    q: 'A 58-year-old 5 days after knee surgery has sudden dyspnea and pleuritic chest pain. How does blood pressure change the next best step?',
+    a: [
+      ['h', 'Stability decides the first move'],
+      ['p', 'A leg clot just lodged in the lung arteries, damming blood before it can reach the left heart.'],
+      ['p', '<b>Hemodynamically stable:</b> Confirm with <b>CT pulmonary angiography</b> (start anticoagulation first if probability is high).'],
+      ['p', '<b>Unstable (BP &lt; 90 mmHg):</b> The right ventricle is failing now—skip CT, confirm RV strain on bedside echo, and give <b>systemic thrombolysis</b>.'],
+      ['k', 'Exam hook: Massive PE with hypotension → immediate reperfusion (tPA), never delay for a CT scan.'],
+    ],
+  },
+  {
+    id: 'step3-inpatient',
+    tab: 'Step 3',
+    badge: 'Step 3 · Inpatient Care',
+    q: 'A 66-year-old admitted with acute decompensated HFrEF (EF 30%, BP 128/78) stabilizes after IV furosemide. What cuts his long-term mortality before discharge?',
+    a: [
+      ['h', 'Symptom relief today vs. survival next year'],
+      ['p', 'IV furosemide pulls fluid out of the lungs so he breathes easier today, but diuretics alone do <b>not</b> prolong survival.'],
+      ['p', 'Once euvolemic and warm, initiate/optimize <b>4-pillar GDMT</b>: ARNI/ACEi, evidence-based β-blocker (carvedilol or metoprolol succinate), MRA, and SGLT2 inhibitor.'],
+      ['p', 'Together they blunt neurohormonal overdrive (RAAS &amp; sympathetic surge), halting adverse ventricular remodeling.'],
+      ['k', 'Exam hook: Loop diuretics relieve congestion; GDMT lowers mortality and 30-day heart-failure readmissions.'],
+    ],
+  },
 ];
 
 /* Five "why" questions for the curtain showcase: question first, then the curtains part on a
@@ -215,7 +262,7 @@ const DISCLAIMER_ITEMS = [
 ];
 
 function renderNephronPlateSvg() {
-  return `<svg class="plate-svg step-normal" id="plateSvg" viewBox="0 0 820 440" role="img" aria-labelledby="plateSvgTitle plateSvgDesc">
+  return `<svg class="plate-svg step-normal" id="plateSvg" viewBox="0 0 640 486" role="img" aria-labelledby="plateSvgTitle plateSvgDesc">
     <title id="plateSvgTitle">Interactive Glomerular Hemodynamics and Nephron Filtration Plate</title>
     <desc id="plateSvgDesc">An anatomical diagram of the renal corpuscle showing the afferent arteriole, glomerular capillary tuft, Bowman's capsule and podocytes, juxtaglomerular apparatus, efferent arteriole, and proximal convoluted tubule across normal physiology, angiotensin II compensation, and ACE inhibitor versus NSAID pharmacology.</desc>
     <defs>
@@ -252,196 +299,201 @@ function renderNephronPlateSvg() {
     </defs>
 
     <!-- Archival medical plate backdrop -->
-    <rect x="0" y="0" width="820" height="440" fill="var(--pl-bg)"/>
-    <rect x="0" y="0" width="820" height="440" fill="url(#plGrid)" opacity="0.65"/>
-    <text x="18" y="24" class="pl-plate-code">PLATE 04 · RENAL CORPUSCLE &amp; HEMODYNAMICS</text>
-    <text x="802" y="24" text-anchor="end" class="pl-plate-code pl-plate-mode" id="plateSvgMode">STEP 1 · NORMAL</text>
+    <rect x="0" y="0" width="640" height="486" fill="var(--pl-bg)"/>
+    <rect x="0" y="0" width="640" height="486" fill="url(#plGrid)" opacity="0.65"/>
+    <text x="16" y="22" class="pl-plate-code">PLATE 04 · RENAL CORPUSCLE &amp; HEMODYNAMICS</text>
+    <text x="624" y="22" text-anchor="end" class="pl-plate-code pl-plate-mode" id="plateSvgMode">STEP 1 · NORMAL</text>
 
     <!-- Subtle pressure halo behind glomerular tuft (intensifies under Ang II) -->
-    <circle cx="366" cy="220" r="96" fill="url(#plTuftGlow)" class="pl-pressure-halo"/>
+    <circle cx="320" cy="236" r="88" fill="url(#plTuftGlow)" class="pl-pressure-halo"/>
 
     <!-- ===== PROXIMAL CONVOLUTED TUBULE (Urinary Pole -> Right) ===== -->
     <g class="pl-pct-group">
       <!-- Outer tubular basement membrane & cuboidal wall -->
-      <path d="M 468 188 C 514 188, 536 196, 552 224 C 566 248, 580 264, 608 264" fill="none" stroke="var(--pl-wall-stroke)" stroke-width="56" stroke-linecap="round"/>
-      <path d="M 468 188 C 514 188, 536 196, 552 224 C 566 248, 580 264, 608 264" fill="none" stroke="url(#plPctGrad)" stroke-width="48" stroke-linecap="round"/>
+      <path d="M 418 208 C 460 208, 480 216, 496 242 C 510 264, 526 278, 558 278" fill="none" stroke="var(--pl-wall-stroke)" stroke-width="50" stroke-linecap="round"/>
+      <path d="M 418 208 C 460 208, 480 216, 496 242 C 510 264, 526 278, 558 278" fill="none" stroke="url(#plPctGrad)" stroke-width="42" stroke-linecap="round"/>
       <!-- Brush border / filtrate lumen -->
-      <path d="M 464 188 C 514 188, 536 196, 552 224 C 566 248, 580 264, 608 264" fill="none" stroke="var(--pl-space-in)" stroke-width="22" stroke-linecap="round"/>
+      <path d="M 414 208 C 460 208, 480 216, 496 242 C 510 264, 526 278, 558 278" fill="none" stroke="var(--pl-space-in)" stroke-width="20" stroke-linecap="round"/>
       <!-- Animated filtrate stream -->
-      <path d="M 454 202 C 498 192, 530 198, 550 225 C 566 247, 582 263, 606 264" fill="none" stroke="var(--sm-anchor)" stroke-width="2.5" stroke-dasharray="6 9" stroke-linecap="round" class="pl-flow-filtrate" marker-end="url(#plArrowBlue)"/>
+      <path d="M 406 220 C 446 210, 476 216, 494 242 C 510 262, 528 276, 556 278" fill="none" stroke="var(--sm-anchor)" stroke-width="2.4" stroke-dasharray="6 9" stroke-linecap="round" class="pl-flow-filtrate" marker-end="url(#plArrowBlue)"/>
       <!-- Cuboidal cell nuclei cues along PCT wall -->
-      <circle cx="516" cy="176" r="3" fill="var(--pl-nucleus)" opacity="0.65"/>
-      <circle cx="545" cy="192" r="3" fill="var(--pl-nucleus)" opacity="0.65"/>
-      <circle cx="572" cy="226" r="3" fill="var(--pl-nucleus)" opacity="0.65"/>
-      <circle cx="506" cy="212" r="3" fill="var(--pl-nucleus)" opacity="0.65"/>
-      <circle cx="534" cy="240" r="3" fill="var(--pl-nucleus)" opacity="0.65"/>
-      <circle cx="564" cy="272" r="3" fill="var(--pl-nucleus)" opacity="0.65"/>
+      <circle cx="462" cy="196" r="2.8" fill="var(--pl-nucleus)" opacity="0.65"/>
+      <circle cx="490" cy="212" r="2.8" fill="var(--pl-nucleus)" opacity="0.65"/>
+      <circle cx="516" cy="244" r="2.8" fill="var(--pl-nucleus)" opacity="0.65"/>
+      <circle cx="452" cy="230" r="2.8" fill="var(--pl-nucleus)" opacity="0.65"/>
+      <circle cx="478" cy="256" r="2.8" fill="var(--pl-nucleus)" opacity="0.65"/>
+      <circle cx="508" cy="286" r="2.8" fill="var(--pl-nucleus)" opacity="0.65"/>
     </g>
 
     <!-- ===== BOWMAN'S CAPSULE (Parietal Wall + Bowman's Space) ===== -->
     <g class="pl-bowman-group">
       <!-- Outer parietal epithelium shell (open on vascular pole left & urinary pole right) -->
-      <path d="M 278 158 A 108 108 0 0 1 474 168 L 474 214 A 108 108 0 0 1 278 282 C 266 258, 266 182, 278 158 Z" fill="url(#plBowmanGrad)" stroke="var(--pl-wall-stroke)" stroke-width="10" stroke-linejoin="round"/>
+      <path d="M 247 180 A 97 97 0 0 1 423 189 L 423 231 A 97 97 0 0 1 247 292 C 236 270, 236 202, 247 180 Z" fill="url(#plBowmanGrad)" stroke="var(--pl-wall-stroke)" stroke-width="9" stroke-linejoin="round"/>
       <!-- Inner parietal membrane hairline -->
-      <path d="M 284 162 A 100 100 0 0 1 467 172" fill="none" stroke="var(--pl-wall-inner)" stroke-width="2" stroke-dasharray="3 5" opacity="0.7"/>
-      <path d="M 469 216 A 100 100 0 0 1 284 278" fill="none" stroke="var(--pl-wall-inner)" stroke-width="2" stroke-dasharray="3 5" opacity="0.7"/>
+      <path d="M 253 184 A 90 90 0 0 1 417 193" fill="none" stroke="var(--pl-wall-inner)" stroke-width="1.8" stroke-dasharray="3 5" opacity="0.7"/>
+      <path d="M 418 232 A 90 90 0 0 1 253 288" fill="none" stroke="var(--pl-wall-inner)" stroke-width="1.8" stroke-dasharray="3 5" opacity="0.7"/>
       <!-- Parietal squamous nuclei -->
-      <ellipse cx="332" cy="117" rx="5.5" ry="2.2" transform="rotate(-14 332 117)" fill="var(--pl-nucleus)" opacity="0.55"/>
-      <ellipse cx="394" cy="114" rx="5.5" ry="2.2" transform="rotate(8 394 114)" fill="var(--pl-nucleus)" opacity="0.55"/>
-      <ellipse cx="445" cy="136" rx="5.5" ry="2.2" transform="rotate(34 445 136)" fill="var(--pl-nucleus)" opacity="0.55"/>
-      <ellipse cx="442" cy="304" rx="5.5" ry="2.2" transform="rotate(-34 442 304)" fill="var(--pl-nucleus)" opacity="0.55"/>
-      <ellipse cx="384" cy="326" rx="5.5" ry="2.2" transform="rotate(-6 384 326)" fill="var(--pl-nucleus)" opacity="0.55"/>
-      <ellipse cx="326" cy="318" rx="5.5" ry="2.2" transform="rotate(18 326 318)" fill="var(--pl-nucleus)" opacity="0.55"/>
+      <ellipse cx="296" cy="144" rx="5" ry="2" transform="rotate(-14 296 144)" fill="var(--pl-nucleus)" opacity="0.55"/>
+      <ellipse cx="352" cy="141" rx="5" ry="2" transform="rotate(8 352 141)" fill="var(--pl-nucleus)" opacity="0.55"/>
+      <ellipse cx="398" cy="161" rx="5" ry="2" transform="rotate(34 398 161)" fill="var(--pl-nucleus)" opacity="0.55"/>
+      <ellipse cx="395" cy="312" rx="5" ry="2" transform="rotate(-34 395 312)" fill="var(--pl-nucleus)" opacity="0.55"/>
+      <ellipse cx="343" cy="331" rx="5" ry="2" transform="rotate(-6 343 331)" fill="var(--pl-nucleus)" opacity="0.55"/>
+      <ellipse cx="291" cy="324" rx="5" ry="2" transform="rotate(18 291 324)" fill="var(--pl-nucleus)" opacity="0.55"/>
     </g>
 
     <!-- ===== AFFERENT ARTERIOLE (Upper-Left Inflow) ===== -->
     <g class="pl-aff-group">
       <!-- Outer smooth-muscle vessel wall -->
-      <path d="M 206 116 C 232 126, 256 146, 294 182" fill="none" stroke="var(--pl-vessel-wall)" stroke-width="28" stroke-linecap="round" class="pl-aff-wall"/>
+      <path d="M 172 138 C 196 148, 218 166, 254 200" fill="none" stroke="var(--pl-vessel-wall)" stroke-width="26" stroke-linecap="round" class="pl-aff-wall"/>
       <!-- Arterial blood lumen (constricts visually in Step 3 NSAID highlight) -->
-      <path d="M 206 116 C 232 126, 256 146, 294 182" fill="none" stroke="url(#plArtGrad)" stroke-width="19" stroke-linecap="round" class="pl-aff-lumen"/>
+      <path d="M 172 138 C 196 148, 218 166, 254 200" fill="none" stroke="url(#plArtGrad)" stroke-width="17.5" stroke-linecap="round" class="pl-aff-lumen"/>
       <!-- Animated inflow direction indicator -->
-      <path d="M 212 119 C 236 129, 256 146, 276 165" fill="none" stroke="rgba(255,255,255,0.85)" stroke-width="2.2" stroke-dasharray="5 8" stroke-linecap="round" class="pl-flow-blood" marker-end="url(#plArrowBlood)"/>
-      <!-- Step 3 NSAID afferent clamp indicator -->
+      <path d="M 178 141 C 200 150, 218 166, 238 184" fill="none" stroke="rgba(255,255,255,0.85)" stroke-width="2.1" stroke-dasharray="5 8" stroke-linecap="round" class="pl-flow-blood" marker-end="url(#plArrowBlood)"/>
+      <!-- Step 3 NSAID afferent clamp indicator (positioned cleanly left of vessel, zero leader crossings) -->
       <g class="pl-nsaid-badge">
-        <circle cx="240" cy="140" r="18" fill="none" stroke="var(--sm-red)" stroke-width="2.5" stroke-dasharray="4 3"/>
-        <rect x="213" y="90" width="90" height="20" rx="10" fill="var(--sm-red)"/>
-        <text x="258" y="103.5" text-anchor="middle" class="pl-pill-txt">NSAID: ↓PGE₂</text>
+        <circle cx="194" cy="149" r="16" fill="none" stroke="var(--sm-red)" stroke-width="2.4" stroke-dasharray="4 3"/>
+        <line x1="124" y1="143" x2="156" y2="143" stroke="var(--sm-red)" stroke-width="1.6" stroke-dasharray="3 2.5"/>
+        <rect x="18" y="132" width="106" height="22" rx="11" fill="var(--sm-red)"/>
+        <text x="71" y="146.5" text-anchor="middle" class="pl-pill-txt">NSAID: ↓PGE₂</text>
       </g>
     </g>
 
     <!-- ===== EFFERENT ARTERIOLE (Lower-Left Outflow) ===== -->
     <g class="pl-eff-group">
       <!-- Outer smooth-muscle vessel wall -->
-      <path d="M 294 256 C 258 292, 232 312, 206 322" fill="none" stroke="var(--pl-vessel-wall)" stroke-width="24" stroke-linecap="round" class="pl-eff-wall"/>
+      <path d="M 254 272 C 222 304, 198 322, 172 332" fill="none" stroke="var(--pl-vessel-wall)" stroke-width="22" stroke-linecap="round" class="pl-eff-wall"/>
       <!-- Efferent lumen (pinches visibly in Step 2 Ang II; dilates in Step 3 ACEi) -->
-      <path d="M 294 256 C 258 292, 232 312, 206 322" fill="none" stroke="url(#plEffGrad)" stroke-width="15" stroke-linecap="round" class="pl-eff-lumen"/>
+      <path d="M 254 272 C 222 304, 198 322, 172 332" fill="none" stroke="url(#plEffGrad)" stroke-width="14" stroke-linecap="round" class="pl-eff-lumen"/>
       <!-- Animated outflow indicator -->
-      <path d="M 278 272 C 254 295, 234 310, 214 318" fill="none" stroke="rgba(255,255,255,0.82)" stroke-width="2" stroke-dasharray="5 8" stroke-linecap="round" class="pl-flow-blood" marker-end="url(#plArrowBlood)"/>
-      <!-- Step 2 Angiotensin II constriction cuff -->
+      <path d="M 239 286 C 218 307, 199 321, 180 328" fill="none" stroke="rgba(255,255,255,0.82)" stroke-width="2" stroke-dasharray="5 8" stroke-linecap="round" class="pl-flow-blood" marker-end="url(#plArrowBlood)"/>
+      <!-- Step 2 Angiotensin II constriction cuff (pill parked cleanly between Pins 4 & 5 leaders) -->
       <g class="pl-ang2-cuff">
-        <ellipse cx="246" cy="296" rx="18" ry="12" transform="rotate(-38 246 296)" fill="none" stroke="var(--sm-amber)" stroke-width="3"/>
-        <rect x="208" y="330" width="112" height="21" rx="10.5" fill="var(--sm-amber)"/>
-        <text x="264" y="344" text-anchor="middle" class="pl-pill-txt">Ang II · AT₁ Pinch</text>
+        <ellipse cx="201" cy="317" rx="16" ry="11" transform="rotate(-38 201 317)" fill="none" stroke="var(--sm-amber)" stroke-width="2.8"/>
+        <line x1="186" y1="348" x2="195" y2="332" stroke="var(--sm-amber)" stroke-width="1.6" stroke-dasharray="3 2.5"/>
+        <rect x="122" y="348" width="118" height="22" rx="11" fill="var(--sm-amber)"/>
+        <text x="181" y="362.5" text-anchor="middle" class="pl-pill-txt">Ang II · AT₁ Pinch</text>
       </g>
-      <!-- Step 3 ACEi / ARB dilation halo -->
+      <!-- Step 3 ACEi / ARB dilation halo (pill parked cleanly between Pins 4 & 5 leaders) -->
       <g class="pl-acei-halo">
-        <ellipse cx="246" cy="296" rx="22" ry="16" transform="rotate(-38 246 296)" fill="none" stroke="var(--sm-hema)" stroke-width="2.5" stroke-dasharray="5 3"/>
-        <rect x="208" y="330" width="116" height="21" rx="10.5" fill="var(--sm-hema)"/>
-        <text x="266" y="344" text-anchor="middle" class="pl-pill-txt">ACEi/ARB · Dilates</text>
+        <ellipse cx="201" cy="317" rx="20" ry="14.5" transform="rotate(-38 201 317)" fill="none" stroke="var(--sm-hema)" stroke-width="2.4" stroke-dasharray="5 3"/>
+        <line x1="186" y1="348" x2="195" y2="334" stroke="var(--sm-hema)" stroke-width="1.6" stroke-dasharray="3 2.5"/>
+        <rect x="120" y="348" width="122" height="22" rx="11" fill="var(--sm-hema)"/>
+        <text x="181" y="362.5" text-anchor="middle" class="pl-pill-txt">ACEi/ARB · Dilates</text>
       </g>
     </g>
 
     <!-- ===== MACULA DENSA & JUXTAGLOMERULAR APPARATUS (Vascular Pole Cleft) ===== -->
     <g class="pl-jga-group">
       <!-- Distal tubule cross-section with tall columnar macula densa cells -->
-      <rect x="218" y="198" width="46" height="44" rx="16" fill="var(--pl-jga-bg)" stroke="var(--sm-amber)" stroke-width="2"/>
-      <line x1="234" y1="201" x2="234" y2="239" stroke="var(--sm-amber)" stroke-width="1.2" opacity="0.55"/>
-      <line x1="248" y1="201" x2="248" y2="239" stroke="var(--sm-amber)" stroke-width="1.2" opacity="0.55"/>
-      <circle cx="226" cy="220" r="3" fill="var(--sm-amber)"/>
-      <circle cx="241" cy="220" r="3" fill="var(--sm-amber)"/>
-      <circle cx="255" cy="220" r="3" fill="var(--sm-amber)"/>
+      <rect x="180" y="214" width="44" height="44" rx="15" fill="var(--pl-jga-bg)" stroke="var(--sm-amber)" stroke-width="2"/>
+      <line x1="195" y1="217" x2="195" y2="255" stroke="var(--sm-amber)" stroke-width="1.2" opacity="0.55"/>
+      <line x1="209" y1="217" x2="209" y2="255" stroke="var(--sm-amber)" stroke-width="1.2" opacity="0.55"/>
+      <circle cx="188" cy="236" r="2.8" fill="var(--sm-amber)"/>
+      <circle cx="202" cy="236" r="2.8" fill="var(--sm-amber)"/>
+      <circle cx="216" cy="236" r="2.8" fill="var(--sm-amber)"/>
       <!-- JG renin granules pulse on afferent side -->
-      <circle cx="268" cy="184" r="3.2" fill="var(--sm-amber)" class="pl-renin-dot"/>
-      <circle cx="274" cy="191" r="2.6" fill="var(--sm-amber)" class="pl-renin-dot"/>
+      <circle cx="228" cy="202" r="3" fill="var(--sm-amber)" class="pl-renin-dot"/>
+      <circle cx="234" cy="209" r="2.5" fill="var(--sm-amber)" class="pl-renin-dot"/>
     </g>
 
     <!-- ===== GLOMERULAR CAPILLARY TUFT & PODOCYTE WRAPPING ===== -->
     <g class="pl-tuft-group">
       <!-- Deep back capillary loops -->
-      <path d="M 290 184 C 314 140, 386 138, 404 176 C 420 210, 396 274, 344 282 C 304 288, 290 258, 294 252" fill="none" stroke="#a63158" stroke-width="17" stroke-linecap="round"/>
+      <path d="M 250 202 C 272 162, 338 160, 355 194 C 370 226, 348 284, 300 292 C 264 298, 250 270, 254 264" fill="none" stroke="#a63158" stroke-width="15.5" stroke-linecap="round"/>
       <!-- Mid capillary loops -->
-      <path d="M 294 186 C 324 162, 368 158, 386 196 C 402 230, 364 268, 326 254 C 296 244, 302 200, 336 186 C 368 172, 412 194, 412 224 C 412 258, 356 292, 294 254" fill="none" stroke="url(#plArtGrad)" stroke-width="15" stroke-linecap="round" stroke-linejoin="round" class="pl-tuft-loops"/>
+      <path d="M 254 204 C 282 182, 322 178, 338 212 C 352 244, 318 278, 284 266 C 256 256, 262 216, 293 204 C 322 192, 362 212, 362 238 C 362 270, 312 300, 254 266" fill="none" stroke="url(#plArtGrad)" stroke-width="13.5" stroke-linecap="round" stroke-linejoin="round" class="pl-tuft-loops"/>
       <!-- Specular vascular sheen -->
-      <path d="M 304 178 C 330 156, 372 154, 390 182" fill="none" stroke="rgba(255,255,255,0.34)" stroke-width="3.2" stroke-linecap="round"/>
-      <path d="M 318 222 C 336 206, 376 204, 394 226" fill="none" stroke="rgba(255,255,255,0.28)" stroke-width="2.8" stroke-linecap="round"/>
+      <path d="M 264 196 C 288 176, 326 174, 342 200" fill="none" stroke="rgba(255,255,255,0.34)" stroke-width="3" stroke-linecap="round"/>
+      <path d="M 276 236 C 292 222, 328 220, 344 240" fill="none" stroke="rgba(255,255,255,0.28)" stroke-width="2.6" stroke-linecap="round"/>
       <!-- Podocyte visceral foot-process wrap accents -->
-      <path d="M 326 144 C 362 134, 406 150, 418 188" fill="none" stroke="var(--sm-green)" stroke-width="3" stroke-dasharray="3 5" stroke-linecap="round" opacity="0.85"/>
-      <path d="M 418 238 C 408 278, 362 296, 324 284" fill="none" stroke="var(--sm-green)" stroke-width="3" stroke-dasharray="3 5" stroke-linecap="round" opacity="0.85"/>
+      <path d="M 284 166 C 316 156, 356 172, 367 206" fill="none" stroke="var(--sm-green)" stroke-width="2.8" stroke-dasharray="3 5" stroke-linecap="round" opacity="0.88"/>
+      <path d="M 367 252 C 358 288, 316 304, 282 293" fill="none" stroke="var(--sm-green)" stroke-width="2.8" stroke-dasharray="3 5" stroke-linecap="round" opacity="0.88"/>
 
       <!-- Outward Starling Filtration Arrows (Tuft -> Bowman's Space) -->
       <g class="pl-filtrate-arrows">
-        <path d="M 398 164 L 424 148" stroke="var(--sm-anchor)" stroke-width="2.4" stroke-linecap="round" marker-end="url(#plArrowBlue)"/>
-        <path d="M 416 218 L 448 214" stroke="var(--sm-anchor)" stroke-width="2.4" stroke-linecap="round" marker-end="url(#plArrowBlue)"/>
-        <path d="M 398 272 L 424 288" stroke="var(--sm-anchor)" stroke-width="2.4" stroke-linecap="round" marker-end="url(#plArrowBlue)"/>
+        <path d="M 350 184 L 374 170" stroke="var(--sm-anchor)" stroke-width="2.3" stroke-linecap="round" marker-end="url(#plArrowBlue)"/>
+        <path d="M 366 234 L 396 230" stroke="var(--sm-anchor)" stroke-width="2.3" stroke-linecap="round" marker-end="url(#plArrowBlue)"/>
+        <path d="M 350 282 L 374 296" stroke="var(--sm-anchor)" stroke-width="2.3" stroke-linecap="round" marker-end="url(#plArrowBlue)"/>
       </g>
 
       <!-- Live Intraglomerular Pressure Chip centered in tuft -->
-      <g class="pl-pgc-chip" transform="translate(356, 220)">
-        <rect x="-34" y="-14" width="68" height="28" rx="14" fill="var(--pl-chip-bg)" stroke="var(--pl-chip-border)" stroke-width="1.5"/>
+      <g class="pl-pgc-chip" transform="translate(310, 236)">
+        <rect x="-32" y="-13" width="64" height="26" rx="13" fill="var(--pl-chip-bg)" stroke="var(--pl-chip-border)" stroke-width="1.5"/>
         <text x="0" y="4" text-anchor="middle" class="pl-pgc-txt" id="platePgcChip">P_GC 55</text>
       </g>
     </g>
 
-    <!-- ===== NON-OVERLAPPING LEADER LINES (with subtle halo stroke) ===== -->
+    <!-- ===== PLANAR NON-OVERLAPPING LEADER LINES (zero pill or line crossings) ===== -->
     <g class="pl-leaders" fill="none" stroke-linecap="round" stroke-linejoin="round">
-      <!-- 1: Afferent -->
-      <polyline points="206,74 224,74 244,142" class="pl-leader-halo"/>
-      <polyline points="206,74 224,74 244,142" class="pl-leader" data-pin-line="1"/>
-      <!-- 4: JGA -->
-      <polyline points="206,220 242,220" class="pl-leader-halo"/>
-      <polyline points="206,220 242,220" class="pl-leader" data-pin-line="4"/>
-      <!-- 5: Efferent -->
-      <polyline points="206,364 224,364 244,296" class="pl-leader-halo"/>
-      <polyline points="206,364 224,364 244,296" class="pl-leader" data-pin-line="5"/>
-      <!-- 2: Glomerular Tuft -->
-      <polyline points="614,74 422,74 360,158" class="pl-leader-halo"/>
-      <polyline points="614,74 422,74 360,158" class="pl-leader" data-pin-line="2"/>
-      <!-- 3: Bowman's Space & Podocytes -->
-      <polyline points="614,174 452,174" class="pl-leader-halo"/>
-      <polyline points="614,174 452,174" class="pl-leader" data-pin-line="3"/>
-      <!-- 6: PCT -->
-      <polyline points="614,344 550,344 550,256" class="pl-leader-halo"/>
-      <polyline points="614,344 550,344 550,256" class="pl-leader" data-pin-line="6"/>
+      <!-- 1: Afferent Arteriole (Top-Left) -->
+      <polyline points="184,88 184,116 218,168" class="pl-leader-halo"/>
+      <polyline points="184,88 184,116 218,168" class="pl-leader" data-pin-line="1"/>
+      <!-- 2: Glomerular Tuft (Top-Center) -->
+      <polyline points="316,88 316,174" class="pl-leader-halo"/>
+      <polyline points="316,88 316,174" class="pl-leader" data-pin-line="2"/>
+      <!-- 3: Podocyte Barrier & Space (Top-Right) -->
+      <polyline points="462,88 462,120 392,190" class="pl-leader-halo"/>
+      <polyline points="462,88 462,120 392,190" class="pl-leader" data-pin-line="3"/>
+      <!-- 4: Macula Densa & JGA (Bottom-Left -> clean left corridor) -->
+      <polyline points="100,386 100,236 180,236" class="pl-leader-halo"/>
+      <polyline points="100,386 100,236 180,236" class="pl-leader" data-pin-line="4"/>
+      <!-- 5: Efferent Arteriole (Bottom-Center -> cleanly right of Ang II / ACEi pill) -->
+      <polyline points="268,386 268,338 231,294" class="pl-leader-halo"/>
+      <polyline points="268,386 268,338 231,294" class="pl-leader" data-pin-line="5"/>
+      <!-- 6: Proximal Tubule (Bottom-Right) -->
+      <polyline points="506,386 506,258" class="pl-leader-halo"/>
+      <polyline points="506,386 506,258" class="pl-leader" data-pin-line="6"/>
     </g>
 
-    <!-- ===== CALLOUT LABEL CARDS (hidden in Pin Test until pin is revealed) ===== -->
+    <!-- ===== CALLOUT LABEL CARDS WITH NUMBERED BADGES (1–6 outside anatomy) ===== -->
     <g class="pl-labels">
       ${[
-        [1, 16, 46, 'Afferent Arteriole', 'PGE₂ dilates · NSAID clamps'],
-        [4, 16, 192, 'Macula Densa & JGA', 'Low NaCl → renin release'],
-        [5, 16, 336, 'Efferent Arteriole', 'Ang II pinches · ACEi dilates'],
-        [2, 614, 46, 'Glomerular Tuft', 'P_GC drives filtration'],
-        [3, 614, 146, 'Podocyte Barrier', 'Repels albumin · forms filtrate'],
-        [6, 614, 316, 'Proximal Tubule', 'Receives GFR · 65% Na⁺/H₂O'],
+        [1, 14, 34, 'Afferent Arteriole', 'PGE₂ dilates · NSAID clamps'],
+        [2, 222, 34, 'Glomerular Tuft', 'P_GC drives filtration'],
+        [3, 430, 34, 'Podocyte Barrier', 'Repels albumin · filters'],
+        [4, 14, 386, 'Macula Densa & JGA', 'Low NaCl → renin release'],
+        [5, 222, 386, 'Efferent Arteriole', 'Ang II pinch · ACEi dilates'],
+        [6, 430, 386, 'Proximal Tubule', 'Receives GFR · 65% Na⁺/H₂O'],
       ]
         .map(
           ([n, x, y, title, sub]) => `<g class="pl-label-card" data-pin-card="${n}" role="button" tabindex="0" aria-label="Pin ${n}: inspect anatomical structure" transform="translate(${x}, ${y})">
-        <rect x="0" y="0" width="190" height="56" rx="12" class="pl-card-bg"/>
-        <text x="12" y="23" class="pl-card-title">${n}. ${title}</text>
-        <text x="12" y="42" class="pl-card-sub">${sub}</text>
-        <text x="95" y="33" text-anchor="middle" class="pl-card-mask-hint">Pin ${n} · Tap to reveal</text>
+        <rect x="0" y="0" width="196" height="54" rx="12" class="pl-card-bg"/>
+        <circle cx="21" cy="27" r="11" class="pl-card-badge"/>
+        <text x="21" y="31" text-anchor="middle" class="pl-card-badge-num">${n}</text>
+        <text x="39" y="23" class="pl-card-title">${title}</text>
+        <text x="39" y="40" class="pl-card-sub">${sub}</text>
+        <text x="114" y="31" text-anchor="middle" class="pl-card-mask-hint">Tap to reveal</text>
       </g>`,
         )
         .join('')}
     </g>
 
-    <!-- ===== INTERACTIVE NUMBERED ANATOMICAL PINS (1–6) ===== -->
+    <!-- ===== UNOBSTRUCTED PRECISION TARGET DOTS ON ANATOMY (r=3.5 + subtle pulse ring) ===== -->
     <g class="pl-pins">
       ${[
-        [1, 244, 142],
-        [2, 360, 158],
-        [3, 452, 174],
-        [4, 242, 220],
-        [5, 244, 296],
-        [6, 550, 256],
+        [1, 218, 168],
+        [2, 316, 174],
+        [3, 392, 190],
+        [4, 180, 236],
+        [5, 231, 294],
+        [6, 506, 258],
       ]
         .map(
           ([n, cx, cy]) => `<g class="pl-pin" data-pin="${n}" role="button" tabindex="0" aria-label="Pin ${n}: inspect anatomical structure" transform="translate(${cx}, ${cy})">
-        <circle r="15" class="pl-pin-pulse"/>
-        <circle r="11.5" class="pl-pin-dot"/>
-        <text y="4" text-anchor="middle" class="pl-pin-num">${n}</text>
+        <circle r="14" fill="transparent" class="pl-pin-hit"/>
+        <circle r="7.5" class="pl-pin-pulse"/>
+        <circle r="3.5" class="pl-pin-dot"/>
       </g>`,
         )
         .join('')}
     </g>
 
     <!-- Semantic legend strip along bottom edge -->
-    <g transform="translate(18, 418)" class="pl-legend">
-      <circle cx="6" cy="-4" r="4" fill="var(--sm-green)"/><text x="15" y="0">Normal / Barrier</text>
-      <circle cx="122" cy="-4" r="4" fill="var(--sm-hema)"/><text x="131" y="0">Mechanism / ACEi</text>
-      <circle cx="246" cy="-4" r="4" fill="var(--sm-amber)"/><text x="255" y="0">RAAS Compensation</text>
-      <circle cx="384" cy="-4" r="4" fill="var(--sm-eosin)"/><text x="393" y="0">Vascular / Pathology</text>
+    <g transform="translate(16, 468)" class="pl-legend">
+      <circle cx="5" cy="-3.5" r="3.8" fill="var(--sm-green)"/><text x="13" y="0">Normal / Barrier</text>
+      <circle cx="148" cy="-3.5" r="3.8" fill="var(--sm-hema)"/><text x="156" y="0">Mechanism / ACEi</text>
+      <circle cx="304" cy="-3.5" r="3.8" fill="var(--sm-amber)"/><text x="312" y="0">RAAS Compensation</text>
+      <circle cx="468" cy="-3.5" r="3.8" fill="var(--sm-eosin)"/><text x="476" y="0">Vascular / Pathology</text>
     </g>
   </svg>`;
 }
@@ -463,6 +515,7 @@ export function renderLanding(el, { onAuth, donate = null } = {}) {
     </nav>
     <div class="ld-head-actions">
       <a class="ld-support ${safeDonate ? '' : 'd-none'}" data-donate href="${escapeHtml(safeDonate || '#')}" target="_blank" rel="noopener noreferrer" title="Support SmartMedicineLM"><i class="bi bi-heart-fill"></i><span>Support</span></a>
+      <button class="btn btn-sm ld-ghost ld-theme-btn" type="button" id="ldThemeToggle" aria-label="Switch to dark mode" title="Switch to dark mode"><i class="bi bi-moon-stars-fill" aria-hidden="true"></i></button>
       <button class="btn btn-sm ld-ghost" type="button" data-auth="login">Sign in</button>
       <button class="btn btn-sm btn-primary ld-cta-sm" type="button" data-auth="signup">Get started</button>
     </div>
@@ -503,13 +556,18 @@ export function renderLanding(el, { onAuth, donate = null } = {}) {
       <div class="ld-hero-art reveal">
         <div class="ld-workstation">
           <div class="ld-monitor" id="ldMonitor"></div>
-          <div class="ld-demo" aria-label="Example of SmartMedicineLM teaching">
+          <div class="ld-demo" id="ldDemoWrap" aria-label="Examples of SmartMedicineLM teaching across USMLE Steps">
             <div class="ld-demo-bar">
               <span></span><span></span><span></span>
               <b>SmartMedicineLM · First-Principles Tutor</b>
-              <em>Step 1</em>
+              <em id="ldDemoBadge">${DEMO_SLIDES[0].badge}</em>
             </div>
-            <div class="ld-demo-body" id="ldDemo"></div>
+            <div class="ld-demo-tabs" role="tablist" aria-label="USMLE Step examples">
+              ${DEMO_SLIDES.map(
+                (s, idx) => `<button type="button" role="tab" class="ld-demo-tab${idx === 0 ? ' active' : ''}" data-demo-slide="${idx}" aria-selected="${idx === 0}">${s.tab}</button>`,
+              ).join('')}
+            </div>
+            <div class="ld-demo-body" id="ldDemo" aria-live="polite"></div>
           </div>
         </div>
       </div>
@@ -842,6 +900,35 @@ export function renderLanding(el, { onAuth, donate = null } = {}) {
     }
   });
 
+  // light / dark ("White Mode") toggle in landing header
+  const themeBtn = el.querySelector('#ldThemeToggle');
+  const syncThemeBtn = () => {
+    if (!themeBtn) return;
+    const isDark = document.documentElement.getAttribute('data-bs-theme') === 'dark';
+    const label = isDark ? 'Switch to light mode' : 'Switch to dark mode';
+    themeBtn.setAttribute('aria-label', label);
+    themeBtn.setAttribute('title', label);
+    themeBtn.innerHTML = `<i class="bi ${isDark ? 'bi-sun-fill' : 'bi-moon-stars-fill'}" aria-hidden="true"></i>`;
+  };
+  if (themeBtn) {
+    syncThemeBtn();
+    themeBtn.addEventListener('click', () => {
+      const isDark = document.documentElement.getAttribute('data-bs-theme') === 'dark';
+      const next = isDark ? 'light' : 'dark';
+      document.documentElement.setAttribute('data-bs-theme', next);
+      document.documentElement.classList.remove('night');
+      const color = next === 'dark' ? '#16141f' : '#fbfbfd';
+      document.querySelectorAll('meta[name="theme-color"]').forEach((m) => m.setAttribute('content', color));
+      saveSettings({ theme: next });
+      try {
+        const prev = JSON.parse(localStorage.getItem('sm.settings') || '{}');
+        localStorage.setItem('sm.settings', JSON.stringify({ ...prev, theme: next }));
+      } catch { /* storage blocked */ }
+      syncThemeBtn();
+    });
+    document.addEventListener('settings:changed', syncThemeBtn);
+  }
+
   // header shadow + scroll progress hairline
   const head = el.querySelector('#ldHead');
   const syncHead = () => {
@@ -899,7 +986,7 @@ export function renderLanding(el, { onAuth, donate = null } = {}) {
       { passive: true },
     );
   }
-  playDemo(el.querySelector('#ldDemo'), still);
+  playDemo(el.querySelector('#ldDemoWrap'), still);
   mountMedicalPlate(el.querySelector('#plateStage'));
   playCurtains(el.querySelector('#qaStage'), still);
   mountDense(el, still);
@@ -1076,49 +1163,128 @@ function mountMedicalPlate(stage) {
   syncPins();
 }
 
-/* ---- the typed demo conversation in the hero ---- */
-function playDemo(box, still) {
-  if (!box) return;
-  const q = `<div class="dm-q">${DEMO_Q}</div>`;
-  const answer = DEMO_A.map(([k, t]) => (k === 'h' ? `<div class="dm-h">${t}</div>` : k === 'k' ? `<div class="dm-k"><i class="bi bi-lightning-charge-fill"></i>${t}</div>` : `<p>${t}</p>`));
-  if (still) {
-    box.innerHTML = `${q}<div class="dm-a">${answer.join('')}</div>`;
-    return;
-  }
+/* ---- the 4-slide USMLE typed demo conversation in the hero ---- */
+function playDemo(wrap, still) {
+  if (!wrap) return;
+  const box = wrap.querySelector('#ldDemo') || wrap;
+  const badge = wrap.querySelector('#ldDemoBadge');
+  const tabs = [...wrap.querySelectorAll('[data-demo-slide]')];
+  const renderLine = ([k, t]) =>
+    k === 'h'
+      ? `<div class="dm-h">${t}</div>`
+      : k === 'k'
+        ? `<div class="dm-k"><i class="bi bi-lightning-charge-fill"></i><span>${t}</span></div>`
+        : `<p>${t}</p>`;
+
+  let idx = 0;
+  let runId = 0;
   let alive = true;
-  const io = new IntersectionObserver((es) => (alive = es.some((e) => e.isIntersecting)));
-  io.observe(box);
+  let paused = false;
+  let autoTimer = null;
+
+  const syncHeader = (i) => {
+    const slide = DEMO_SLIDES[i];
+    if (badge) badge.textContent = slide.badge;
+    tabs.forEach((t, k) => {
+      const on = k === i;
+      t.classList.toggle('active', on);
+      t.setAttribute('aria-selected', String(on));
+    });
+  };
+
+  const renderInstant = (i) => {
+    const slide = DEMO_SLIDES[i];
+    syncHeader(i);
+    box.innerHTML = `<div class="dm-q">${escapeHtml(slide.q)}</div><div class="dm-a">${slide.a.map(renderLine).join('')}</div>`;
+  };
+
+  const scheduleNext = (delay = 9000) => {
+    clearTimeout(autoTimer);
+    if (still) return;
+    autoTimer = setTimeout(() => {
+      if (paused || !alive) return scheduleNext(1200);
+      showSlide((idx + 1) % DEMO_SLIDES.length, { animate: true });
+    }, delay);
+  };
+
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
-  (async function loop() {
-    for (;;) {
-      box.innerHTML = '';
-      const qEl = document.createElement('div');
-      qEl.className = 'dm-q typing';
-      box.appendChild(qEl);
-      for (let i = 0; i < DEMO_Q.length; i += 2) {
-        qEl.textContent = DEMO_Q.slice(0, i);
-        await wait(alive ? 18 : 200);
-      }
-      qEl.textContent = DEMO_Q;
-      qEl.classList.remove('typing');
-      const a = document.createElement('div');
-      a.className = 'dm-a';
-      a.innerHTML = '<span class="dm-dots"><i></i><i></i><i></i></span>';
-      box.appendChild(a);
-      await wait(900);
-      a.innerHTML = '';
-      for (const html of answer) {
-        const line = document.createElement('div');
-        line.className = 'dm-line';
-        line.innerHTML = html;
-        a.appendChild(line);
-        requestAnimationFrame(() => line.classList.add('in'));
-        await wait(900);
-      }
-      await wait(6000);
-      while (!alive) await wait(500);
+
+  const showSlide = async (nextIdx, { animate = true } = {}) => {
+    clearTimeout(autoTimer);
+    idx = (nextIdx + DEMO_SLIDES.length) % DEMO_SLIDES.length;
+    const token = ++runId;
+    const slide = DEMO_SLIDES[idx];
+    syncHeader(idx);
+
+    if (still || !animate) {
+      renderInstant(idx);
+      scheduleNext(9000);
+      return;
     }
-  })();
+
+    box.innerHTML = '';
+    const qEl = document.createElement('div');
+    qEl.className = 'dm-q typing';
+    box.appendChild(qEl);
+
+    for (let c = 0; c < slide.q.length; c += 3) {
+      if (token !== runId) return;
+      qEl.textContent = slide.q.slice(0, c);
+      await wait(alive ? 16 : 160);
+    }
+    if (token !== runId) return;
+    qEl.textContent = slide.q;
+    qEl.classList.remove('typing');
+
+    const a = document.createElement('div');
+    a.className = 'dm-a';
+    a.innerHTML = '<span class="dm-dots"><i></i><i></i><i></i></span>';
+    box.appendChild(a);
+    await wait(550);
+    if (token !== runId) return;
+
+    a.innerHTML = '';
+    for (const part of slide.a) {
+      if (token !== runId) return;
+      const line = document.createElement('div');
+      line.className = 'dm-line';
+      line.innerHTML = renderLine(part);
+      a.appendChild(line);
+      requestAnimationFrame(() => line.classList.add('in'));
+      await wait(480);
+    }
+    if (token !== runId) return;
+    scheduleNext(5400);
+  };
+
+  tabs.forEach((tab) =>
+    tab.addEventListener('click', () => {
+      const target = Number(tab.dataset.demoSlide);
+      showSlide(target, { animate: false });
+    }),
+  );
+
+  wrap.addEventListener('pointerenter', () => {
+    paused = true;
+    wrap.classList.add('is-paused');
+  });
+  wrap.addEventListener('pointerleave', () => {
+    paused = false;
+    wrap.classList.remove('is-paused');
+  });
+  wrap.addEventListener('focusin', () => {
+    paused = true;
+  });
+  wrap.addEventListener('focusout', (e) => {
+    if (!wrap.contains(e.relatedTarget)) paused = false;
+  });
+
+  if (!still && 'IntersectionObserver' in window) {
+    const io = new IntersectionObserver((es) => (alive = es.some((e) => e.isIntersecting)));
+    io.observe(wrap);
+  }
+
+  showSlide(0, { animate: !still });
 }
 
 /* ---- the curtain showcase: a question, a moment to think, then the curtains part ---- */

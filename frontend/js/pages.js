@@ -27,6 +27,7 @@ import { renderSimulator } from './sim.js';
 import { renderMechMap } from './mech-map.js';
 import { renderClueDetective } from './clue-detective.js';
 import { renderRapidBlitz, stopRapidBlitz } from './rapid-blitz.js';
+import { renderMotionLab, stopMotionLab } from './motion-lab.js';
 
 const DAY = 86400000;
 const calcOfToday = () => Object.keys(CALCS)[Math.floor(Date.now() / DAY) % Object.keys(CALCS).length];
@@ -145,6 +146,7 @@ async function runSearch(q) {
 let practice = { tab: 'calc', key: null, problem: null, done: 0, right: 0 };
 
 const PRACTICE_TABS = [
+  ['visuals', 'bi-play-circle', 'Visual Lab'],
   ['calc', 'bi-calculator', 'Calculations'],
   ['detective', 'bi-search-heart', 'Detective'],
   ['blitz', 'bi-lightning-charge', 'Rapid Blitz'],
@@ -159,9 +161,10 @@ export async function renderPractice(params = {}) {
   if (params.calc && CALCS[params.calc] && params.calc !== practice.key) {
     practice = { ...practice, tab: 'calc', key: params.calc, problem: null };
   }
+  if (params.scene) practice.tab = 'visuals';
   if (params.tab && PRACTICE_TABS.some(([k]) => k === params.tab)) practice.tab = params.tab;
   const page = $('#practicePage');
-  page.innerHTML = `<div class="page-head"><div><h2 class="page-title">Practice</h2><p class="page-sub">Calculations, clue-by-clue Clinical Detective, 60-second Rapid Blitz, interactive physiology, ECG strips, patient simulator, mechanism maps, and image reading.</p></div></div>
+  page.innerHTML = `<div class="page-head"><div><h2 class="page-title">Practice</h2><p class="page-sub">Interactive Visual Motion Lab, calculations, clue-by-clue Clinical Detective, 60-second Rapid Blitz, physiology lab, ECG strips, patient simulator, mechanism maps, and image reading.</p></div></div>
     <div class="seg nb-tabs practice-tabs" role="tablist">
       ${PRACTICE_TABS.map(([k, icon, label]) => `<button type="button" class="seg-btn ${practice.tab === k ? 'active' : ''}" data-ptab="${k}"><i class="bi ${icon}"></i><span>${label}</span></button>`).join('')}
     </div><div id="practiceBody"></div>`;
@@ -171,7 +174,9 @@ export async function renderPractice(params = {}) {
   }));
   const body = $('#practiceBody');
   if (practice.tab !== 'blitz') stopRapidBlitz();
-  if (practice.tab === 'calc') renderCalc();
+  if (practice.tab !== 'visuals') stopMotionLab();
+  if (practice.tab === 'visuals') renderMotionLab(body, { scene: params.scene, onAskAi: composeAndSend });
+  else if (practice.tab === 'calc') renderCalc();
   else if (practice.tab === 'detective') renderClueDetective(body);
   else if (practice.tab === 'blitz') renderRapidBlitz(body);
   else if (practice.tab === 'physio') renderPhysioLab(body);

@@ -32,9 +32,20 @@ export function namespaceSvgIds(svg = '', prefix = 'sv') {
     .replace(/(\sdata-for\s*=\s*)(["'])([^"']+)\2/g, (_, a, q, id) => `${a}${q}${map(id)}${q}`);
 }
 
-/** DOMPurify settings for model-drawn illustrations: shapes, gradients and text only. */
+/** Semantic motion types supported by the illustration motion engine. */
+export const VALID_MOTIONS = Object.freeze(['flow', 'pulse', 'bind', 'bounce', 'wash', 'contract', 'dilate']);
+
+/** Normalizes a data-motion attribute to one of the allowed semantic tokens (or '' if invalid). */
+export function normalizeMotion(value = '') {
+  const key = String(value || '').trim().toLowerCase();
+  return VALID_MOTIONS.includes(key) ? key : '';
+}
+
+/** DOMPurify settings for model-drawn illustrations: shapes, gradients, text and safe semantic data-* attrs only. */
 export const SVG_PURIFY = {
   USE_PROFILES: { svg: true, svgFilters: true },
+  ALLOW_DATA_ATTR: true,
+  ADD_ATTR: ['data-motion', 'data-step', 'data-label', 'data-for'],
   FORBID_TAGS: ['style', 'image', 'foreignObject', 'a', 'script', 'use', 'animate', 'animateMotion', 'animateTransform', 'set', 'iframe', 'video', 'audio'],
   FORBID_ATTR: ['style', 'href', 'xlink:href', 'onload', 'onclick', 'onerror'],
 };

@@ -35,7 +35,7 @@ export const PHILOSOPHY = `Teaching philosophy: simplify the explanation, not th
 
 export const HIERARCHY = `Prioritise without deleting: lead with the core 20% that explains 80% of the topic. Label attention tiers where helpful: **Must know** (essential), **Should know** (deepens reasoning), **Nice to know** (rare/advanced). Never drop clinically critical detail.`;
 
-export const FIRST_PRINCIPLES = `Derive rather than assert. Build causal chains from first principles: molecular defect/receptor/enzyme → cellular/tissue effect → organ physiology → clinical & lab findings → drug target (e.g., β1 blockade → ↓cAMP → ↓Ca²⁺ influx → ↓SA automaticity → slower HR → longer diastole → ↓myocardial O₂ demand). Train 2nd- and 3rd-order USMLE leaps: connect bedside clues directly to the unstated molecular, histologic, or pharmacologic mechanism.`;
+export const FIRST_PRINCIPLES = `Start with a crystal-clear, concrete, zero-abstraction plain-English mental picture of what is physically happening (what touches what, what moves where, what blocks what) BEFORE naming jargon. Derive rather than assert. Build causal chains from first principles: molecular defect/receptor/enzyme → cellular/tissue effect → organ physiology → clinical & lab findings → drug target (e.g., β1 blockade → ↓cAMP → ↓Ca²⁺ influx → ↓SA automaticity → slower HR → longer diastole → ↓myocardial O₂ demand). Explain every formula, graph, and lab experiment intuitively step by step before substituting symbols. Train 2nd- and 3rd-order USMLE leaps: connect bedside clues directly to the unstated molecular, histologic, or pharmacologic mechanism.`;
 
 export const WHY_REQUIREMENT = `The "why" test: before stating any important fact, ask yourself why it is true and derive it mechanistically (e.g., ↑T3/T4 → ↑basal metabolic rate & Na⁺/K⁺-ATPase → ↑lipolysis/catabolism → weight loss despite increased appetite).`;
 
@@ -69,23 +69,23 @@ export const TEACHING_LOOP = `Anchor core diseases to a complete illness script:
 const SUBJECTS = {
   pharmacology: {
     test: /\b(drug|drugs|pharmac\w*|inhibitor|agonist|antagonist|blocker|receptor|dose|dosing|side ?effects?|adverse|toxicity|antibiotic|statin|beta[- ]?blocker|ace ?inhibitor|arb|diuretic|anticoagulant|insulin therapy|chemotherap\w*|nsaid|opioid|steroid)\b/i,
-    text: `PHARMACOLOGY FRAMEWORK: target (receptor/enzyme/channel) → mechanism → physiologic & clinical effect → indications → adverse effects derived mechanistically → contraindications → major interactions → monitoring, plus why this agent beats its #1 alternative.`,
+    text: `PHARMACOLOGY FRAMEWORK: start with a concrete plain-English picture of what the drug physically hits, blocks, or boosts in the cell BEFORE naming receptors → target (receptor/enzyme/channel) → mechanism → physiologic & clinical effect → indications → adverse effects derived mechanistically → contraindications → major interactions → monitoring, plus why this agent beats its #1 alternative.`,
   },
   ecg: {
     test: /\b(ecg|ekg|electrocardiogram|st (elevation|depression)|qrs|qt\w*|pr interval|arrhythmia|atrial fibrillation|heart block|bundle branch)\b/i,
-    text: `ECG FRAMEWORK: read systematically — rate, rhythm, axis, P waves, PR, QRS (width, Q waves, hypertrophy, R-wave progression), QT, ST segments, T waves, then overall interpretation. Tie every abnormality to underlying electrophysiology and coronary territory when regional.`,
+    text: `ECG FRAMEWORK: start with a plain-English picture of what the electrical wave is physically doing in the heart, then read systematically — rate, rhythm, axis, P waves, PR, QRS (width, Q waves, hypertrophy, R-wave progression), QT, ST segments, T waves, then overall interpretation. Tie every abnormality to underlying electrophysiology and coronary territory when regional.`,
   },
   imaging: {
     test: /\b(x-?ray|radiograph|ct\b|mri|ultrasound|sonograph\w*|imaging|chest film|angiograph\w*|scan)\b/i,
-    text: `IMAGING FRAMEWORK: modality & orientation → normal landmark → abnormality (location, size, density/signal, margins, mass effect) → underlying pathology → clinical fit. Never diagnose from imaging divorced from clinical context.`,
+    text: `IMAGING FRAMEWORK: modality & orientation → normal landmark in plain visual terms → abnormality (location, size, density/signal, margins, mass effect) → underlying pathology → clinical fit. Never diagnose from imaging divorced from clinical context.`,
   },
   acidbase: {
     test: /\b(acid[- ]?base|acidosis|alkalosis|anion gap|abg|arterial blood gas|bicarbonate|ph\b|compensation)\b/i,
-    text: `ACID–BASE FRAMEWORK: pH → primary disorder → expected compensation (state formula & value) → anion gap → delta-delta if HAGMA → mixed disorder check → underlying physiology and clinical cause.`,
+    text: `ACID–BASE FRAMEWORK: paint the plain-English acid/base tug-of-war first, then walk pH → primary disorder → expected compensation (explain the formula intuitively in plain words before plugging in numbers) → anion gap → delta-delta if HAGMA → mixed disorder check → underlying physiology and clinical cause.`,
   },
   lab: {
     test: /\b(lab\w*|serum|plasma level|test results?|reference range|troponin|creatinine|electrolytes|liver function|full blood count|cbc|urinalysis|interpret(ing)? (the )?(results?|values?))\b/i,
-    text: `LABORATORY FRAMEWORK: what it measures → physiology driving the shift → how it moves diagnostic probability → key confounders. Interpret panels as unified patterns, never isolated values.`,
+    text: `LABORATORY FRAMEWORK: start with a concrete physical picture of what happens in the test tube or microplate step by step (what binds, what washes off, what gets measured) → what it measures → physiology driving the shift → how it moves diagnostic probability → key confounders. Interpret panels as unified patterns, never isolated values.`,
   },
   emergency: {
     test: /\b(emergenc\w*|resuscitat\w*|unstable|shock|arrest|collapse|acute (severe|management)|trauma|anaphylaxis|status epilepticus|unresponsive|abcde)\b/i,
@@ -97,19 +97,31 @@ const SUBJECTS = {
   },
   anatomy: {
     test: /\b(anatom\w*|nerve|artery|vein|muscle|ligament|foramen|innervat\w*|blood supply|dermatome|lymphatic)\b/i,
-    text: `ANATOMY FRAMEWORK: location & relations → blood supply → innervation → lymphatics → function → clinical lesion deficit.`,
+    text: `ANATOMY FRAMEWORK: start with a clear 3D plain-English spatial picture (where it sits and what presses on it) BEFORE Latin terms → location & relations → blood supply → innervation → lymphatics → function → clinical lesion deficit.`,
   },
   microbiology: {
     test: /\b(bacteri\w*|virus\w*|viral|fungal|parasit\w*|infection|organism|sepsis|antibiotic resistance|vaccine|pathogen)\b/i,
-    text: `INFECTIOUS DISEASE FRAMEWORK: organism & key structure → transmission → virulence factor → pathogenesis → classic presentation → decisive specimen/test → first-line agent (and why) → prevention.`,
+    text: `INFECTIOUS DISEASE FRAMEWORK: start with a plain-English picture of how the microbe looks, enters, and physically damages host cells BEFORE virulence jargon → organism & key structure → transmission → virulence factor → pathogenesis → classic presentation → decisive specimen/test → first-line agent (and why) → prevention.`,
   },
   physiology: {
     test: /\b(physiolog\w*|homeostas\w*|regulat\w*|feedback|normal (function|value)|clearance|filtration|gradient|compliance|perfusion|starling|preload|afterload|contractility|cardiac output|stroke volume|oncotic|osmo\w*|membrane potential|autoregulation)\b/i,
-    text: `PHYSIOLOGY-FIRST FRAMEWORK: normal state & regulation → disruption → abnormal physiology → symptoms/signs → labs → treatment. For key equations (Starling, Fick, clearance, alveolar gas), explain each term in plain words.`,
+    text: `PHYSIOLOGY-FIRST FRAMEWORK: start with a concrete everyday physical picture of the normal system BEFORE naming equations or jargon → normal state & regulation → disruption → abnormal physiology → symptoms/signs → labs → treatment. For key equations and curves (Starling, Fick, clearance, alveolar gas), explain every variable intuitively in plain words step by step before plugging in numbers.`,
   },
   pathology: {
     test: /\b(patholog\w*|histolog\w*|biopsy|necrosis|apoptosis|inflammat\w*|neoplas\w*|tumor|tumour|carcinoma|dysplasia|morpholog\w*)\b/i,
-    text: `PATHOLOGY FRAMEWORK: etiology → molecular/cellular pathogenesis → gross & microscopic morphology → functional consequence → clinical pattern & mechanism-based treatment.`,
+    text: `PATHOLOGY & HISTOLOGY FRAMEWORK: describe what you literally see grossly and under the microscope in plain visual terms (shapes, layers, colours, structural breakdown) BEFORE histologic jargon → etiology → molecular/cellular pathogenesis → gross & microscopic morphology → functional consequence → clinical pattern & mechanism-based treatment.`,
+  },
+  biochemistry: {
+    test: /\b(biochem\w*|enzyme\w*|kinetics|michaelis|lineweaver|km\b|vmax|competitive (inhibit\w*|binding)|noncompetitive|allosteric|elisa|radioimmunoassay|immunoassay|assay|glycolysis|gluconeogenesis|krebs|tca cycle|urea cycle|oxidative phosphorylation|dna replication|transcription|translation|metabolic pathway)\b/i,
+    text: `BIOCHEMISTRY & ASSAY FRAMEWORK: paint a concrete physical picture of the molecules moving, binding, or competing in the cell or microplate well FIRST before jargon → enzyme/substrate/antibody setup → what happens step by step (binding, competition, wash, inhibition) → how the graph or output curve responds intuitively → clinical defect, lab signature, and board takeaway.`,
+  },
+  embryology: {
+    test: /\b(embryolog\w*|pharyngeal (arch|pouch|cleft)|branchial|neural (crest|tube)|germ layer|ectoderm|mesoderm|endoderm|somite|heart tube|gut rotation|fetal circulation|teratogen|gastrulation|mesonephros|metanephros|urogenital|aortic arch)\b/i,
+    text: `EMBRYOLOGY FRAMEWORK: start with a simple 3D folding/migration picture in plain English (what tube bends, fuses, or fails to close) BEFORE Latin terms → developmental stage & germ-layer origin → normal morphogenetic step → exact step that fails → anatomical malformation, classic exam presentation, and look-alike discriminator.`,
+  },
+  calculations: {
+    test: /\b(calculat\w*|formula|equation|biostat\w*|sensitivity|specificity|positive predictive|negative predictive|ppv|npv|odds ratio|relative risk|number needed to treat|nnt\b|nnh\b|attributable risk|half[- ]life|loading dose|maintenance dose|volume of distribution|henderson[- ]hasselbalch|winter'?s formula|alveolar gas)\b/i,
+    text: `CALCULATIONS & BIOSTATS FRAMEWORK: explain what the number actually means in one concrete plain-English sentence FIRST (zero rote formula memorisation) → explain intuitively why each numerator and denominator term belongs there → plug in the numbers step by step with units → interpret what shifting any input does clinically and on exams.`,
   },
 };
 
@@ -143,7 +155,7 @@ Repeat the stem and options verbatim (shorten only a very long stem; never alter
 If the learner supplied a wrong or outdated key/explanation, add > [!CORRECTION] stating the error, the correct fact, and why (never invent an error).
 
 ### First-principles mechanism
-2–3 tight paragraphs deriving the 2nd/3rd-order leap from organism/molecule/receptor/enzyme → cellular/tissue effect → pathology → every key clinical and lab finding in the stem. Bold key terms and include one \`\`\`chain block.
+Start with a 1–2 sentence concrete plain-English picture before jargon, then 2 tight paragraphs deriving the 2nd/3rd-order leap from organism/molecule/receptor/enzyme → cellular/tissue effect → pathology → every key clinical and lab finding in the stem. Bold key terms, include one \`\`\`chain block, and include one realistic motion \`\`\`svg diagram when it makes the mechanism or assay instantly obvious visually.
 
 > [!SYNTHESIS]
 > 2–4 handwritten bedside lines: first "clue + clue + clue = answer!", then "Remember: …" with the illness-script anchor or exam-winning fact.
