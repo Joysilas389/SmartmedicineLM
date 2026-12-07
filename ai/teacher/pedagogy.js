@@ -104,8 +104,8 @@ const SUBJECTS = {
     text: `INFECTIOUS DISEASE FRAMEWORK: start with a plain-English picture of how the microbe looks, enters, and physically damages host cells BEFORE virulence jargon → organism & key structure → transmission → virulence factor → pathogenesis → classic presentation → decisive specimen/test → first-line agent (and why) → prevention.`,
   },
   physiology: {
-    test: /\b(physiolog\w*|homeostas\w*|regulat\w*|feedback|normal (function|value)|clearance|filtration|gradient|compliance|perfusion|starling|preload|afterload|contractility|cardiac output|stroke volume|oncotic|osmo\w*|membrane potential|autoregulation)\b/i,
-    text: `PHYSIOLOGY-FIRST FRAMEWORK: start with a concrete everyday physical picture of the normal system BEFORE naming equations or jargon → normal state & regulation → disruption → abnormal physiology → symptoms/signs → labs → treatment. For key equations and curves (Starling, Fick, clearance, alveolar gas), explain every variable intuitively in plain words step by step before plugging in numbers.`,
+    test: /\b(physiolog\w*|homeostas\w*|regulat\w*|feedback|normal (function|value)|clearance|filtration|gradient|compliance|perfusion|starling|preload|afterload|contractility|cardiac output|stroke volume|oncotic|hydrostatic|interstitial|edema|capillary|osmo\w*|membrane potential|autoregulation)\b/i,
+    text: `PHYSIOLOGY-FIRST FRAMEWORK: start with a concrete, real-world physical picture of blood flowing from its source organ through endothelial-lined vessels, across the interstitial space and fluid bathing real tissue cells, and into the destination organ BEFORE naming equations or jargon → normal state & regulation → disruption → abnormal physiology → symptoms/signs → labs → treatment. For key equations and curves (Starling, Fick, clearance, alveolar gas), explain every variable intuitively in plain words step by step before plugging in numbers.`,
   },
   pathology: {
     test: /\b(patholog\w*|histolog\w*|biopsy|necrosis|apoptosis|inflammat\w*|neoplas\w*|tumor|tumour|carcinoma|dysplasia|morpholog\w*)\b/i,

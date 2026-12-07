@@ -62,10 +62,11 @@ test('classifyChatTopic accurately classifies key USMLE questions and respects s
   assert.ok(topicIcon('Immunology').startsWith('bi-'));
 });
 
-test('MOTION_SCENES ships 4 interactive visual scenes including Competitive Binding Assay X vs Y', () => {
-  assert.equal(MOTION_SCENES.length, 4);
+test('MOTION_SCENES ships 5 interactive visual scenes including Competitive Binding Assay X vs Y and Capillary/Interstitial Perfusion', () => {
+  assert.equal(MOTION_SCENES.length, 5);
   const ids = MOTION_SCENES.map((s) => s.id);
   assert.ok(ids.some((id) => /binding|ria|antigen|immuno/i.test(id)), 'must include competitive binding assay scene');
+  assert.ok(ids.includes('starling-perfusion'), 'must include capillary blood flow & interstitial space scene');
   for (const s of MOTION_SCENES) {
     assert.ok(s.id && s.title && s.discipline && s.plainEnglish && s.usmleTakeaway, `${s.id} required metadata`);
     assert.ok(Array.isArray(s.modes) && s.modes.length >= 2, `${s.id} has interactive modes`);
@@ -77,13 +78,15 @@ test('MOTION_SCENES ships 4 interactive visual scenes including Competitive Bind
   }
 });
 
-test('normal chat includes motion SVG visual guidance for teaching modes but omits it in concise/recall', () => {
-  const learn = buildTeachingRequest({ messages: [{ role: 'user', content: 'Teach me competitive binding radioimmunoassay from zero.' }], controls: { mode: 'learn', exam: 'step1' } });
+test('normal chat includes motion SVG visual guidance and microvascular physiology realism for teaching modes', () => {
+  const learn = buildTeachingRequest({ messages: [{ role: 'user', content: 'Teach me Starling capillary filtration and edema from zero.' }], controls: { mode: 'learn', exam: 'step1' } });
   const concise = buildTeachingRequest({ messages: [{ role: 'user', content: 'Quick summary of DKA' }], controls: { mode: 'concise', exam: 'step1' } });
   const recall = buildTeachingRequest({ messages: [{ role: 'user', content: 'Quiz me on heart failure' }], controls: { mode: 'recall', exam: 'step1' } });
 
   assert.match(learn.systemStatic, /data-motion/);
   assert.match(learn.systemStatic, /```svg/);
+  assert.match(learn.systemStatic, /interstitial space/i);
+  assert.match(learn.systemStatic, /red blood cells/i);
   assert.doesNotMatch(concise.systemStatic, /data-motion/);
   assert.doesNotMatch(recall.systemStatic, /data-motion/);
 });
