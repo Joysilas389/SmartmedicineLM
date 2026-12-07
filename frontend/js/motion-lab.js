@@ -912,6 +912,14 @@ function renderCardiacTamponadeSvg({ mode = 'inspiration', step = 3, paused = fa
    Exported Scene Catalog (Node-testable!)
    ========================================================================== */
 
+export const MOTION_SPEEDS = [
+  { value: 0.25, label: '0.25×', hint: 'Ultra-slow study' },
+  { value: 0.5, label: '0.5×', hint: 'Slow motion' },
+  { value: 1, label: '1×', hint: 'Normal speed' },
+  { value: 1.5, label: '1.5×', hint: 'Brisk' },
+  { value: 2, label: '2×', hint: 'Fast review' },
+];
+
 export const MOTION_SCENES = [
   {
     id: 'competitive-binding',
@@ -931,6 +939,17 @@ export const MOTION_SCENES = [
     defaultMode: 'distinct',
     defaultStep: 4,
     defaultConc: 60,
+    legend: {
+      moving: [
+        { label: 'Radiolabeled Antigen X* (glows / displaces)', color: '#d9483b' },
+        { label: 'Unlabeled Antigen Y (bounces / competes)', color: '#246899' },
+        { label: 'Wash Buffer Stream (rinses unbound)', color: '#0284c7' },
+      ],
+      static: [
+        { label: 'Coated Anti-X Antibodies (glued to plate)', color: '#4a3f8f' },
+        { label: 'Assay Microplate Well & Radioactivity Plot', color: '#64748b' },
+      ],
+    },
     modes: [
       {
         id: 'distinct',
@@ -970,6 +989,18 @@ export const MOTION_SCENES = [
     hasSlider: false,
     defaultMode: 'mg',
     defaultStep: 3,
+    legend: {
+      moving: [
+        { label: 'ACh Vesicles & Neurotransmitter (released)', color: '#1d6f44' },
+        { label: 'Na⁺ Influx Arrows (depolarizes muscle)', color: '#16a34a' },
+        { label: 'Anti-AChR IgG / Pyridostigmine (active binding)', color: '#c2375f' },
+      ],
+      static: [
+        { label: 'Presynaptic Motor Nerve Terminal', color: '#64748b' },
+        { label: 'Postsynaptic Nicotinic AChR Channels', color: '#4a3f8f' },
+        { label: 'Skeletal Muscle Endplate & RNS Grid', color: '#8f3d52' },
+      ],
+    },
     modes: [
       {
         id: 'normal',
@@ -1014,6 +1045,18 @@ export const MOTION_SCENES = [
     hasSlider: false,
     defaultMode: 'clavulanate',
     defaultStep: 3,
+    legend: {
+      moving: [
+        { label: 'Penicillin Molecules (diffusing & binding)', color: '#246899' },
+        { label: 'β-Lactamase & Clavulanate (cleaving / trapping)', color: '#b37107' },
+        { label: 'Osmotic Water Influx (cell lysis)', color: '#c2375f' },
+      ],
+      static: [
+        { label: 'Peptidoglycan Cell Wall (NAM–NAG)', color: '#1d6f44' },
+        { label: 'Membrane-Bound PBPs (transpeptidases)', color: '#4a3f8f' },
+        { label: 'Bacterial Cytoplasmic Membrane', color: '#64748b' },
+      ],
+    },
     modes: [
       {
         id: 'intact',
@@ -1064,6 +1107,18 @@ export const MOTION_SCENES = [
     hasSlider: false,
     defaultMode: 'inspiration',
     defaultStep: 3,
+    legend: {
+      moving: [
+        { label: 'Venous Return Surge (inspiration inflow)', color: '#1d5c8a' },
+        { label: 'Interventricular Septum (bows into LV)', color: '#c2375f' },
+        { label: 'Heart Contraction & Arterial Pulse', color: '#dc2626' },
+      ],
+      static: [
+        { label: 'Rigid Pericardial Sac (fixed volume)', color: '#64748b' },
+        { label: 'Tense Pericardial Effusion Fluid', color: '#b37107' },
+        { label: 'Chamber Outline & BP Telemetry', color: '#8f3d52' },
+      ],
+    },
     modes: [
       {
         id: 'expiration',
@@ -1108,6 +1163,19 @@ export const MOTION_SCENES = [
     hasSlider: false,
     defaultMode: 'normal',
     defaultStep: 3,
+    legend: {
+      moving: [
+        { label: 'Red Blood Cells (crimson O₂ → venous blue)', color: '#d92b3a' },
+        { label: 'Plasma Albumin (oncotic πc spheres)', color: '#ca8a04' },
+        { label: 'Filtration Out (red) / Reabsorption In (blue)', color: '#2563eb' },
+        { label: 'Lymphatic Fluid Drainage', color: '#15803d' },
+      ],
+      static: [
+        { label: 'Capillary Endothelial Wall & Junctions', color: '#c46b82' },
+        { label: 'Nucleated Organ Parenchymal Cells', color: '#5a4999' },
+        { label: 'Heart / Venous Organ & Interstitial Bed', color: '#3b5b9a' },
+      ],
+    },
     modes: [
       {
         id: 'normal',
@@ -1158,6 +1226,18 @@ export const MOTION_SCENES = [
     hasSlider: false,
     defaultMode: 'normal',
     defaultStep: 3,
+    legend: {
+      moving: [
+        { label: 'Na⁺ (orange) & K⁺ (violet) Flux', color: '#c2410c' },
+        { label: 'Cl⁻ (teal), Ca²⁺ (gold) & Mg²⁺ (green) Flux', color: '#0f766e' },
+        { label: 'Docked Drugs (Furosemide / Insulin / Digoxin)', color: '#b91c1c' },
+      ],
+      static: [
+        { label: 'Phospholipid Bilayer Membrane', color: '#d97706' },
+        { label: 'Transmembrane Proteins (NKCC2, ROMK, ATPase, NCX)', color: '#2563eb' },
+        { label: 'Lumen, Living Cytoplasm & Nucleus', color: '#5b21b6' },
+      ],
+    },
     modes: [
       {
         id: 'normal',
@@ -1711,6 +1791,8 @@ const labState = {
   mode: MOTION_SCENES[0].defaultMode,
   step: MOTION_SCENES[0].defaultStep,
   conc: MOTION_SCENES[0].defaultConc ?? 60,
+  speed: 1,
+  spotlightMoving: false,
   playing: false,
   motionPaused: false,
 };
@@ -1745,6 +1827,10 @@ function currentScene() {
   return MOTION_SCENES.find((s) => s.id === labState.sceneId) || MOTION_SCENES[0];
 }
 
+function currentSpeedMeta() {
+  return MOTION_SPEEDS.find((s) => s.value === labState.speed) || MOTION_SPEEDS[2];
+}
+
 function selectScene(sceneId) {
   const sc = MOTION_SCENES.find((s) => s.id === sceneId) || MOTION_SCENES[0];
   clearTimers();
@@ -1766,6 +1852,52 @@ async function askAiToAnimate(promptText, onAskAi) {
   composeAndSend(clean);
 }
 
+function startPlayTimer() {
+  if (playTimer) clearInterval(playTimer);
+  const intervalMs = Math.max(850, Math.round(2600 / (labState.speed || 1)));
+  playTimer = setInterval(() => {
+    if (!activeHost || (typeof document !== 'undefined' && !document.body.contains(activeHost))) {
+      stopMotionLab();
+      return;
+    }
+    const cur = currentScene();
+    if (labState.step < cur.steps.length - 1) {
+      labState.step += 1;
+      updateDynamicRegion(activeHost);
+    } else {
+      clearInterval(playTimer);
+      playTimer = null;
+      labState.playing = false;
+      updateDynamicRegion(activeHost);
+    }
+  }, intervalMs);
+}
+
+function applySpeedUi(host) {
+  const stage = $('[data-mlab-stage]', host);
+  if (stage) {
+    stage.style.setProperty('--mlab-speed', String(labState.speed));
+    stage.classList.toggle('mlab-spotlight-moving', Boolean(labState.spotlightMoving));
+  }
+  const legendCard = $('[data-mlab-legend]', host);
+  if (legendCard) legendCard.style.setProperty('--mlab-speed', String(labState.speed));
+
+  const speedMeta = currentSpeedMeta();
+  const hint = $('[data-mlab-speed-hint]', host);
+  if (hint) hint.textContent = `${speedMeta.label} · ${speedMeta.hint}`;
+
+  $$('[data-mlab-speed]', host).forEach((btn) => {
+    const active = Number(btn.dataset.mlabSpeed) === labState.speed;
+    btn.classList.toggle('active', active);
+    btn.setAttribute('aria-pressed', String(active));
+  });
+  const spotBtn = $('[data-mlab-spotlight]', host);
+  if (spotBtn) {
+    spotBtn.classList.toggle('active', Boolean(labState.spotlightMoving));
+    spotBtn.setAttribute('aria-pressed', String(Boolean(labState.spotlightMoving)));
+  }
+}
+
 function updateDynamicRegion(host) {
   const sc = currentScene();
   const modeObj = sc.modes.find((m) => m.id === labState.mode) || sc.modes[0];
@@ -1781,6 +1913,8 @@ function updateDynamicRegion(host) {
       paused,
     });
   }
+  applySpeedUi(host);
+
   const cap = $('[data-mlab-caption]', host);
   if (cap) {
     cap.innerHTML = `<strong>${escapeHtml(stepObj.short)}:</strong> ${escapeHtml(stepObj.caption)}`;
@@ -1834,22 +1968,7 @@ function togglePlaySteps(host) {
   if (labState.step >= sc.steps.length - 1) labState.step = 0;
   labState.playing = true;
   updateDynamicRegion(host);
-  playTimer = setInterval(() => {
-    if (!activeHost || (typeof document !== 'undefined' && !document.body.contains(activeHost))) {
-      stopMotionLab();
-      return;
-    }
-    const cur = currentScene();
-    if (labState.step < cur.steps.length - 1) {
-      labState.step += 1;
-      updateDynamicRegion(activeHost);
-    } else {
-      clearInterval(playTimer);
-      playTimer = null;
-      labState.playing = false;
-      updateDynamicRegion(activeHost);
-    }
-  }, 2400);
+  startPlayTimer();
 }
 
 export function renderMotionLab(host, opts = {}) {
@@ -1871,7 +1990,10 @@ export function renderMotionLab(host, opts = {}) {
   const sc = currentScene();
   const modeObj = sc.modes.find((m) => m.id === labState.mode) || sc.modes[0];
   const stepObj = sc.steps[labState.step] || sc.steps[0];
+  const speedMeta = currentSpeedMeta();
   const paused = labState.motionPaused || prefersReducedMotion();
+  const movingItems = sc.legend?.moving || [];
+  const staticItems = sc.legend?.static || [];
 
   host.innerHTML = `
     <div class="mlab-shell">
@@ -1924,13 +2046,44 @@ export function renderMotionLab(host, opts = {}) {
           </label>` : ''}
       </section>
 
-      <!-- Animated SVG Stage -->
+      <!-- Animated SVG Stage + Color-Coded Moving vs. Static Key + Speed Regulator -->
       <section class="mlab-stage-card">
-        <div class="mlab-stage-wrap" data-mlab-stage>
+        <div class="mlab-legend-card" data-mlab-legend style="--mlab-speed:${labState.speed}">
+          <div class="mlab-legend-head">
+            <span class="mlab-legend-title"><i class="bi bi-palette2"></i> Color-Coded Visual Key · Moving vs. Static</span>
+            <button type="button" class="mlab-spotlight-btn ${labState.spotlightMoving ? 'active' : ''}" data-mlab-spotlight aria-pressed="${Boolean(labState.spotlightMoving)}">
+              <i class="bi bi-broadcast"></i><span>Spotlight Moving</span>
+            </button>
+          </div>
+          <div class="mlab-legend-groups">
+            <div class="mlab-legend-group moving">
+              <span class="mlab-legend-kind"><i class="bi bi-arrow-left-right"></i> Moving / Active (Pulsing Dot)</span>
+              <div class="mlab-legend-chips">
+                ${movingItems
+                  .map(
+                    (it) => `<span class="mlab-legend-chip"><span class="mlab-swatch-moving" style="background:${escapeHtml(it.color)};color:${escapeHtml(it.color)}" aria-hidden="true"></span><span>${escapeHtml(it.label)}</span></span>`,
+                  )
+                  .join('')}
+              </div>
+            </div>
+            <div class="mlab-legend-group static">
+              <span class="mlab-legend-kind"><i class="bi bi-bounding-box-circles"></i> Static / Fixed Structure (Solid Square)</span>
+              <div class="mlab-legend-chips">
+                ${staticItems
+                  .map(
+                    (it) => `<span class="mlab-legend-chip"><span class="mlab-swatch-static" style="background:${escapeHtml(it.color)}" aria-hidden="true"></span><span>${escapeHtml(it.label)}</span></span>`,
+                  )
+                  .join('')}
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="mlab-stage-wrap${labState.spotlightMoving ? ' mlab-spotlight-moving' : ''}" data-mlab-stage style="--mlab-speed:${labState.speed}">
           ${sc.renderSvg({ mode: labState.mode, step: labState.step, conc: labState.conc, paused })}
         </div>
 
-        <!-- Step-by-Step Playback Bar -->
+        <!-- Step-by-Step Playback & Speed Regulator -->
         <div class="mlab-playback">
           <div class="mlab-play-actions">
             <button type="button" class="btn btn-primary btn-sm mlab-play-btn" data-mlab-play aria-pressed="false">
@@ -1946,6 +2099,17 @@ export function renderMotionLab(host, opts = {}) {
               <i class="bi ${paused ? 'bi-play-circle' : 'bi-pause-circle'}"></i><span>${paused ? 'Resume motion' : 'Pause motion'}</span>
             </button>
           </div>
+
+          <div class="mlab-speed-bar" role="group" aria-label="Animation speed regulator">
+            <span class="mlab-speed-label"><i class="bi bi-speedometer2"></i> Speed</span>
+            <div class="mlab-speed-pills">
+              ${MOTION_SPEEDS.map(
+                (sp) => `<button type="button" class="mlab-speed-btn ${sp.value === labState.speed ? 'active' : ''}" data-mlab-speed="${sp.value}" aria-pressed="${sp.value === labState.speed}" title="${escapeHtml(sp.hint)}">${escapeHtml(sp.label)}</button>`,
+              ).join('')}
+            </div>
+            <span class="mlab-speed-hint" data-mlab-speed-hint>${escapeHtml(speedMeta.label)} · ${escapeHtml(speedMeta.hint)}</span>
+          </div>
+
           <div class="mlab-step-pills" role="list" aria-label="Experiment steps">
             ${sc.steps.map((st, idx) => `
               <button type="button" class="mlab-step-pill ${idx === labState.step ? 'active' : idx < labState.step ? 'done' : ''}" data-mlab-step="${idx}" aria-current="${idx === labState.step ? 'step' : 'false'}">
@@ -1996,6 +2160,23 @@ export function renderMotionLab(host, opts = {}) {
       updateDynamicRegion(host);
     });
   }
+
+  // Wire Speed Regulator (scales both live SVG CSS motion and auto-play step cadence)
+  $$('[data-mlab-speed]', host).forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const next = Number(btn.dataset.mlabSpeed);
+      if (!Number.isFinite(next) || next <= 0) return;
+      labState.speed = next;
+      applySpeedUi(host);
+      if (labState.playing) startPlayTimer();
+    });
+  });
+
+  // Wire Spotlight Moving toggle
+  $('[data-mlab-spotlight]', host)?.addEventListener('click', () => {
+    labState.spotlightMoving = !labState.spotlightMoving;
+    applySpeedUi(host);
+  });
 
   // Wire step pills + prev/next/play/pause motion
   $$('[data-mlab-step]', host).forEach((btn) => {
