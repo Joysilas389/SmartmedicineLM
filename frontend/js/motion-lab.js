@@ -354,7 +354,7 @@ function renderMyastheniaSvg({ mode = 'mg', step = 3, paused = false }) {
     const naInflux = open && step >= 3 ? `
       <g class="mlab-anim-flow-dash">
         <line x1="${rx}" y1="278" x2="${rx}" y2="338" stroke="#22a06b" stroke-width="${isTx ? '3.4' : '2.4'}" stroke-dasharray="6 4" marker-end="url(#mlab-mg-na)"/>
-        <text x="${rx + 12}" y="330" font-size="9.5" font-weight="800" fill="#1d8558">Na⁺</text>
+        <text x="${rx + 12}" y="330" font-size="9.5" font-weight="800" fill="var(--mlab-green)">Na⁺</text>
       </g>` : '';
     return `
       <g>
@@ -537,7 +537,7 @@ function renderBetaLactamSvg({ mode = 'clavulanate', step = 3, paused = false })
     if (isLysis) {
       return `
         <line x1="${px}" y1="166" x2="${px}" y2="176" stroke="#c83760" stroke-width="2.4" stroke-dasharray="3 3"/>
-        <text x="${px}" y="185" text-anchor="middle" font-size="11" font-weight="800" fill="#c83760">✕</text>`;
+        <text x="${px}" y="185" text-anchor="middle" font-size="11" font-weight="800" fill="var(--mlab-eosin)">✕</text>`;
     }
     return `
       <line x1="${px}" y1="166" x2="${px}" y2="190" stroke="#28a06b" stroke-width="3.2" stroke-linecap="round"/>
@@ -849,12 +849,12 @@ function renderCardiacTamponadeSvg({ mode = 'inspiration', step = 3, paused = fa
     ${shiftArrow}
 
     <!-- Clean Margin Callouts (zero overlap with heart or sac, pinpoint r=3 dots) -->
-    <text x="30" y="90" font-size="10.5" font-weight="700" fill="#2d7cc2">${highVenous ? '↑↑ Venous Return' : 'Baseline Return'}</text>
+    <text x="30" y="90" font-size="10.5" font-weight="700" fill="var(--mlab-anchor)">${highVenous ? '↑↑ Venous Return' : 'Baseline Return'}</text>
     <text x="30" y="103" font-size="10" fill="var(--mlab-muted)">${highVenous ? 'Inspiration pulls blood in' : 'Expiration'}</text>
 
     <line x1="146" y1="308" x2="108" y2="334" stroke="var(--mlab-muted)" stroke-width="1.2"/>
-    <circle cx="146" cy="308" r="3" fill="${hasFluid ? '#c78312' : 'var(--mlab-muted)'}"/>
-    <text x="30" y="346" font-size="10.5" font-weight="700" fill="${hasFluid ? '#b7790d' : 'var(--mlab-muted)'}">${hasFluid ? 'Tense Effusion' : 'Open Sac'}</text>
+    <circle cx="146" cy="308" r="3" fill="${hasFluid ? 'var(--mlab-amber)' : 'var(--mlab-muted)'}"/>
+    <text x="30" y="346" font-size="10.5" font-weight="700" fill="${hasFluid ? 'var(--mlab-amber)' : 'var(--mlab-muted)'}">${hasFluid ? 'Tense Effusion' : 'Open Sac'}</text>
     <text x="30" y="359" font-size="10" fill="var(--mlab-muted)">${hasFluid ? 'Blocks RV expansion' : 'RV expands freely'}</text>
 
     <line x1="${septShift ? 314 : 286}" y1="274" x2="438" y2="334" stroke="var(--mlab-muted)" stroke-width="1.2"/>
@@ -1201,14 +1201,21 @@ function renderIonDrugCellSvg({ mode = 'normal', step = 3, paused = false }) {
   const showDrug = step >= 1 && (isFuro || isIns || isDig);
   const showFlow = step >= 2;
 
-  // Helper to draw a clearly labelled electrolyte circle
+  // Helper to draw a clearly labelled electrolyte circle (deep saturated fills for crisp #fff text)
   const ion = (x, y, label, fill, stroke, anim = '', delay = '0s') => `
     <g class="${anim}" style="animation-delay:${delay}">
-      <circle cx="${x}" cy="${y}" r="12.5" fill="${fill}" stroke="${stroke}" stroke-width="1.5"/>
+      <circle cx="${x}" cy="${y}" r="13" fill="${fill}" stroke="${stroke}" stroke-width="1.6"/>
       <text x="${x}" y="${y + 3.5}" text-anchor="middle" font-size="8.8" font-weight="800" fill="#ffffff">${label}</text>
     </g>`;
 
-  // Phospholipid bilayer heads along left (apical/lumen x=212..234) and right (basolateral/blood x=566..588) walls
+  // High-contrast pill label helper so text NEVER blends with phospholipids or dark/light backgrounds
+  const pillLabel = (cx, y, text, w, stroke = 'var(--mlab-rule)', color = 'var(--mlab-ink)', bg = 'var(--mlab-surface)') => `
+    <g>
+      <rect x="${cx - w / 2}" y="${y - 11.5}" width="${w}" height="16" rx="8" fill="${bg}" stroke="${stroke}" stroke-width="1.15"/>
+      <text x="${cx}" y="${y - 0.5}" text-anchor="middle" font-size="8.8" font-weight="800" fill="${color}">${text}</text>
+    </g>`;
+
+  // Phospholipid bilayer heads along left (apical/lumen x=208..230) and right (basolateral/blood x=568..590) walls
   const bilayerWall = (xLeft, skipRanges) => {
     const out = [];
     for (let y = 78; y <= 346; y += 16) {
@@ -1225,186 +1232,184 @@ function renderIonDrugCellSvg({ mode = 'normal', step = 3, paused = false }) {
 
   // Left wall channels: NKCC2 (118..178), ROMK (216..264), Paracellular Ca2+/Mg2+ path (306..340)
   const leftMembrane = bilayerWall(208, [
-    [114, 184],
-    [214, 266],
-    [304, 344],
+    [102, 184],
+    [202, 266],
+    [304, 348],
   ]);
   // Right wall channels: Insulin/Beta2 Receptor (98..146), Na+/K+-ATPase (182..246), NCX Na+/Ca2+ Exchanger (276..328)
   const rightMembrane = bilayerWall(568, [
-    [94, 150],
-    [178, 250],
-    [272, 332],
+    [82, 150],
+    [164, 250],
+    [258, 332],
   ]);
 
   const badge = isFuro
-    ? { text: 'FUROSEMIDE · NKCC2 BLOCKED', color: '#d97706' }
+    ? { text: 'FUROSEMIDE · NKCC2 BLOCKED', color: 'var(--mlab-amber)', bg: 'var(--mlab-amber-bg)' }
     : isIns
-      ? { text: 'INSULIN · Na⁺/K⁺ PUMP TURBO (↓ K⁺)', color: '#0f766e' }
+      ? { text: 'INSULIN · Na⁺/K⁺ PUMP TURBO (↓ K⁺)', color: 'var(--mlab-green)', bg: 'var(--mlab-green-bg)' }
       : isDig
-        ? { text: 'DIGOXIN · PUMP BLOCKED → ↑↑ Ca²⁺ IN', color: '#dc2626' }
-        : { text: 'NORMAL CELL · ION HOMEOSTASIS', color: '#4a3f8f' };
+        ? { text: 'DIGOXIN · PUMP BLOCKED → ↑↑ Ca²⁺ IN', color: 'var(--mlab-eosin)', bg: 'var(--mlab-eosin-bg)' }
+        : { text: 'NORMAL CELL · ION HOMEOSTASIS', color: 'var(--mlab-hema)', bg: 'var(--mlab-hema-bg)' };
 
   // Dynamic ion flows across NKCC2 (left membrane, y=148)
   const nkccIons = showFlow
     ? isFuro
-      ? `${ion(118, 128, 'Na⁺', '#ea580c', '#9a3412', 'mlab-anim-bounce', '0s')}
-         ${ion(146, 154, 'K⁺', '#7c3aed', '#4c1d95', 'mlab-anim-bounce', '0.25s')}
-         ${ion(114, 174, 'Cl⁻', '#0d9488', '#115e59', 'mlab-anim-bounce', '0.5s')}`
-      : `<path d="M138 148 H292" stroke="#ea580c" stroke-width="2.4" stroke-dasharray="6 4" class="mlab-anim-flow-dash" marker-end="url(#mlab-ic-arr-in)"/>
-         ${ion(152, 134, 'Na⁺', '#ea580c', '#9a3412', 'mlab-anim-drift', '0s')}
-         ${ion(268, 134, 'K⁺', '#7c3aed', '#4c1d95', 'mlab-anim-drift', '0.3s')}
-         ${ion(286, 162, '2Cl⁻', '#0d9488', '#115e59', 'mlab-anim-drift', '0.6s')}`
+      ? `${ion(118, 128, 'Na⁺', '#c2410c', '#7c2d12', 'mlab-anim-bounce', '0s')}
+         ${ion(146, 154, 'K⁺', '#6d28d9', '#3b0764', 'mlab-anim-bounce', '0.25s')}
+         ${ion(114, 174, 'Cl⁻', '#0f766e', '#134e4a', 'mlab-anim-bounce', '0.5s')}`
+      : `<path d="M138 148 H292" stroke="#c2410c" stroke-width="2.4" stroke-dasharray="6 4" class="mlab-anim-flow-dash" marker-end="url(#mlab-ic-arr-in)"/>
+         ${ion(152, 134, 'Na⁺', '#c2410c', '#7c2d12', 'mlab-anim-drift', '0s')}
+         ${ion(268, 134, 'K⁺', '#6d28d9', '#3b0764', 'mlab-anim-drift', '0.3s')}
+         ${ion(286, 162, '2Cl⁻', '#0f766e', '#134e4a', 'mlab-anim-drift', '0.6s')}`
     : '';
 
   // ROMK K+ recycling & Paracellular Ca2+/Mg2+
   const romkParaIons = showFlow
     ? isFuro
-      ? `${ion(118, 318, 'Ca²⁺', '#ca8a04', '#713f12', 'mlab-anim-bounce', '0.1s')}
-         ${ion(154, 336, 'Mg²⁺', '#16a34a', '#14532d', 'mlab-anim-bounce', '0.35s')}
-         <text x="108" y="294" text-anchor="middle" font-size="9.5" font-weight="800" fill="#dc2626">Lost (+) charge → wasted in urine!</text>`
-      : `<path d="M276 240 H156" stroke="#7c3aed" stroke-width="2" stroke-dasharray="5 4" class="mlab-anim-flow-dash" marker-end="url(#mlab-ic-arr-k)"/>
-         ${ion(168, 240, 'K⁺', '#7c3aed', '#4c1d95', 'mlab-anim-drift', '0.2s')}
-         <text x="116" y="244" text-anchor="middle" font-size="10" font-weight="800" fill="#7c3aed">+ Lumen</text>
-         <path d="M156 324 H296" stroke="#ca8a04" stroke-width="2.2" stroke-dasharray="5 4" class="mlab-anim-flow-dash" marker-end="url(#mlab-ic-arr-ca)"/>
-         ${ion(168, 324, 'Ca²⁺', '#ca8a04', '#713f12', 'mlab-anim-drift', '0.15s')}
-         ${ion(274, 324, 'Mg²⁺', '#16a34a', '#14532d', 'mlab-anim-drift', '0.45s')}`
+      ? `${ion(118, 320, 'Ca²⁺', '#a16207', '#713f12', 'mlab-anim-bounce', '0.1s')}
+         ${ion(154, 338, 'Mg²⁺', '#15803d', '#14532d', 'mlab-anim-bounce', '0.35s')}
+         ${pillLabel(112, 294, 'Lost (+) → wasted!', 114, 'var(--mlab-eosin)', 'var(--mlab-eosin)', 'var(--mlab-eosin-bg)')}`
+      : `<path d="M276 240 H156" stroke="#6d28d9" stroke-width="2" stroke-dasharray="5 4" class="mlab-anim-flow-dash" marker-end="url(#mlab-ic-arr-k)"/>
+         ${ion(168, 240, 'K⁺', '#6d28d9', '#3b0764', 'mlab-anim-drift', '0.2s')}
+         ${pillLabel(104, 244, '+ Lumen', 64, 'var(--mlab-hema)', 'var(--mlab-hema)', 'var(--mlab-hema-bg)')}
+         <path d="M156 324 H296" stroke="#a16207" stroke-width="2.2" stroke-dasharray="5 4" class="mlab-anim-flow-dash" marker-end="url(#mlab-ic-arr-ca)"/>
+         ${ion(168, 324, 'Ca²⁺', '#a16207', '#713f12', 'mlab-anim-drift', '0.15s')}
+         ${ion(274, 324, 'Mg²⁺', '#15803d', '#14532d', 'mlab-anim-drift', '0.45s')}`
     : '';
 
   // Right membrane: Na+/K+-ATPase (y=214) & NCX (y=302)
   const pumpFlowWidth = isIns ? 3.4 : 2.2;
   const pumpIons = showFlow
     ? isDig
-      ? `${ion(486, 200, 'Na⁺', '#ea580c', '#9a3412', 'mlab-anim-glow', '0s')}
-         ${ion(516, 224, 'Na⁺', '#ea580c', '#9a3412', 'mlab-anim-glow', '0.25s')}
-         ${ion(456, 226, 'Na⁺', '#ea580c', '#9a3412', 'mlab-anim-glow', '0.5s')}
-         <text x="488" y="252" text-anchor="middle" font-size="9.5" font-weight="800" fill="#dc2626">↑↑ Trapped Na⁺ inside!</text>`
-      : `<path d="M510 202 H668" stroke="#ea580c" stroke-width="${pumpFlowWidth}" stroke-dasharray="6 4" class="mlab-anim-flow-dash" marker-end="url(#mlab-ic-arr-in)"/>
-         <path d="M668 228 H510" stroke="#7c3aed" stroke-width="${pumpFlowWidth}" stroke-dasharray="6 4" class="mlab-anim-flow-dash" marker-end="url(#mlab-ic-arr-k)"/>
-         ${ion(644, 194, '3Na⁺', '#ea580c', '#9a3412', 'mlab-anim-drift', '0s')}
-         ${ion(522, 232, '2K⁺', '#7c3aed', '#4c1d95', 'mlab-anim-drift', '0.25s')}
-         ${isIns ? `${ion(638, 238, 'K⁺', '#7c3aed', '#4c1d95', 'mlab-anim-drift', '0.1s')}${ion(486, 232, 'K⁺', '#7c3aed', '#4c1d95', 'mlab-anim-drift', '0.4s')}` : ''}`
+      ? `${ion(486, 200, 'Na⁺', '#c2410c', '#7c2d12', 'mlab-anim-glow', '0s')}
+         ${ion(516, 224, 'Na⁺', '#c2410c', '#7c2d12', 'mlab-anim-glow', '0.25s')}
+         ${ion(456, 226, 'Na⁺', '#c2410c', '#7c2d12', 'mlab-anim-glow', '0.5s')}
+         ${pillLabel(486, 255, '↑↑ Trapped Na⁺ inside', 118, 'var(--mlab-eosin)', 'var(--mlab-eosin)', 'var(--mlab-eosin-bg)')}`
+      : `<path d="M510 202 H668" stroke="#c2410c" stroke-width="${pumpFlowWidth}" stroke-dasharray="6 4" class="mlab-anim-flow-dash" marker-end="url(#mlab-ic-arr-in)"/>
+         <path d="M668 228 H510" stroke="#6d28d9" stroke-width="${pumpFlowWidth}" stroke-dasharray="6 4" class="mlab-anim-flow-dash" marker-end="url(#mlab-ic-arr-k)"/>
+         ${ion(644, 194, '3Na⁺', '#c2410c', '#7c2d12', 'mlab-anim-drift', '0s')}
+         ${ion(522, 232, '2K⁺', '#6d28d9', '#3b0764', 'mlab-anim-drift', '0.25s')}
+         ${isIns ? `${ion(638, 238, 'K⁺', '#6d28d9', '#3b0764', 'mlab-anim-drift', '0.1s')}${ion(486, 232, 'K⁺', '#6d28d9', '#3b0764', 'mlab-anim-drift', '0.4s')}` : ''}`
     : '';
 
   const ncxIons = showFlow
     ? isDig
-      ? `${ion(480, 300, 'Ca²⁺', '#ca8a04', '#713f12', 'mlab-anim-glow', '0s')}
-         ${ion(512, 314, 'Ca²⁺', '#ca8a04', '#713f12', 'mlab-anim-glow', '0.25s')}
-         ${ion(452, 322, 'Ca²⁺', '#ca8a04', '#713f12', 'mlab-anim-glow', '0.5s')}
-         <text x="482" y="346" text-anchor="middle" font-size="9.5" font-weight="800" fill="#ca8a04">↑↑ Ca²⁺ stays IN → stronger beat!</text>`
-      : `<path d="M652 294 H522" stroke="#ea580c" stroke-width="1.8" stroke-dasharray="5 4" class="mlab-anim-flow-dash" marker-end="url(#mlab-ic-arr-k)"/>
-         <path d="M522 314 H652" stroke="#ca8a04" stroke-width="1.8" stroke-dasharray="5 4" class="mlab-anim-flow-dash" marker-end="url(#mlab-ic-arr-ca)"/>
-         ${ion(636, 316, 'Ca²⁺', '#ca8a04', '#713f12', 'mlab-anim-drift', '0.3s')}`
+      ? `${ion(480, 298, 'Ca²⁺', '#a16207', '#713f12', 'mlab-anim-glow', '0s')}
+         ${ion(512, 314, 'Ca²⁺', '#a16207', '#713f12', 'mlab-anim-glow', '0.25s')}
+         ${ion(450, 320, 'Ca²⁺', '#a16207', '#713f12', 'mlab-anim-glow', '0.5s')}
+         ${pillLabel(480, 351, '↑↑ Ca²⁺ IN → strong beat!', 132, 'var(--mlab-amber)', 'var(--mlab-amber)', 'var(--mlab-amber-bg)')}`
+      : `<path d="M652 294 H522" stroke="#c2410c" stroke-width="1.8" stroke-dasharray="5 4" class="mlab-anim-flow-dash" marker-end="url(#mlab-ic-arr-k)"/>
+         <path d="M522 314 H652" stroke="#a16207" stroke-width="1.8" stroke-dasharray="5 4" class="mlab-anim-flow-dash" marker-end="url(#mlab-ic-arr-ca)"/>
+         ${ion(636, 316, 'Ca²⁺', '#a16207', '#713f12', 'mlab-anim-drift', '0.3s')}`
     : '';
 
-  // Docked Drug Molecules
+  // Docked Drug Molecules (high-contrast badges + white halo behind red X)
   const furoDrug =
     showDrug && isFuro
       ? `<g class="mlab-anim-glow">
-          <rect x="166" y="132" width="46" height="32" rx="10" fill="#f59e0b" stroke="#78350f" stroke-width="1.6"/>
-          <text x="189" y="147" text-anchor="middle" font-size="8.5" font-weight="800" fill="#1f1b2d">FURO</text>
-          <text x="189" y="158" text-anchor="middle" font-size="7.5" font-weight="800" fill="#7f1d1d">BLOCKS</text>
-          <text x="220" y="156" text-anchor="middle" font-size="22" font-weight="900" fill="#dc2626">✕</text>
+          <rect x="164" y="132" width="48" height="32" rx="10" fill="#fbbf24" stroke="#78350f" stroke-width="1.6"/>
+          <text x="188" y="146" text-anchor="middle" font-size="8.5" font-weight="800" fill="#1f1b2d">FURO</text>
+          <text x="188" y="157" text-anchor="middle" font-size="7.5" font-weight="800" fill="#7f1d1d">BLOCKS</text>
+          <circle cx="220" cy="148" r="11" fill="#ffffff" stroke="#dc2626" stroke-width="2"/>
+          <text x="220" y="153" text-anchor="middle" font-size="15" font-weight="900" fill="#dc2626">✕</text>
         </g>`
       : '';
   const insDrug =
     showDrug && isIns
       ? `<g class="mlab-anim-glow">
-          <rect x="598" y="106" width="56" height="28" rx="14" fill="#0f766e" stroke="#134e4a" stroke-width="1.6"/>
-          <text x="626" y="123" text-anchor="middle" font-size="9" font-weight="800" fill="#ffffff">INSULIN</text>
-          <path d="M558 128 C530 148, 530 168, 558 190" fill="none" stroke="#0f766e" stroke-width="2.4" stroke-dasharray="5 3" class="mlab-anim-flow-dash" marker-end="url(#mlab-ic-arr-ins)"/>
-          <text x="518" y="162" text-anchor="end" font-size="9" font-weight="800" fill="#0f766e">Activates pump!</text>
+          <rect x="600" y="106" width="58" height="28" rx="14" fill="#0f766e" stroke="#134e4a" stroke-width="1.6"/>
+          <text x="629" y="123" text-anchor="middle" font-size="9" font-weight="800" fill="#ffffff">INSULIN</text>
+          <path d="M558 128 C532 146, 532 164, 558 184" fill="none" stroke="var(--mlab-green)" stroke-width="2.4" stroke-dasharray="5 3" class="mlab-anim-flow-dash" marker-end="url(#mlab-ic-arr-ins)"/>
+          ${pillLabel(488, 158, 'Activates pump!', 88, 'var(--mlab-green)', 'var(--mlab-green)', 'var(--mlab-green-bg)')}
         </g>`
       : '';
   const digDrug =
     showDrug && isDig
       ? `<g class="mlab-anim-glow">
-          <rect x="598" y="198" width="56" height="30" rx="10" fill="#dc2626" stroke="#7f1d1d" stroke-width="1.6"/>
-          <text x="626" y="212" text-anchor="middle" font-size="8.5" font-weight="800" fill="#ffffff">DIGOXIN</text>
-          <text x="626" y="222" text-anchor="middle" font-size="7.5" font-weight="800" fill="#fecaca">K⁺ SITE</text>
-          <text x="580" y="222" text-anchor="middle" font-size="22" font-weight="900" fill="#dc2626">✕</text>
+          <rect x="602" y="198" width="58" height="30" rx="10" fill="#b91c1c" stroke="#7f1d1d" stroke-width="1.6"/>
+          <text x="631" y="212" text-anchor="middle" font-size="8.5" font-weight="800" fill="#ffffff">DIGOXIN</text>
+          <text x="631" y="222" text-anchor="middle" font-size="7.5" font-weight="800" fill="#fee2e2">K⁺ SITE</text>
+          <circle cx="579" cy="214" r="11" fill="#ffffff" stroke="#dc2626" stroke-width="2"/>
+          <text x="579" y="219" text-anchor="middle" font-size="15" font-weight="900" fill="#dc2626">✕</text>
         </g>`
       : '';
 
   return `<svg class="mlab-svg${paused ? ' mlab-paused' : ''}" viewBox="0 0 800 440" role="img" aria-label="Cell membrane phospholipid bilayer showing drug targets and labelled electrolytes moving in and out of the cell">
     <title>Cell Membrane, Drug Targets and Labelled Electrolyte Flux</title>
     <defs>
-      <linearGradient id="mlab-ic-cyto" x1="0%" y1="0%" x2="0%" y2="100%">
-        <stop offset="0%" stop-color="#f8f5ff"/>
-        <stop offset="100%" stop-color="#ede9fe"/>
-      </linearGradient>
       <linearGradient id="mlab-ic-nkcc" x1="0%" y1="0%" x2="100%" y2="0%">
-        <stop offset="0%" stop-color="#3b82f6"/>
+        <stop offset="0%" stop-color="#2563eb"/>
         <stop offset="100%" stop-color="#1d4ed8"/>
       </linearGradient>
       <linearGradient id="mlab-ic-pump" x1="0%" y1="0%" x2="100%" y2="0%">
-        <stop offset="0%" stop-color="#8b5cf6"/>
+        <stop offset="0%" stop-color="#7c3aed"/>
         <stop offset="100%" stop-color="#5b21b6"/>
       </linearGradient>
       <marker id="mlab-ic-arr-in" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="6" markerHeight="6" orient="auto">
-        <path d="M1 1.5 L8.5 5 L1 8.5 Z" fill="#ea580c"/>
+        <path d="M1 1.5 L8.5 5 L1 8.5 Z" fill="#c2410c"/>
       </marker>
       <marker id="mlab-ic-arr-k" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="6" markerHeight="6" orient="auto">
-        <path d="M1 1.5 L8.5 5 L1 8.5 Z" fill="#7c3aed"/>
+        <path d="M1 1.5 L8.5 5 L1 8.5 Z" fill="#6d28d9"/>
       </marker>
       <marker id="mlab-ic-arr-ca" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="6" markerHeight="6" orient="auto">
-        <path d="M1 1.5 L8.5 5 L1 8.5 Z" fill="#ca8a04"/>
+        <path d="M1 1.5 L8.5 5 L1 8.5 Z" fill="#a16207"/>
       </marker>
       <marker id="mlab-ic-arr-ins" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="6" markerHeight="6" orient="auto">
-        <path d="M1 1.5 L8.5 5 L1 8.5 Z" fill="#0f766e"/>
+        <path d="M1 1.5 L8.5 5 L1 8.5 Z" fill="#15803d"/>
       </marker>
     </defs>
 
     <!-- Canvas & Header -->
     <rect x="0" y="0" width="800" height="440" fill="var(--mlab-bg)"/>
     <text x="20" y="28" font-size="13" font-weight="800" fill="var(--mlab-ink)">CELL MEMBRANE · DRUG PROTEIN TARGETS &amp; ELECTROLYTE MOVEMENT</text>
-    <rect x="526" y="11" width="254" height="24" rx="12" fill="${badge.color}" opacity="0.14"/>
-    <text x="653" y="27" text-anchor="middle" font-size="10.5" font-weight="800" fill="${badge.color}">${badge.text}</text>
+    <rect x="520" y="11" width="260" height="24" rx="12" fill="${badge.bg}" stroke="${badge.color}" stroke-width="1"/>
+    <text x="650" y="27" text-anchor="middle" font-size="10.2" font-weight="800" fill="${badge.color}">${badge.text}</text>
 
-    <!-- 3 Real Compartments: Left Extracellular/Lumen · Center Cell Cytoplasm · Right Blood/Interstitium -->
-    <rect x="20" y="48" width="186" height="320" rx="14" fill="#e0f2fe" fill-opacity="0.34" stroke="var(--mlab-rule)" stroke-width="1"/>
-    <text x="113" y="68" text-anchor="middle" font-size="10.5" font-weight="800" fill="#0369a1">LUMEN / EXTRACELLULAR</text>
-    <text x="113" y="82" text-anchor="middle" font-size="9" fill="var(--mlab-muted)">High Na⁺ (140) · Low K⁺ (4)</text>
+    <!-- 3 Real Compartments (theme-aware light/dark backgrounds for crisp readability) -->
+    <rect x="20" y="48" width="186" height="320" rx="14" fill="var(--mlab-anchor-bg)" stroke="var(--mlab-rule)" stroke-width="1.2"/>
+    <text x="113" y="68" text-anchor="middle" font-size="10.5" font-weight="800" fill="var(--mlab-anchor)">LUMEN / EXTRACELLULAR</text>
+    <text x="113" y="82" text-anchor="middle" font-size="9" font-weight="600" fill="var(--mlab-muted)">High Na⁺ (140) · Low K⁺ (4)</text>
 
-    <rect x="220" y="48" width="358" height="320" rx="16" fill="url(#mlab-ic-cyto)" fill-opacity="0.52" stroke="var(--mlab-rule)" stroke-width="1.2"/>
+    <rect x="220" y="48" width="358" height="320" rx="16" fill="var(--mlab-surface)" stroke="var(--mlab-rule)" stroke-width="1.2"/>
     <text x="399" y="68" text-anchor="middle" font-size="10.5" font-weight="800" fill="var(--mlab-ink)">INTRACELLULAR CYTOPLASM (LIVING CELL)</text>
-    <text x="399" y="82" text-anchor="middle" font-size="9" fill="var(--mlab-muted)">Low Na⁺ (14) · High K⁺ (140) · Resting −70 mV</text>
+    <text x="399" y="82" text-anchor="middle" font-size="9" font-weight="600" fill="var(--mlab-muted)">Low Na⁺ (14) · High K⁺ (140) · Resting −70 mV</text>
 
     <!-- Cell Nucleus subtly in center -->
-    <ellipse cx="384" cy="212" rx="44" ry="34" fill="#c4b5fd" fill-opacity="0.38" stroke="#7c3aed" stroke-width="1.2" stroke-dasharray="4 3"/>
-    <text x="384" y="216" text-anchor="middle" font-size="9.5" font-weight="700" fill="#5b21b6">Nucleus</text>
+    <ellipse cx="384" cy="212" rx="44" ry="34" fill="var(--mlab-hema-bg)" stroke="var(--mlab-hema)" stroke-width="1.3" stroke-dasharray="4 3"/>
+    <text x="384" y="216" text-anchor="middle" font-size="10" font-weight="800" fill="var(--mlab-hema)">Nucleus</text>
 
-    <rect x="592" y="48" width="188" height="320" rx="14" fill="#fee2e2" fill-opacity="0.34" stroke="var(--mlab-rule)" stroke-width="1"/>
-    <text x="686" y="68" text-anchor="middle" font-size="10.5" font-weight="800" fill="#b91c1c">BLOOD / INTERSTITIUM</text>
-    <text x="686" y="82" text-anchor="middle" font-size="9" fill="var(--mlab-muted)">Serum K⁺ · Na⁺ · Ca²⁺</text>
+    <rect x="592" y="48" width="188" height="320" rx="14" fill="var(--mlab-eosin-bg)" stroke="var(--mlab-rule)" stroke-width="1.2"/>
+    <text x="686" y="68" text-anchor="middle" font-size="10.5" font-weight="800" fill="var(--mlab-eosin)">BLOOD / INTERSTITIUM</text>
+    <text x="686" y="82" text-anchor="middle" font-size="9" font-weight="600" fill="var(--mlab-muted)">Serum K⁺ · Na⁺ · Ca²⁺</text>
 
     <!-- Phospholipid Bilayer Walls -->
     ${leftMembrane}
     ${rightMembrane}
 
-    <!-- Embedded Transmembrane Protein Targets -->
+    <!-- Embedded Transmembrane Protein Targets + High-Contrast Label Pills -->
     <!-- 1. NKCC2 Cotransporter (left wall) -->
     <rect x="200" y="118" width="38" height="60" rx="10" fill="url(#mlab-ic-nkcc)" stroke="#1e3a8a" stroke-width="1.5"/>
-    <text x="219" y="112" text-anchor="middle" font-size="9.5" font-weight="800" fill="#1d4ed8">NKCC2</text>
+    ${pillLabel(219, 111, 'NKCC2', 52, 'var(--mlab-anchor)', 'var(--mlab-anchor)')}
 
     <!-- 2. ROMK Potassium Channel (left wall) -->
-    <rect x="202" y="218" width="34" height="44" rx="9" fill="#7c3aed" stroke="#4c1d95" stroke-width="1.4"/>
-    <text x="219" y="212" text-anchor="middle" font-size="9" font-weight="800" fill="#6d28d9">ROMK</text>
+    <rect x="202" y="218" width="34" height="44" rx="9" fill="#6d28d9" stroke="#3b0764" stroke-width="1.4"/>
+    ${pillLabel(219, 211, 'ROMK', 46, 'var(--mlab-hema)', 'var(--mlab-hema)')}
 
     <!-- 3. Paracellular Junction (left bottom) -->
-    <rect x="206" y="308" width="26" height="32" rx="6" fill="none" stroke="#ca8a04" stroke-width="1.5" stroke-dasharray="4 3"/>
-    <text x="219" y="354" text-anchor="middle" font-size="8.5" font-weight="800" fill="#a16207">Paracellular</text>
+    <rect x="206" y="308" width="26" height="30" rx="6" fill="var(--mlab-amber-bg)" stroke="var(--mlab-amber)" stroke-width="1.5" stroke-dasharray="4 3"/>
+    ${pillLabel(219, 355, 'Paracellular', 68, 'var(--mlab-amber)', 'var(--mlab-amber)')}
 
     <!-- 4. Insulin / Beta-2 Receptor (right top) -->
     <rect x="560" y="98" width="38" height="46" rx="10" fill="#0f766e" stroke="#134e4a" stroke-width="1.5"/>
-    <text x="579" y="92" text-anchor="middle" font-size="9" font-weight="800" fill="#0f766e">Insulin R</text>
+    ${pillLabel(579, 91, 'Insulin R', 56, 'var(--mlab-green)', 'var(--mlab-green)')}
 
     <!-- 5. Na+/K+-ATPase Pump (right middle) -->
     <rect x="558" y="182" width="42" height="64" rx="12" fill="url(#mlab-ic-pump)" stroke="#3b0764" stroke-width="1.5"/>
-    <text x="579" y="176" text-anchor="middle" font-size="9.5" font-weight="800" fill="#5b21b6">Na⁺/K⁺-ATPase</text>
+    ${pillLabel(579, 175, 'Na⁺/K⁺-ATPase', 84, 'var(--mlab-hema)', 'var(--mlab-hema)')}
 
     <!-- 6. NCX Na+/Ca2+ Exchanger (right bottom) -->
-    <rect x="560" y="276" width="38" height="52" rx="10" fill="#ca8a04" stroke="#713f12" stroke-width="1.5"/>
-    <text x="579" y="270" text-anchor="middle" font-size="9" font-weight="800" fill="#a16207">NCX (Na/Ca)</text>
+    <rect x="560" y="276" width="38" height="52" rx="10" fill="#a16207" stroke="#713f12" stroke-width="1.5"/>
+    ${pillLabel(579, 269, 'NCX (Na/Ca)', 74, 'var(--mlab-amber)', 'var(--mlab-amber)')}
 
     <!-- Dynamic Ion Flows & Docked Drugs -->
     ${nkccIons}
@@ -1415,13 +1420,13 @@ function renderIonDrugCellSvg({ mode = 'normal', step = 3, paused = false }) {
     ${insDrug}
     ${digDrug}
 
-    <!-- Bottom Compartment Outcome Bar -->
-    <rect x="20" y="382" width="760" height="46" rx="12" fill="var(--mlab-card)" stroke="var(--mlab-rule)" stroke-width="1.2"/>
+    <!-- Bottom Compartment Outcome Bar (uses defined --mlab-surface for guaranteed light/dark contrast) -->
+    <rect x="20" y="382" width="760" height="46" rx="12" fill="var(--mlab-surface)" stroke="var(--mlab-rule)" stroke-width="1.2"/>
     <text x="38" y="401" font-size="10" font-weight="800" fill="var(--mlab-ink)">DRUG TARGET:</text>
-    <text x="38" y="417" font-size="9.5" fill="var(--mlab-muted)">${isFuro ? 'Furosemide → blocks NKCC2' : isIns ? 'Insulin → activates Na⁺/K⁺-ATPase' : isDig ? 'Digoxin → blocks Na⁺/K⁺-ATPase' : 'No drug · baseline ion pumps'}</text>
+    <text x="38" y="417" font-size="9.5" font-weight="600" fill="var(--mlab-muted)">${isFuro ? 'Furosemide → blocks NKCC2' : isIns ? 'Insulin → activates Na⁺/K⁺-ATPase' : isDig ? 'Digoxin → blocks Na⁺/K⁺-ATPase' : 'No drug · baseline ion pumps'}</text>
 
     <text x="292" y="401" font-size="10" font-weight="800" fill="var(--mlab-ink)">ELECTROLYTE SHIFT:</text>
-    <text x="292" y="417" font-size="9.5" fill="var(--mlab-muted)">${isFuro ? '↑ Urine Na⁺, Cl⁻, K⁺, Ca²⁺, Mg²⁺' : isIns ? 'K⁺ moves Blood → Inside Cell' : isDig ? '↑ Intracellular Na⁺ → ↑↑ Intracellular Ca²⁺' : '3 Na⁺ out, 2 K⁺ in, Ca²⁺/Mg²⁺ saved'}</text>
+    <text x="292" y="417" font-size="9.5" font-weight="600" fill="var(--mlab-muted)">${isFuro ? '↑ Urine Na⁺, Cl⁻, K⁺, Ca²⁺, Mg²⁺' : isIns ? 'K⁺ moves Blood → Inside Cell' : isDig ? '↑ Intracellular Na⁺ → ↑↑ Intracellular Ca²⁺' : '3 Na⁺ out, 2 K⁺ in, Ca²⁺/Mg²⁺ saved'}</text>
 
     <text x="572" y="401" font-size="10" font-weight="800" fill="${badge.color}">CLINICAL RESULT:</text>
     <text x="572" y="417" font-size="9.5" font-weight="700" fill="var(--mlab-ink)">${isFuro ? 'Diuresis · ↓ Ca²⁺ · ↓ K⁺' : isIns ? 'Rapid ↓ Serum K⁺ (safe ECG)' : isDig ? '↑ Cardiac contractility (inotropy)' : 'Normal volume &amp; resting potential'}</text>
@@ -1550,8 +1555,7 @@ function renderStarlingPerfusionSvg({ mode = 'normal', step = 3, paused = false 
         ? `<g class="mlab-anim-flow-dash"><path d="M462 206 V256" stroke="#dc2626" stroke-width="2.6" stroke-dasharray="6 4" marker-end="url(#mlab-sp-arr-out)"/></g>`
         : '';
 
-  const fluidOpacity = isEdema && step >= 1 ? (isSepsis ? 0.52 : 0.46) : 0.22;
-  const fluidColor = isSepsis ? '#fde68a' : '#7dd3fc';
+  const fluidBg = isSepsis ? 'var(--mlab-amber-bg)' : isEdema ? 'var(--mlab-fluid-bot)' : 'var(--mlab-fluid-top)';
   const badgeText = isHf
     ? 'EDEMA · ↑ Pc (Transudate)'
     : isNeph
@@ -1559,7 +1563,8 @@ function renderStarlingPerfusionSvg({ mode = 'normal', step = 3, paused = false 
       : isSepsis
         ? 'EDEMA · Leaky Wall (Exudate)'
         : 'BALANCED · Healthy Tissue';
-  const badgeFill = isEdema ? '#dc2626' : '#0f766e';
+  const badgeInk = isEdema ? 'var(--mlab-eosin)' : 'var(--mlab-green)';
+  const badgeBg = isEdema ? 'var(--mlab-eosin-bg)' : 'var(--mlab-green-bg)';
 
   return `<svg class="mlab-svg${paused ? ' mlab-paused' : ''}" viewBox="0 0 800 440" role="img" aria-label="Realistic capillary blood flow, interstitial fluid space, tissue cells, lymphatics, and target organ perfusion">
     <title>Capillary Blood Flow, Interstitial Space and Organ Perfusion</title>
@@ -1608,37 +1613,37 @@ function renderStarlingPerfusionSvg({ mode = 'normal', step = 3, paused = false 
     <!-- Archival canvas & header -->
     <rect x="0" y="0" width="800" height="440" fill="var(--mlab-bg)"/>
     <text x="20" y="28" font-size="13" font-weight="800" fill="var(--mlab-ink)">MICROCIRCULATION · BLOOD FLOW, INTERSTITIAL SPACE &amp; TARGET ORGANS</text>
-    <rect x="530" y="11" width="250" height="24" rx="12" fill="${badgeFill}" opacity="0.14"/>
-    <text x="655" y="27" text-anchor="middle" font-size="11" font-weight="800" fill="${badgeFill}">${badgeText}</text>
+    <rect x="526" y="11" width="254" height="24" rx="12" fill="${badgeBg}" stroke="${badgeInk}" stroke-width="1"/>
+    <text x="653" y="27" text-anchor="middle" font-size="10.8" font-weight="800" fill="${badgeInk}">${badgeText}</text>
 
     <!-- Source Organ (Left Heart / Arterial Supply) -->
     <g transform="translate(22, 118)">
-      <rect x="0" y="0" width="122" height="128" rx="16" fill="var(--mlab-card)" stroke="var(--mlab-rule)" stroke-width="1.2"/>
-      <text x="61" y="20" text-anchor="middle" font-size="10" font-weight="800" fill="#c92a2a">FROM LEFT HEART</text>
+      <rect x="0" y="0" width="122" height="128" rx="16" fill="var(--mlab-surface)" stroke="var(--mlab-rule)" stroke-width="1.2"/>
+      <text x="61" y="20" text-anchor="middle" font-size="10" font-weight="800" fill="var(--mlab-eosin)">FROM LEFT HEART</text>
       <!-- Anatomical heart silhouette -->
       <path d="M61 88 C42 74, 30 58, 35 44 C39 33, 52 33, 59 42 C64 31, 79 31, 84 43 C89 56, 78 73, 61 88 Z"
             fill="url(#mlab-sp-heart)" stroke="#7f1d1d" stroke-width="1.4" class="mlab-anim-glow"/>
       <path d="M55 38 C55 28, 69 26, 72 36" fill="none" stroke="#c92a2a" stroke-width="4" stroke-linecap="round"/>
       <text x="61" y="106" text-anchor="middle" font-size="10" font-weight="700" fill="var(--mlab-ink)">Arteriole Inflow</text>
-      <text x="61" y="120" text-anchor="middle" font-size="9.5" fill="var(--mlab-muted)">O₂-rich · Pc ${pcArt} mmHg</text>
+      <text x="61" y="120" text-anchor="middle" font-size="9.5" font-weight="600" fill="var(--mlab-muted)">O₂-rich · Pc ${pcArt} mmHg</text>
     </g>
 
     <!-- Destination Organ / Venous Return -->
     <g transform="translate(652, 118)">
-      <rect x="0" y="0" width="128" height="128" rx="16" fill="var(--mlab-card)" stroke="var(--mlab-rule)" stroke-width="1.2"/>
-      <text x="64" y="20" text-anchor="middle" font-size="10" font-weight="800" fill="#3b5b9a">TO VEINS &amp; HEART</text>
+      <rect x="0" y="0" width="128" height="128" rx="16" fill="var(--mlab-surface)" stroke="var(--mlab-rule)" stroke-width="1.2"/>
+      <text x="64" y="20" text-anchor="middle" font-size="10" font-weight="800" fill="var(--mlab-anchor)">TO VEINS &amp; HEART</text>
       <!-- Venous / target organ drainage silhouette -->
       <path d="M40 76 C36 52, 48 36, 64 36 C80 36, 92 52, 88 76 C84 86, 44 86, 40 76 Z"
             fill="url(#mlab-sp-organ)" stroke="#1e3566" stroke-width="1.4"/>
       <path d="M56 38 V28 M72 38 V28" stroke="#3b5b9a" stroke-width="3.5" stroke-linecap="round"/>
       <text x="64" y="106" text-anchor="middle" font-size="10" font-weight="700" fill="var(--mlab-ink)">Venule Outflow</text>
-      <text x="64" y="120" text-anchor="middle" font-size="9.5" fill="var(--mlab-muted)">Pc ${pcVen} · πc ${piC} mmHg</text>
+      <text x="64" y="120" text-anchor="middle" font-size="9.5" font-weight="600" fill="var(--mlab-muted)">Pc ${pcVen} · πc ${piC} mmHg</text>
     </g>
 
     <!-- Interstitial Space & Living Parenchymal Tissue Bed (Lung / Muscle / Kidney interstitium) -->
-    <rect x="164" y="210" width="468" height="162" rx="16" fill="${fluidColor}" fill-opacity="${fluidOpacity}" stroke="var(--mlab-rule)" stroke-width="1.2"/>
-    <text x="176" y="230" font-size="10.5" font-weight="800" fill="var(--mlab-ink)">INTERSTITIAL SPACE (fluid + extracellular matrix between living organ cells)</text>
-    <text x="622" y="230" text-anchor="end" font-size="9.5" font-weight="700" fill="${isEdema ? '#dc2626' : '#0f766e'}">${isEdema ? 'Fluid swelling pushes cells apart' : 'Thin, well-drained fluid film'}</text>
+    <rect x="164" y="210" width="468" height="162" rx="16" fill="${fluidBg}" stroke="var(--mlab-rule)" stroke-width="1.2"/>
+    <text x="176" y="230" font-size="10.2" font-weight="800" fill="var(--mlab-ink)">INTERSTITIAL SPACE (fluid + ECM between organ cells)</text>
+    <text x="622" y="230" text-anchor="end" font-size="9.5" font-weight="800" fill="${badgeInk}">${isEdema ? 'Fluid pushes cells apart' : 'Thin, drained fluid film'}</text>
 
     <!-- Capillary Lumen & Endothelial Walls -->
     <rect x="144" y="160" width="508" height="44" fill="url(#mlab-sp-lumen)"/>
@@ -1659,11 +1664,11 @@ function renderStarlingPerfusionSvg({ mode = 'normal', step = 3, paused = false 
 
     <!-- Lymphatic Drainage Capillary (bottom right) -->
     <g transform="translate(554, 242)">
-      <path d="M12 8 C12 2, 22 2, 22 8 V96 H12 Z" fill="#bbf7d0" fill-opacity="0.72" stroke="#15803d" stroke-width="1.4"/>
-      <path d="M17 88 V18" stroke="#15803d" stroke-width="2" stroke-dasharray="5 4" class="mlab-anim-flow-dash" marker-end="url(#mlab-sp-arr-lym)"/>
-      <text x="32" y="42" font-size="9.5" font-weight="800" fill="#15803d">Lymphatic</text>
-      <text x="32" y="54" font-size="9" fill="var(--mlab-muted)">Drains extra</text>
-      <text x="32" y="65" font-size="9" fill="var(--mlab-muted)">fluid &amp; protein</text>
+      <path d="M12 8 C12 2, 22 2, 22 8 V96 H12 Z" fill="var(--mlab-green-bg)" stroke="var(--mlab-green)" stroke-width="1.5"/>
+      <path d="M17 88 V18" stroke="var(--mlab-green)" stroke-width="2" stroke-dasharray="5 4" class="mlab-anim-flow-dash" marker-end="url(#mlab-sp-arr-lym)"/>
+      <text x="30" y="42" font-size="9.5" font-weight="800" fill="var(--mlab-green)">Lymphatic</text>
+      <text x="30" y="54" font-size="9" font-weight="600" fill="var(--mlab-muted)">Drains extra</text>
+      <text x="30" y="65" font-size="9" font-weight="600" fill="var(--mlab-muted)">fluid &amp; protein</text>
     </g>
 
     <!-- Top Callout Bar (Clean margin annotations with pinpoint dots — zero overlap!) -->
@@ -1671,28 +1676,28 @@ function renderStarlingPerfusionSvg({ mode = 'normal', step = 3, paused = false 
       <circle cx="256" cy="188" r="3" fill="#c92a2a" stroke="#ffffff" stroke-width="1.2"/>
       <polyline points="256,185 256,88 228,88" fill="none" stroke="var(--mlab-muted)" stroke-width="1.2"/>
       <text x="222" y="84" text-anchor="end" font-size="10.5" font-weight="700" fill="var(--mlab-ink)">Red Blood Cells (RBCs)</text>
-      <text x="222" y="97" text-anchor="end" font-size="9.5" fill="var(--mlab-muted)">Crimson O₂ → venous blue</text>
+      <text x="222" y="97" text-anchor="end" font-size="9.5" font-weight="600" fill="var(--mlab-muted)">Crimson O₂ → venous blue</text>
 
       <circle cx="368" cy="192" r="3" fill="#ca8a04" stroke="#ffffff" stroke-width="1.2"/>
       <polyline points="368,189 368,88 394,88" fill="none" stroke="var(--mlab-muted)" stroke-width="1.2"/>
       <text x="400" y="84" font-size="10.5" font-weight="700" fill="var(--mlab-ink)">Plasma Albumin (πc = ${piC} mmHg)</text>
-      <text x="400" y="97" font-size="9.5" fill="var(--mlab-muted)">Oncotic sponge holding water in blood</text>
+      <text x="400" y="97" font-size="9.5" font-weight="600" fill="var(--mlab-muted)">Oncotic sponge holding water in blood</text>
 
       <circle cx="546" cy="156" r="3" fill="#9d174d" stroke="#ffffff" stroke-width="1.2"/>
       <polyline points="546,153 546,120 572,120" fill="none" stroke="var(--mlab-muted)" stroke-width="1.2"/>
       <text x="578" y="117" font-size="10" font-weight="700" fill="var(--mlab-ink)">Capillary Endothelium</text>
-      <text x="578" y="129" font-size="9" fill="var(--mlab-muted)">${isSepsis ? 'Wide leaky gaps (↑ Kf)' : 'Tight junctions block albumin'}</text>
+      <text x="578" y="129" font-size="9" font-weight="600" fill="var(--mlab-muted)">${isSepsis ? 'Wide leaky gaps (↑ Kf)' : 'Tight junctions block albumin'}</text>
     </g>
 
     <!-- Bottom Live Starling Telemetry Strip -->
-    <rect x="20" y="386" width="760" height="42" rx="12" fill="var(--mlab-card)" stroke="var(--mlab-rule)" stroke-width="1.2"/>
-    <text x="38" y="405" font-size="10" font-weight="800" fill="#dc2626">ARTERIOLAR NET: ${netArt >= 0 ? `+${netArt}` : netArt} mmHg</text>
-    <text x="38" y="419" font-size="9" fill="var(--mlab-muted)">Pc (${pcArt}) − πc (${piC}) → ${netArt > 0 ? 'Filtration OUT' : 'Reabsorption IN'}</text>
+    <rect x="20" y="386" width="760" height="42" rx="12" fill="var(--mlab-surface)" stroke="var(--mlab-rule)" stroke-width="1.2"/>
+    <text x="38" y="405" font-size="10" font-weight="800" fill="var(--mlab-eosin)">ARTERIOLAR NET: ${netArt >= 0 ? `+${netArt}` : netArt} mmHg</text>
+    <text x="38" y="419" font-size="9" font-weight="600" fill="var(--mlab-muted)">Pc (${pcArt}) − πc (${piC}) → ${netArt > 0 ? 'Filtration OUT' : 'Reabsorption IN'}</text>
 
-    <text x="290" y="405" font-size="10" font-weight="800" fill="#2563eb">VENULAR NET: ${netVen >= 0 ? `+${netVen}` : netVen} mmHg</text>
-    <text x="290" y="419" font-size="9" fill="var(--mlab-muted)">Pc (${pcVen}) − πc (${piC}) → ${netVen > 0 ? 'Still leaking OUT!' : 'Reabsorption IN'}</text>
+    <text x="290" y="405" font-size="10" font-weight="800" fill="var(--mlab-anchor)">VENULAR NET: ${netVen >= 0 ? `+${netVen}` : netVen} mmHg</text>
+    <text x="290" y="419" font-size="9" font-weight="600" fill="var(--mlab-muted)">Pc (${pcVen}) − πc (${piC}) → ${netVen > 0 ? 'Still leaking OUT!' : 'Reabsorption IN'}</text>
 
-    <text x="545" y="405" font-size="10" font-weight="800" fill="${isEdema ? '#dc2626' : '#0f766e'}">ORGAN RESULT:</text>
+    <text x="545" y="405" font-size="10" font-weight="800" fill="${badgeInk}">ORGAN RESULT:</text>
     <text x="545" y="419" font-size="9.5" font-weight="700" fill="var(--mlab-ink)">${isHf ? 'Pulmonary crackles &amp; pitting edema' : isNeph ? 'Periorbital &amp; dependent edema' : isSepsis ? 'Protein-rich inflammatory swelling' : 'Healthy O₂ delivery, zero edema'}</text>
   </svg>`;
 }
