@@ -197,12 +197,23 @@ export function generateJsonPrefetched(task, body, opts = {}) {
   return generateJson(task, body, opts);
 }
 
+const ECG_LABEL_TARGETS = new Set(['p', 'qrs', 't', 'st', 'pr', 'qt', 'rr', 'baseline', 'pvc', 'dropped_p', 'delta', 'u']);
+
 /** An ECG strip question from the model: 5 choices, the correct index, the strip description and the reading. */
 export function validateEcgCase(obj) {
   if (!obj || typeof obj !== 'object' || !obj.strip || typeof obj.strip !== 'object') return null;
   const choices = (Array.isArray(obj.choices) ? obj.choices : []).map((c) => str(c, 120)).filter(Boolean).slice(0, 6);
   const correct = Math.round(num(obj.correct) ?? -1);
   if (choices.length < 3 || correct < 0 || correct >= choices.length || new Set(choices.map((c) => c.toLowerCase())).size !== choices.length) return null;
+  const strip_labels = (Array.isArray(obj.strip_labels) ? obj.strip_labels : [])
+    .filter((l) => l && typeof l === 'object')
+    .map((l) => ({
+      target: String(l.target || '').toLowerCase().trim(),
+      label: str(l.label, 110),
+      guided: Boolean(l.guided),
+    }))
+    .filter((l) => ECG_LABEL_TARGETS.has(l.target) && l.label)
+    .slice(0, 8);
   return {
     answer: str(obj.answer, 120) || choices[correct],
     vignette: str(obj.vignette, 600),
@@ -210,6 +221,7 @@ export function validateEcgCase(obj) {
     choices,
     correct,
     strip: obj.strip,
+    strip_labels,
     reading: (Array.isArray(obj.reading) ? obj.reading : []).map((r) => str(r, 200)).filter(Boolean).slice(0, 9),
     mechanism: str(obj.mechanism, 1000),
     management: str(obj.management, 500),

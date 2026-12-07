@@ -11,7 +11,7 @@ import { escapeHtml, toast, $, skeleton } from './ui.js';
 import { renderMessage } from './render.js';
 import { state } from './state.js';
 import { recordEvidence } from './knowledge-store.js';
-import { renderStrip, ventricularRate, annotateStrip } from './ecg-gen.js';
+import { renderStrip, ventricularRate, annotateStrip, annotateWithAiLabels } from './ecg-gen.js';
 import { stripSvg, normalBeatSvg } from './ecg-draw.js';
 import { generateJson, validateEcgCase } from './ai-tasks.js';
 import { composeAndSend, startBooklet } from './chat.js';
@@ -81,6 +81,7 @@ const academy = {
     answered: null,
     justAnswered: false,
     marks: true,
+    labelMode: 'guided', // 'guided' | 'full' | 'off'
     done: 0,
     right: 0,
     recent: [],
@@ -96,6 +97,7 @@ const academy = {
     recent: [],
     busy: false,
     marks: true,
+    labelMode: 'guided', // 'guided' | 'full' | 'off'
   },
 };
 
@@ -132,6 +134,7 @@ function pickOfflineQuiz() {
   academy.offline.seed = 1 + Math.floor(Math.random() * 1e5);
   academy.offline.answered = null;
   academy.offline.justAnswered = false;
+  academy.offline.labelMode = 'guided';
 }
 
 /* ==========================================================================
@@ -147,6 +150,7 @@ async function fetchAiCase(host) {
   academy.ai.busy = true;
   academy.ai.item = null;
   academy.ai.answered = null;
+  academy.ai.labelMode = 'guided';
   renderEcgPractice(host);
   try {
     const item = validateEcgCase(await generateJson('ecg', ecgBody(), { accessCode: state.settings.accessCode }));
@@ -727,6 +731,15 @@ function renderQuizTab() {
     <button type="button" class="ecga-pill${academy.quizMode === 'ai' ? ' active' : ''}" data-qmode="ai"><i class="bi bi-stars"></i><span>AI Clinical Vignette Strip</span></button>
   </div>`;
 
+  const labelModeBar = (attr, currentMode, isAi) => `<div class="ecga-label-bar" role="group" aria-label="ECG strip label mode">
+    <span class="ecga-label-kicker"><i class="bi bi-tags-fill"></i>${isAi ? 'AI Strip Labels:' : 'Strip Labels:'}</span>
+    <div class="ecga-label-pills">
+      <button type="button" class="ecga-pill${currentMode === 'guided' ? ' active' : ''}" ${attr}="guided"><i class="bi bi-compass"></i>Guided Study</button>
+      <button type="button" class="ecga-pill${currentMode === 'full' ? ' active' : ''}" ${attr}="full"><i class="bi bi-stars"></i>${isAi ? 'Full AI Labels' : 'Full Teaching Labels'}</button>
+      <button type="button" class="ecga-pill${currentMode === 'off' ? ' active' : ''}" ${attr}="off"><i class="bi bi-eye-slash"></i>Raw Exam Strip</button>
+    </div>
+  </div>`;
+
   if (academy.quizMode === 'offline') {
     if (!academy.offline.item) pickOfflineQuiz();
     const oq = academy.offline;
@@ -734,8 +747,9 @@ function renderQuizTab() {
     const a = oq.answered;
     const strip = renderStrip(it.topic.strip, oq.seed);
     const rate = ventricularRate(strip.beats);
-    const shown = a != null && oq.marks;
-    const ann = shown ? annotateStrip(strip) : null;
+    const lMode = oq.labelMode || (a != null ? 'full' : 'guided');
+    const ann = annotateWithAiLabels(strip, [], { mode: lMode });
+    const shown = Boolean(ann);
 
     return `${modeBar}
       <div class="ecga-off-bar">
@@ -745,11 +759,14 @@ function renderQuizTab() {
           <button type="button" class="btn btn-sm btn-outline-primary" id="ecgaOffNew"><i class="bi bi-shuffle me-1"></i>New Offline Strip</button>
         </div>
       </div>
-      <div class="ecg-wrap">${stripSvg(strip.samples, ann, { animate: shown && oq.justAnswered })}</div>
+      ${labelModeBar('data-off-lmode', lMode, false)}
+      <div class="ecg-wrap">${stripSvg(strip.samples, ann, { animate: lMode === 'full' && oq.justAnswered })}</div>
       <div class="small text-body-secondary mt-1">${
-        shown
-          ? `<span class="d-md-none"><i class="bi bi-arrows"></i> Swipe along the strip to see every label. </span>Arrows point at the key waves; brackets show exact intervals.${strip.beats.length ? ` ~${strip.beats.length * 6}/min (${rate ? `beat-to-beat ~${rate}/min` : 'irregular'}).` : ''} <button type="button" class="btn btn-link btn-sm p-0 align-baseline" id="ecgaOffMarks">Hide labels</button>`
-          : `1 small box = 0.04 s / 0.1 mV · 1 large box = 0.20 s / 0.5 mV. Read systematically: Rate → Rhythm → P waves → PR → QRS → ST/T.${a != null ? ' <button type="button" class="btn btn-link btn-sm p-0 align-baseline" id="ecgaOffMarks">Show labels on strip</button>' : ''}`
+        lMode === 'full'
+          ? `<span class="d-md-none"><i class="bi bi-arrows"></i> Swipe along the strip to see every label. </span>Full teaching labels show the diagnostic waves and exact interval brackets.${strip.beats.length ? ` ~${strip.beats.length * 6}/min (${rate ? `beat-to-beat ~${rate}/min` : 'irregular'}).` : ''}`
+          : lMode === 'guided'
+            ? `<span class="d-md-none"><i class="bi bi-arrows"></i> Swipe along the strip to inspect every wave. </span>Guided labels mark real P, QRS, T, ST waves & exact box measurements without spoiling the diagnosis.`
+            : `1 small box = 0.04 s / 0.1 mV · 1 large box = 0.20 s / 0.5 mV. Read systematically: Rate → Rhythm → P waves → PR → QRS → ST/T.`
       }</div>
       ${a == null ? renderPrimer(null) : ''}
       <p class="fw-semibold mt-3 mb-2">Which ECG finding or rhythm best matches this 10-second strip?</p>
@@ -776,25 +793,25 @@ function renderQuizTab() {
       }`;
   }
 
-  // AI Clinical Vignette Strip mode (full original functionality preserved)
+  // AI Clinical Vignette Strip mode (with accurate AI-anchored teaching labels)
   const s = academy.ai;
   const it = s.item;
   const a = s.answered;
   const head = `${modeBar}
-    <p class="small text-body-secondary">SmartMedicineLM writes a fresh USMLE clinical case and draws its exact 10-second strip on standard ECG paper. Read it systematically (rate, rhythm, P waves, PR, QRS, QT, ST & T), then choose.</p>
+    <p class="small text-body-secondary">SmartMedicineLM writes a fresh USMLE clinical case, draws its exact 10-second strip on standard ECG paper, and accurately labels every key wave and interval to guide your reading.</p>
     <div class="ecg-topics">${AI_TOPICS.map((t) => `<button type="button" class="btn btn-sm ${s.focus === t ? 'btn-primary' : 'btn-outline-secondary'}" data-topic="${escapeHtml(t)}" ${s.busy ? 'disabled' : ''}>${escapeHtml(t)}</button>`).join('')}</div>
     <div class="input-group input-group-sm my-2"><input class="form-control" id="ecgFocus" placeholder="Or type any rhythm or topic, e.g. torsades, Wellens, digoxin toxicity" value="${AI_TOPICS.includes(s.focus) ? '' : escapeHtml(s.focus)}">
       <button class="btn btn-primary" id="ecgGo" ${s.busy ? 'disabled' : ''}>${s.busy ? '<span class="spinner-border spinner-border-sm me-1"></span>Writing…' : '<i class="bi bi-stars me-1"></i>New AI Case Strip'}</button></div>
     ${s.done ? `<div class="small text-body-secondary mb-2">${s.right}/${s.done} right this AI session</div>` : ''}`;
 
   if (!it) {
-    return `${head}${s.busy ? skeleton('strip', 'Writing a clinical case and drawing its strip…') : '<div class="empty-block"><i class="bi bi-activity"></i><p class="mb-0">Choose a topic above, or tap <b>New AI Case Strip</b>.</p></div>'}`;
+    return `${head}${s.busy ? skeleton('strip', 'Writing a clinical case and drawing its labeled strip…') : '<div class="empty-block"><i class="bi bi-activity"></i><p class="mb-0">Choose a topic above, or tap <b>New AI Case Strip</b>.</p></div>'}`;
   }
 
   const strip = renderStrip(it.strip, s.seed);
   const rate = ventricularRate(strip.beats);
-  const shown = a != null && s.marks;
-  const ann = shown ? annotateStrip(strip) : null;
+  const lMode = s.labelMode || (a != null ? 'full' : 'guided');
+  const ann = annotateWithAiLabels(strip, it.strip_labels || [], { mode: lMode });
   const primer = renderPrimer(a, it.foundations);
   const steps = it.walkthrough?.length
     ? `<h3 class="section-title mt-3">Read this strip step by step</h3><div class="ecg-steps">${it.walkthrough
@@ -811,11 +828,14 @@ function renderQuizTab() {
 
   return `${head}
     ${it.vignette ? `<p class="q-stem">${escapeHtml(it.vignette)}</p>` : ''}
-    <div class="ecg-wrap">${stripSvg(strip.samples, ann, { animate: shown && s.justAnswered })}</div>
+    ${labelModeBar('data-ai-lmode', lMode, true)}
+    <div class="ecg-wrap">${stripSvg(strip.samples, ann, { animate: lMode === 'full' && s.justAnswered })}</div>
     <div class="small text-body-secondary mt-1">${
-      shown
-        ? `<span class="d-md-none"><i class="bi bi-arrows"></i> Swipe along the strip to see every label. </span>Arrows point at the waves that give the answer away; brackets underneath show the measurements.${strip.beats.length ? ` Count the spikes: ${strip.beats.length} in 10 seconds × 6 ≈ ${strip.beats.length * 6} per minute${rate ? ` (measured beat to beat: about ${rate})` : ''}.` : ''} <button type="button" class="btn btn-link btn-sm p-0 align-baseline" id="ecgMarks">Hide labels</button>`
-        : `One small box = 0.04 s and 0.1 mV; one large box = 0.20 s and 0.5 mV. Rate ≈ 300 ÷ large boxes between beats, or the QRS complexes on this 10-second strip × 6.${a != null ? ' <button type="button" class="btn btn-link btn-sm p-0 align-baseline" id="ecgMarks">Show labels on the strip</button>' : ''}`
+      lMode === 'full'
+        ? `<span class="d-md-none"><i class="bi bi-arrows"></i> Swipe along the strip to see every label. </span>AI teaching arrows point at the exact drawn waves; brackets underneath measure real intervals.${strip.beats.length ? ` Count the spikes: ${strip.beats.length} in 10 seconds × 6 ≈ ${strip.beats.length * 6}/min${rate ? ` (beat-to-beat ~${rate}/min)` : ''}.` : ''}`
+        : lMode === 'guided'
+          ? `<span class="d-md-none"><i class="bi bi-arrows"></i> Swipe along the strip to inspect every wave. </span>AI Guided Study labels mark real P, QRS, T, ST waves & exact box measurements to guide your eye without spoiling the answer (tap <b>Full AI Labels</b> anytime for full teaching cues).`
+          : `One small box = 0.04 s and 0.1 mV; one large box = 0.20 s and 0.5 mV. Rate ≈ 300 ÷ large boxes between beats, or QRS complexes on this 10-second strip × 6.`
     }</div>
     ${a == null ? primer : ''}
     <p class="fw-semibold mt-3 mb-2">${escapeHtml(it.question)}</p>
@@ -1048,16 +1068,20 @@ function wire(host) {
     pickOfflineQuiz();
     renderEcgPractice(host);
   });
-  host.querySelector('#ecgaOffMarks')?.addEventListener('click', () => {
-    academy.offline.marks = !academy.offline.marks;
-    renderEcgPractice(host);
-  });
+  host.querySelectorAll('[data-off-lmode]').forEach((b) =>
+    b.addEventListener('click', () => {
+      academy.offline.labelMode = b.dataset.offLmode;
+      academy.offline.justAnswered = false;
+      renderEcgPractice(host);
+    }),
+  );
   host.querySelectorAll('[data-off-choice]').forEach((b) =>
     b.addEventListener('click', () => {
       const oq = academy.offline;
       if (oq.answered != null || !oq.item) return;
       oq.answered = Number(b.dataset.offChoice);
       oq.justAnswered = true;
+      oq.labelMode = 'full';
       oq.done++;
       const ok = oq.answered === oq.item.correct;
       if (ok) oq.right++;
@@ -1081,7 +1105,7 @@ function wire(host) {
     }),
   );
 
-  // Tab 3B: AI Quiz controls (preserved behavior)
+  // Tab 3B: AI Quiz controls (preserved behavior + AI label mode switcher)
   host.querySelectorAll('[data-topic]').forEach((b) =>
     b.addEventListener('click', () => {
       academy.ai.focus = b.dataset.topic;
@@ -1097,16 +1121,20 @@ function wire(host) {
   host.querySelector('#ecgGo')?.addEventListener('click', go);
   host.querySelector('#ecgFocus')?.addEventListener('keydown', (e) => e.key === 'Enter' && go());
   host.querySelector('#ecgNext')?.addEventListener('click', () => fetchAiCase(host));
-  host.querySelector('#ecgMarks')?.addEventListener('click', () => {
-    academy.ai.marks = !academy.ai.marks;
-    renderEcgPractice(host);
-  });
+  host.querySelectorAll('[data-ai-lmode]').forEach((b) =>
+    b.addEventListener('click', () => {
+      academy.ai.labelMode = b.dataset.aiLmode;
+      academy.ai.justAnswered = false;
+      renderEcgPractice(host);
+    }),
+  );
   host.querySelectorAll('[data-ecg]').forEach((b) =>
     b.addEventListener('click', () => {
       const it = academy.ai.item;
       if (!it) return;
       academy.ai.answered = Number(b.dataset.ecg);
       academy.ai.justAnswered = true;
+      academy.ai.labelMode = 'full';
       academy.ai.done++;
       const ok = academy.ai.answered === it.correct;
       if (ok) academy.ai.right++;
