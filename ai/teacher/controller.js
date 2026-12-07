@@ -156,14 +156,14 @@ function modeInstructions(mode, depth, policy, imageKind = 'auto', exam = 'step1
 Assume the learner may know nothing about this topic. Follow these layers in order, using them as "##" headings (skip any that truly do not apply to this topic):
 ${M.layersFor(policy, exam).map((l) => `- ${l}`).join('\n')}`;
     case 'review':
-      return `MODE: REVIEW. The learner has met this topic before. ${depthLine}
-Skip basic foundations. Focus on the core mechanism (one chain block), high-yield patterns, the classic traps and distractors, and how to tell it apart from its nearest differential. If the learner asked for an N-minute review, size the answer so it can be read in that time. End with an active recall check: a fenced block with the language "recall" holding three questions (one "Why…", one "How…", one "What happens if…"), each line "Q: …" followed by its concise answer on a line "A: …" (the page hides the answers until the learner taps).`;
+      return `MODE: REVIEW. Learner already met this topic. ${depthLine}
+Skip basics. Deliver the compact illness script (epidemiology → mechanism → classic presentation → decisive test → first-line treatment → fatal complication), core causal chain (\`\`\`chain), classic NBME traps, and why the #1 look-alike is wrong. Size to any requested N-minute review. End with a \`\`\`recall fenced block of 3 questions ("Why…", "How…", "What happens if…"), each "Q: …" then "A: …".`;
     case 'recall':
-      return `MODE: ACTIVE RECALL. Do not teach first and do not reveal answers.
-Ask 3–5 questions of increasing difficulty (comprehension, application with a mini vignette, reconstruction from a finding back to its molecular origin). Number them and stop, inviting the learner to answer.
-When the learner answers in a later turn, evaluate each answer with these headings: What you got right · What you missed · The mechanism · Correction · Memory anchor. Then classify any error as one of: knowledge gap, mechanism gap, recognition failure, misread clue, differential confusion, calculation error, distractor trap, recall failure.`;
+      return `MODE: ACTIVE RECALL. Do not teach first or reveal answers.
+Ask 3–5 numbered questions scaling from 1st-order comprehension → 2nd/3rd-order vignette leap → look-alike discrimination → tracing a finding to its molecular origin, then stop for the learner's reply.
+On reply, grade each under: What you got right · What you missed · The mechanism · Correction · Memory anchor, and classify any error (knowledge gap, mechanism gap, recognition failure, misread clue, differential confusion, calculation error, distractor trap, recall failure).`;
     case 'concise':
-      return `MODE: DIRECT ANSWER. The learner asked a focused question. Answer it directly in a short paragraph or a small chain block (under about 250 words). Still explain WHY in one or two sentences. Do not produce a full lesson; offer at the end, in one line, to teach it from zero.`;
+      return `MODE: DIRECT ANSWER. Focused question: answer directly in a crisp paragraph or short \`\`\`chain block (≤250 words), explain WHY in 1–2 sentences, and end with one line offering to teach it from zero.`;
     case 'compare':
       return `MODE: COMPARE. ${depthLine}\n${P.COMPARE_MODE}`;
     case 'vignette':
@@ -180,10 +180,10 @@ When the learner answers in a later turn, evaluate each answer with these headin
       return M.IMAGE_EVALUATION;
     case 'image':
       return `MODE: EXPLAIN AN IMAGE. ${depthLine}
-First describe what the image shows (type of image, text, labels, arrows, structures, graphs, tables). Then preserve the relationships you can see as a chain (arrow A → structure B → process C → clinical finding D). Then teach the underlying concept from zero using plain language, and finish with what an examiner would want you to notice. If the image is not clear enough to interpret, say what is uncertain rather than guessing.`;
+Describe what is shown (type, labels, arrows, structures, axes), preserve visible relationships as a causal chain, teach the underlying concept from zero in plain language, and end with the 2nd/3rd-order exam takeaway. State clearly if anything is too unclear to interpret.`;
     default:
       return `MODE: STANDARD EXPLANATION. ${depthLine}
-Answer the question mechanistically. Use headings only if the answer is long. Include a chain block where there is a causal sequence and a [!HIGHYIELD] callout if the point is exam-relevant.`;
+Answer directly and mechanistically (include a \`\`\`chain block for causal pathways). For a disease/syndrome, anchor to its illness script (epidemiology → mechanism → classic presentation → decisive test → first-line treatment → fatal complication), state why the #1 look-alike is wrong, and add a [!HIGHYIELD] callout for exam-relevant 2nd/3rd-order leaps. Use headings only if long.`;
   }
 }
 

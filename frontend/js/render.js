@@ -6,7 +6,7 @@
 import { examShort } from './exams.js';
 import { escapeHtml } from './ui.js';
 import { validateMermaid } from './validators.js';
-import { repairSvgLayout } from './svg-layout.js';
+import { repairSvgLayout, classifyPinLabels } from './svg-layout.js';
 import { splitSentences, parseErrors, matchErrors, gradeSpot } from './spot-pure.js';
 import { HIGHLIGHT_RE, HIGHLIGHT_COLORS, extractSvg, namespaceSvgIds, SVG_PURIFY, isExternalRef, parseRecall, isReferenceText, stripCitationMarks } from './booklet-pure.js';
 import { loadMermaid } from './lazy-lib.js';
@@ -448,6 +448,7 @@ export function handleDiagramAction(btn) {
     const full = document.getElementById('diagramFull');
     full.innerHTML = '';
     const clone = svg.cloneNode(true);
+    stripIllustrationOverlays(clone);
     clone.removeAttribute('style');
     clone.style.maxWidth = 'none';
     clone.style.minWidth = 'min(1100px, 100%)';
@@ -517,6 +518,606 @@ export function extractConceptBlock(text = '') {
 
 /* ---- illustrated notes ---- */
 let svgSeq = 0;
+const SVG_NS = 'http://www.w3.org/2000/svg';
+const ILLUSTRATION_STATE_CLASSES = [
+  'svg-pin-hidden',
+  'svg-pin-revealed',
+  'svg-spot-target',
+  'svg-spot-leader',
+  'svg-spot-label',
+  'svg-spot-interactive',
+  'svg-spot-targetable',
+  'step-new',
+];
+
+/** Strips transient interactive overlays/classes from a cloned illustration SVG (for fullscreen or export). */
+function stripIllustrationOverlays(svgEl) {
+  if (!svgEl) return;
+  svgEl.querySelectorAll('.svg-pin-layer').forEach((n) => n.remove());
+  svgEl.classList.remove('svg-has-spot');
+  for (const el of svgEl.querySelectorAll('[class]')) {
+    el.classList.remove(...ILLUSTRATION_STATE_CLASSES);
+    if (!el.getAttribute('class')?.trim()) el.removeAttribute('class');
+  }
+  svgEl.querySelectorAll('g[data-step]').forEach((g) => g.setAttribute('visibility', 'visible'));
+}
+
+/** Measures an element's bounding box in the SVG's own viewBox coordinate system. */
+function svgUserBox(svg, el) {
+  try {
+    const r = el.getBoundingClientRect();
+    const inv = svg.getScreenCTM()?.inverse();
+    if (inv && (r.width || r.height)) {
+      const pt = (x, y) => {
+        const p = svg.createSVGPoint();
+        p.x = x;
+        p.y = y;
+        return p.matrixTransform(inv);
+      };
+      const a = pt(r.left, r.top);
+      const b = pt(r.right, r.bottom);
+      return { x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), w: Math.abs(b.x - a.x), h: Math.abs(b.y - a.y) };
+    }
+  } catch { /* fall through to getBBox */ }
+  try {
+    const b = el.getBBox();
+    return b && (b.width || b.height) ? { x: b.x, y: b.y, w: b.width, h: b.height } : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Converts an element-local coordinate pair into SVG viewBox coordinates. */
+function svgToCanvas(svg, el, x, y) {
+  try {
+    const sc = svg.getScreenCTM();
+    const ec = el.getScreenCTM();
+    if (sc && ec) {
+      const p = svg.createSVGPoint();
+      p.x = x;
+      p.y = y;
+      return p.matrixTransform(sc.inverse().multiply(ec));
+    }
+  } catch { /* fall back to local coords */ }
+  return { x, y };
+}
+
+/** Returns start/end points of a leader line/polyline/path in SVG viewBox coordinates. */
+function leaderEndpoints(svg, el) {
+  const tag = el.nodeName.toLowerCase();
+  if (tag === 'line') {
+    const n = (k) => parseFloat(el.getAttribute(k)) || 0;
+    return { a: svgToCanvas(svg, el, n('x1'), n('y1')), b: svgToCanvas(svg, el, n('x2'), n('y2')) };
+  }
+  if (typeof el.getTotalLength === 'function') {
+    try {
+      const len = el.getTotalLength();
+      if (len > 0) {
+        const p0 = el.getPointAtLength(0);
+        const p1 = el.getPointAtLength(len);
+        return { a: svgToCanvas(svg, el, p0.x, p0.y), b: svgToCanvas(svg, el, p1.x, p1.y) };
+      }
+    } catch { /* fall through */ }
+  }
+  if (tag === 'polyline') {
+    const nums = (el.getAttribute('points') || '').match(/-?\d*\.?\d+(?:e-?\d+)?/gi)?.map(Number) || [];
+    if (nums.length >= 4) {
+      return {
+        a: svgToCanvas(svg, el, nums[0], nums[1]),
+        b: svgToCanvas(svg, el, nums[nums.length - 2], nums[nums.length - 1]),
+      };
+    }
+  }
+  return null;
+}
+
+/** Euclidean distance from a point to a box (0 when inside). */
+function distPointToBox(pt, box) {
+  const dx = Math.max(box.x - pt.x, 0, pt.x - (box.x + box.w));
+  const dy = Math.max(box.y - pt.y, 0, pt.y - (box.y + box.h));
+  return Math.hypot(dx, dy);
+}
+
+/** Collects endpoints of stroked leader lines/paths across the SVG (excluding filled shapes and defs). */
+function findLeaderEndpoints(svg) {
+  const out = [];
+  for (const el of svg.querySelectorAll('line, path, polyline')) {
+    if (el.closest('defs, marker, .svg-pin-layer')) continue;
+    if (el.nodeName.toLowerCase() !== 'line') {
+      const fill = el.getAttribute('fill') ?? el.closest('[fill]')?.getAttribute('fill');
+      if (fill && fill !== 'none' && fill !== 'transparent') continue;
+    }
+    const ends = leaderEndpoints(svg, el);
+    if (ends) out.push({ el, ...ends });
+  }
+  return out;
+}
+
+/**
+ * Label <-> Structure hover spotlighting: links leader lines carrying data-for="<id>", their
+ * nearest <text> labels, and the matching #<id> anatomical structure so hovering or keyboard-focusing
+ * any of them subtly highlights the corresponding structure and callout.
+ */
+function wireIllustrationSpotlight(svg) {
+  if (!svg || svg.dataset.spotWired) return;
+  svg.dataset.spotWired = '1';
+  const labeled = [...svg.querySelectorAll('[data-for]')].filter((el) => !el.closest('defs, marker, .svg-pin-layer'));
+  if (!labeled.length) return;
+
+  const byId = new Map();
+  for (const node of svg.querySelectorAll('[id]')) {
+    if (!node.closest('defs, marker, .svg-pin-layer')) byId.set(node.id, node);
+  }
+  const textInfos = [...svg.querySelectorAll('text')]
+    .filter((t) => !t.closest('defs, marker, .svg-pin-layer') && t.textContent.trim())
+    .map((t) => ({ t, box: svgUserBox(svg, t) }))
+    .filter((x) => x.box);
+  const pinDots = [...svg.querySelectorAll('circle')]
+    .filter((c) => !c.closest('defs, marker, .svg-pin-layer') && (parseFloat(c.getAttribute('r')) || 0) <= 6.5)
+    .map((c) => ({ c, box: svgUserBox(svg, c) }))
+    .filter((x) => x.box);
+
+  const byTarget = new Map();
+  const entryFor = (id, target) => {
+    let e = byTarget.get(target);
+    if (!e) {
+      e = { id, target, leaders: new Set(), labels: new Set() };
+      byTarget.set(target, e);
+    }
+    return e;
+  };
+
+  for (const el of labeled) {
+    const id = el.getAttribute('data-for');
+    if (!id) continue;
+    const target = byId.get(id);
+    if (!target) continue;
+    const entry = entryFor(id, target);
+    const tag = el.nodeName.toLowerCase();
+    if (tag === 'text') {
+      entry.labels.add(el);
+      continue;
+    }
+    entry.leaders.add(el);
+    if (tag === 'g') {
+      for (const t of el.querySelectorAll('text')) if (t.textContent.trim()) entry.labels.add(t);
+    }
+    const tb = svgUserBox(svg, target);
+    const tc = tb ? { x: tb.x + tb.w / 2, y: tb.y + tb.h / 2 } : null;
+    const strokes = /^(line|path|polyline)$/.test(tag) ? [el] : [...el.querySelectorAll('line, path, polyline')];
+    for (const s of strokes) {
+      const ends = leaderEndpoints(svg, s);
+      if (!ends) continue;
+      let labelEnd = ends.a;
+      let targetEnd = ends.b;
+      if (tc) {
+        const da = Math.hypot(ends.a.x - tc.x, ends.a.y - tc.y);
+        const db = Math.hypot(ends.b.x - tc.x, ends.b.y - tc.y);
+        if (db > da) {
+          labelEnd = ends.b;
+          targetEnd = ends.a;
+        }
+      }
+      // Attach any small pin dot sitting on the target end so it glows with the leader.
+      for (const dot of pinDots) {
+        const dc = { x: dot.box.x + dot.box.w / 2, y: dot.box.y + dot.box.h / 2 };
+        if (Math.hypot(dc.x - targetEnd.x, dc.y - targetEnd.y) <= 12) entry.leaders.add(dot.c);
+      }
+      // Attach the nearest <text> label to the label end of the leader.
+      let best = null;
+      for (const ti of textInfos) {
+        const ownFor = ti.t.getAttribute('data-for');
+        if (ownFor && ownFor !== id) continue;
+        const d = distPointToBox(labelEnd, ti.box);
+        if (d <= 36 && (!best || d < best.d)) best = { d, t: ti.t };
+      }
+      if (best) entry.labels.add(best.t);
+    }
+  }
+
+  if (!byTarget.size) return;
+
+  const spotByEl = new Map();
+  for (const entry of byTarget.values()) {
+    entry.target.classList.add('svg-spot-targetable');
+    spotByEl.set(entry.target, entry);
+    for (const l of entry.leaders) {
+      l.classList.add('svg-spot-interactive');
+      spotByEl.set(l, entry);
+    }
+    for (const t of entry.labels) {
+      t.classList.add('svg-spot-interactive');
+      if (!t.hasAttribute('tabindex')) t.setAttribute('tabindex', '0');
+      spotByEl.set(t, entry);
+    }
+  }
+
+  let active = null;
+  const clear = () => {
+    if (!active) return;
+    active.target.classList.remove('svg-spot-target');
+    for (const l of active.leaders) l.classList.remove('svg-spot-leader');
+    for (const t of active.labels) {
+      t.classList.remove('svg-spot-label');
+      t._pinMask?.classList.remove('svg-pin-spotlight');
+    }
+    svg.classList.remove('svg-has-spot');
+    active = null;
+  };
+  const activate = (entry) => {
+    if (entry === active) return;
+    clear();
+    if (!entry) return;
+    active = entry;
+    svg.classList.add('svg-has-spot');
+    entry.target.classList.add('svg-spot-target');
+    for (const l of entry.leaders) l.classList.add('svg-spot-leader');
+    for (const t of entry.labels) {
+      if (t.classList.contains('svg-pin-hidden')) t._pinMask?.classList.add('svg-pin-spotlight');
+      else t.classList.add('svg-spot-label');
+    }
+  };
+
+  svg._spotByEl = spotByEl;
+  svg._setSpotlight = activate;
+  svg._clearSpotlight = clear;
+
+  const resolve = (node) => {
+    let cur = node;
+    while (cur && cur !== svg) {
+      if (cur.classList?.contains('svg-pin-mask') && cur._spotEntry) return cur._spotEntry;
+      if (spotByEl.has(cur)) return spotByEl.get(cur);
+      cur = cur.parentNode;
+    }
+    return null;
+  };
+
+  svg.addEventListener('pointerover', (e) => {
+    const entry = resolve(e.target);
+    if (entry) activate(entry);
+    else clear();
+  });
+  svg.addEventListener('pointerleave', clear);
+  svg.addEventListener('focusin', (e) => {
+    const entry = resolve(e.target);
+    if (entry) activate(entry);
+  });
+  svg.addEventListener('focusout', (e) => {
+    if (!resolve(e.relatedTarget)) clear();
+  });
+}
+
+function slugifyCaption(caption = '') {
+  return (
+    String(caption || '')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '')
+      .slice(0, 64) || 'medical-illustration'
+  );
+}
+
+function serializeCleanSvg(svg, paper) {
+  if (!svg.dataset.laidOut) {
+    try {
+      repairSvgLayout(svg, { paper });
+    } catch { /* export as drawn */ }
+  }
+  const clone = svg.cloneNode(true);
+  stripIllustrationOverlays(clone);
+  const vb = svg.viewBox?.baseVal;
+  const x = vb?.width ? vb.x : 0;
+  const y = vb?.width ? vb.y : 0;
+  const w = vb?.width || 800;
+  const h = vb?.height || 520;
+  clone.setAttribute('xmlns', SVG_NS);
+  clone.setAttribute('viewBox', `${x} ${y} ${w} ${h}`);
+  clone.setAttribute('width', String(Math.round(w)));
+  clone.setAttribute('height', String(Math.round(h)));
+  // Ensure exported plates always carry a warm archival backdrop rather than transparent ink-on-dark.
+  const hasBackdrop = [...clone.querySelectorAll('rect')].some((r) => {
+    if (r.closest('defs, marker')) return false;
+    const f = r.getAttribute('fill');
+    if (!f || f === 'none' || f === 'transparent') return false;
+    const rw = parseFloat(r.getAttribute('width')) || 0;
+    const rh = parseFloat(r.getAttribute('height')) || 0;
+    return (rw >= w * 0.9 || r.getAttribute('width') === '100%') && (rh >= h * 0.9 || r.getAttribute('height') === '100%');
+  });
+  if (!hasBackdrop) {
+    const bg = document.createElementNS(SVG_NS, 'rect');
+    bg.setAttribute('x', String(x));
+    bg.setAttribute('y', String(y));
+    bg.setAttribute('width', String(w));
+    bg.setAttribute('height', String(h));
+    bg.setAttribute('fill', paper || '#fbf6ec');
+    const anchor = [...clone.children].find((c) => !/^(title|defs|desc|metadata)$/i.test(c.nodeName));
+    clone.insertBefore(bg, anchor || null);
+  }
+  const markup = new XMLSerializer().serializeToString(clone);
+  return { markup, w, h };
+}
+
+function triggerBlobDownload(blob, filename) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  a.rel = 'noopener';
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1500);
+}
+
+function flashButtonCheck(btn) {
+  const icon = btn?.querySelector('i');
+  if (!icon) return;
+  const prev = icon.className;
+  icon.className = 'bi bi-check2';
+  btn.classList.add('is-saved');
+  setTimeout(() => {
+    icon.className = prev;
+    btn.classList.remove('is-saved');
+  }, 1400);
+}
+
+/** Exports an illustration as crisp 2x PNG (with automatic clean SVG fallback) or directly as SVG. */
+function exportIllustration(svg, caption, paper, format, btn) {
+  const slug = slugifyCaption(caption);
+  const { markup, w, h } = serializeCleanSvg(svg, paper);
+  const downloadSvg = () => {
+    triggerBlobDownload(new Blob([markup], { type: 'image/svg+xml;charset=utf-8' }), `${slug}.svg`);
+    flashButtonCheck(btn);
+  };
+  if (format === 'svg' || typeof document.createElement('canvas').getContext !== 'function') {
+    downloadSvg();
+    return;
+  }
+  const scale = Math.min(2, 3200 / Math.max(w, h, 1));
+  const cw = Math.max(1, Math.round(w * scale));
+  const ch = Math.max(1, Math.round(h * scale));
+  const svgUrl = URL.createObjectURL(new Blob([markup], { type: 'image/svg+xml;charset=utf-8' }));
+  const img = new Image();
+  img.onload = () => {
+    try {
+      const canvas = document.createElement('canvas');
+      canvas.width = cw;
+      canvas.height = ch;
+      const ctx = canvas.getContext('2d');
+      ctx.fillStyle = paper || '#fbf6ec';
+      ctx.fillRect(0, 0, cw, ch);
+      ctx.drawImage(img, 0, 0, cw, ch);
+      canvas.toBlob((blob) => {
+        URL.revokeObjectURL(svgUrl);
+        if (blob) {
+          triggerBlobDownload(blob, `${slug}.png`);
+          flashButtonCheck(btn);
+        } else {
+          downloadSvg();
+        }
+      }, 'image/png');
+    } catch {
+      URL.revokeObjectURL(svgUrl);
+      downloadSvg();
+    }
+  };
+  img.onerror = () => {
+    URL.revokeObjectURL(svgUrl);
+    downloadSvg();
+  };
+  img.src = svgUrl;
+}
+
+/** Wires Pin Test (hide/reveal labels via classifyPinLabels) and PNG/SVG export on a .diagram.netter plate. */
+function attachIllustrationStudio(host, svg, caption, paper) {
+  const pinBtn = host.querySelector('[data-illust="pin-test"]');
+  const hud = host.querySelector('.illust-pin-hud');
+  const progressEl = hud?.querySelector('.illust-pin-progress');
+  const fillEl = hud?.querySelector('.illust-pin-fill');
+  const tipEl = hud?.querySelector('.illust-pin-tip');
+  const revealBtn = hud?.querySelector('[data-illust="pin-reveal"]');
+  let pinState = null;
+
+  const updateHud = () => {
+    if (!pinState || !hud) return;
+    const { revealed, total } = pinState;
+    const done = total > 0 && revealed >= total;
+    hud.classList.toggle('is-complete', done);
+    if (progressEl) progressEl.textContent = done ? `${total}/${total} revealed ✓` : `${revealed}/${total} revealed`;
+    if (fillEl) fillEl.style.width = `${total ? Math.round((revealed / total) * 100) : 0}%`;
+    if (tipEl) tipEl.textContent = done ? 'All labels revealed — test yourself again!' : 'Tap any numbered pin to reveal · hover to spotlight';
+    if (revealBtn) revealBtn.textContent = done ? 'Hide again' : 'Reveal all';
+    if (pinBtn) {
+      pinBtn.innerHTML = `<i class="bi bi-pin-angle-fill"></i><span>Pin test</span><span class="illust-pin-chip">${revealed}/${total}</span>`;
+    }
+  };
+
+  const exitPinTest = () => {
+    if (!pinState) return;
+    svg._clearSpotlight?.();
+    pinState.layer?.remove();
+    for (const rec of pinState.items) {
+      rec.t.classList.remove('svg-pin-hidden', 'svg-pin-revealed');
+      delete rec.t._pinMask;
+    }
+    pinState = null;
+    host.classList.remove('pin-test-active');
+    if (hud) {
+      hud.hidden = true;
+      hud.classList.remove('is-complete');
+    }
+    if (pinBtn) {
+      pinBtn.classList.remove('active');
+      pinBtn.setAttribute('aria-pressed', 'false');
+      pinBtn.innerHTML = '<i class="bi bi-pin-angle"></i><span>Pin test</span>';
+    }
+  };
+
+  const revealItem = (rec) => {
+    if (!pinState || rec.revealed) return;
+    rec.revealed = true;
+    pinState.revealed++;
+    rec.t.classList.remove('svg-pin-hidden');
+    rec.t.classList.add('svg-pin-revealed');
+    rec.mask.classList.add('revealed');
+    rec.mask.classList.remove('svg-pin-spotlight');
+    rec.mask.setAttribute('aria-hidden', 'true');
+    rec.mask.removeAttribute('tabindex');
+    updateHud();
+  };
+
+  const resetAllPins = () => {
+    if (!pinState) return;
+    pinState.revealed = 0;
+    for (const rec of pinState.items) {
+      rec.revealed = false;
+      rec.t.classList.remove('svg-pin-revealed');
+      rec.t.classList.add('svg-pin-hidden');
+      rec.mask.classList.remove('revealed', 'svg-pin-spotlight');
+      rec.mask.removeAttribute('aria-hidden');
+      rec.mask.setAttribute('tabindex', '0');
+    }
+    updateHud();
+  };
+
+  const startPinTest = () => {
+    if (!svg.dataset.laidOut) {
+      try {
+        repairSvgLayout(svg, { paper });
+      } catch { /* measure as drawn */ }
+    }
+    wireIllustrationSpotlight(svg);
+    const vb = svg.viewBox?.baseVal;
+    const bounds = vb?.width ? { x: vb.x, y: vb.y, w: vb.width, h: vb.height } : { x: 0, y: 0, w: 800, h: 520 };
+    const leaderEnds = findLeaderEndpoints(svg);
+    const candidates = [...svg.querySelectorAll('text')]
+      .filter((t) => !t.closest('defs, marker, .svg-pin-layer') && t.textContent.trim() && !t.closest('[visibility="hidden"]') && t.getAttribute('display') !== 'none')
+      .map((t) => {
+        const box = svgUserBox(svg, t);
+        if (!box || (!box.w && !box.h)) return null;
+        const cs = typeof getComputedStyle === 'function' ? getComputedStyle(t) : {};
+        const fontSize = parseFloat(t.getAttribute('font-size') || cs.fontSize) || 16;
+        const fw = t.getAttribute('font-weight') || cs.fontWeight || '';
+        const bold = fw === 'bold' || fw === 'bolder' || Number(fw) >= 600;
+        const hasLeader = Boolean(svg._spotByEl?.has(t) || leaderEnds.some((L) => distPointToBox(L.a, box) <= 28 || distPointToBox(L.b, box) <= 28));
+        return { t, text: t.textContent.trim(), box, fontSize, bold, hasLeader };
+      })
+      .filter(Boolean);
+
+    const flags = classifyPinLabels(candidates, bounds);
+    const masked = candidates
+      .filter((_, i) => flags[i])
+      .sort((a, b) => Math.round(a.box.y / 36) - Math.round(b.box.y / 36) || a.box.x - b.box.x);
+
+    if (!masked.length) {
+      if (hud && progressEl && tipEl) {
+        hud.hidden = false;
+        progressEl.textContent = '0/0 labels';
+        if (fillEl) fillEl.style.width = '0%';
+        tipEl.textContent = 'No anatomical labels detected to mask on this plate.';
+        if (revealBtn) revealBtn.hidden = true;
+      }
+      return;
+    }
+    if (revealBtn) revealBtn.hidden = false;
+
+    const layer = document.createElementNS(SVG_NS, 'g');
+    layer.setAttribute('class', 'svg-pin-layer');
+    layer.setAttribute('aria-label', 'Pin test label masks');
+    const items = [];
+
+    masked.forEach((it, idx) => {
+      const padX = Math.max(6, it.fontSize * 0.42);
+      const padY = Math.max(3, it.fontSize * 0.22);
+      const w = Math.max(it.box.w + padX * 2, Math.max(34, it.fontSize * 2.1));
+      const h = Math.max(it.box.h + padY * 2, Math.max(20, it.fontSize * 1.3));
+      const cx0 = it.box.x + it.box.w / 2;
+      const cy0 = it.box.y + it.box.h / 2;
+      const x = Math.min(Math.max(cx0 - w / 2, bounds.x + 3), bounds.x + bounds.w - w - 3);
+      const y = Math.min(Math.max(cy0 - h / 2, bounds.y + 3), bounds.y + bounds.h - h - 3);
+      const rx = Math.min(11, h / 2);
+
+      const g = document.createElementNS(SVG_NS, 'g');
+      g.setAttribute('class', 'svg-pin-mask');
+      g.setAttribute('role', 'button');
+      g.setAttribute('tabindex', '0');
+      g.setAttribute('data-pin-idx', String(idx));
+      g.setAttribute('aria-label', `Reveal label ${idx + 1}`);
+
+      const rect = document.createElementNS(SVG_NS, 'rect');
+      rect.setAttribute('class', 'svg-pin-pill');
+      rect.setAttribute('x', x.toFixed(1));
+      rect.setAttribute('y', y.toFixed(1));
+      rect.setAttribute('width', w.toFixed(1));
+      rect.setAttribute('height', h.toFixed(1));
+      rect.setAttribute('rx', rx.toFixed(1));
+      rect.setAttribute('ry', rx.toFixed(1));
+
+      const num = document.createElementNS(SVG_NS, 'text');
+      num.setAttribute('class', 'svg-pin-num');
+      num.setAttribute('x', (x + w / 2).toFixed(1));
+      num.setAttribute('y', (y + h / 2).toFixed(1));
+      num.setAttribute('text-anchor', 'middle');
+      num.setAttribute('dominant-baseline', 'central');
+      num.setAttribute('font-size', Math.max(10, Math.min(13.5, h * 0.56)).toFixed(1));
+      num.textContent = String(idx + 1);
+
+      g.append(rect, num);
+      g._spotEntry = svg._spotByEl?.get(it.t) || null;
+      it.t._pinMask = g;
+      it.t.classList.add('svg-pin-hidden');
+      it.t.classList.remove('svg-pin-revealed');
+      layer.appendChild(g);
+      items.push({ t: it.t, mask: g, revealed: false });
+    });
+
+    svg.appendChild(layer);
+    pinState = { layer, items, total: items.length, revealed: 0 };
+    host.classList.add('pin-test-active');
+    if (hud) hud.hidden = false;
+    if (pinBtn) {
+      pinBtn.classList.add('active');
+      pinBtn.setAttribute('aria-pressed', 'true');
+    }
+    updateHud();
+
+    layer.addEventListener('click', (e) => {
+      const m = e.target.closest('.svg-pin-mask');
+      if (!m || !pinState) return;
+      const rec = pinState.items[Number(m.dataset.pinIdx)];
+      if (rec) revealItem(rec);
+    });
+    layer.addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter' && e.key !== ' ') return;
+      const m = e.target.closest?.('.svg-pin-mask');
+      if (!m || !pinState) return;
+      e.preventDefault();
+      const rec = pinState.items[Number(m.dataset.pinIdx)];
+      if (rec) revealItem(rec);
+    });
+  };
+
+  host.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-illust]');
+    if (!b || !host.contains(b)) return;
+    const act = b.dataset.illust;
+    if (act === 'pin-test') {
+      if (pinState) exitPinTest();
+      else startPinTest();
+    } else if (act === 'pin-exit') {
+      if (pinState) exitPinTest();
+      else if (hud) hud.hidden = true;
+    } else if (act === 'pin-reveal') {
+      if (!pinState) return;
+      if (pinState.revealed >= pinState.total) resetAllPins();
+      else for (const rec of pinState.items) revealItem(rec);
+    } else if (act === 'download') {
+      exportIllustration(svg, caption, paper, e.shiftKey ? 'svg' : 'png', b);
+    } else if (act === 'download-svg') {
+      exportIllustration(svg, caption, paper, 'svg', b);
+    }
+  });
+}
 
 /** A model-drawn illustration, sanitised: shapes, gradients and text only, nothing external. */
 function buildIllustration(src) {
@@ -548,12 +1149,12 @@ function buildIllustration(src) {
   const caption = svg.querySelector('title')?.textContent.trim() || 'Illustration';
   // Sketch-notes (handwritten labels) sit on a spiral notebook page, with a gentle pencil wobble.
   const sketch = /caveat/i.test(raw);
+  const paper = sketch ? '#fffdf6' : '#fbf6ec';
   if (sketch) {
     host.classList.add('sketch');
-    const NS = 'http://www.w3.org/2000/svg';
-    const defs = document.createElementNS(NS, 'defs');
+    const defs = document.createElementNS(SVG_NS, 'defs');
     defs.innerHTML = `<filter id="${prefix}-pencil" x="-2%" y="-2%" width="104%" height="104%"><feTurbulence type="fractalNoise" baseFrequency="0.035" numOctaves="2" seed="7" result="n"/><feDisplacementMap in="SourceGraphic" in2="n" scale="1.8" xChannelSelector="R" yChannelSelector="G"/></filter>`;
-    const g = document.createElementNS(NS, 'g');
+    const g = document.createElementNS(SVG_NS, 'g');
     g.setAttribute('filter', `url(#${prefix}-pencil)`);
     for (const child of [...svg.childNodes]) if (child.nodeName !== 'title' && child.nodeName !== 'defs') g.appendChild(child);
     svg.appendChild(defs);
@@ -561,14 +1162,34 @@ function buildIllustration(src) {
   }
   svg.setAttribute('role', 'img');
   svg.setAttribute('aria-label', caption);
-  host.innerHTML = `<div class="diagram-bar"><span><i class="bi bi-brush me-1"></i>${sketch ? 'Visual sketch-note' : 'Illustration'}</span>
-    <span><button class="btn-icon" type="button" data-diagram="expand" aria-label="Expand illustration"><i class="bi bi-arrows-fullscreen"></i></button></span></div>
+  host.innerHTML = `<div class="diagram-bar illust-bar">
+      <span class="illust-title"><span class="illust-badge"><i class="bi ${sketch ? 'bi-pencil' : 'bi-layers'}"></i> ${sketch ? 'Visual sketch-note' : 'Medical plate'}</span></span>
+      <span class="illust-actions">
+        <button class="illust-tool" type="button" data-illust="pin-test" aria-pressed="false" title="Hide labels to quiz yourself"><i class="bi bi-pin-angle"></i><span>Pin test</span></button>
+        <button class="btn-icon illust-icon" type="button" data-illust="download" aria-label="Save high-resolution PNG" title="Save high-res PNG (Shift+click for SVG)"><i class="bi bi-download"></i></button>
+        <button class="btn-icon illust-icon" type="button" data-illust="download-svg" aria-label="Download vector SVG" title="Download clean SVG"><i class="bi bi-filetype-svg"></i></button>
+        <button class="btn-icon illust-icon" type="button" data-diagram="expand" aria-label="Expand illustration" title="Full-screen view"><i class="bi bi-arrows-fullscreen"></i></button>
+      </span>
+    </div>
+    <div class="illust-pin-hud" hidden>
+      <div class="illust-pin-meta">
+        <span class="illust-pin-progress" aria-live="polite">0/0 revealed</span>
+        <span class="illust-pin-track" aria-hidden="true"><span class="illust-pin-fill"></span></span>
+        <span class="illust-pin-tip">Tap any numbered pin to reveal · hover to spotlight</span>
+      </div>
+      <div class="illust-pin-ctrls">
+        <button type="button" class="btn btn-sm btn-outline-primary" data-illust="pin-reveal">Reveal all</button>
+        <button type="button" class="btn btn-sm btn-link" data-illust="pin-exit">Exit</button>
+      </div>
+    </div>
     <div class="diagram-body"></div><div class="diagram-hint netter-hint"><i class="bi bi-arrows"></i> Swipe to see the whole drawing, or tap <i class="bi bi-arrows-fullscreen"></i></div><div class="netter-caption"></div>`;
   host.querySelector('.diagram-body').appendChild(svg);
   host.querySelector('.netter-caption').textContent = caption;
   host._source = raw;
   addStepControls(host, svg);
-  scheduleRepair(svg, sketch ? '#fffdf6' : '#fbf6ec');
+  attachIllustrationStudio(host, svg, caption, paper);
+  svg._afterRepair = () => wireIllustrationSpotlight(svg);
+  scheduleRepair(svg, paper);
   return host;
 }
 
@@ -714,19 +1335,24 @@ function addStepControls(host, svg) {
 let repairObserver = null;
 function scheduleRepair(svg, paper) {
   svg._paper = paper;
-  if (!('IntersectionObserver' in window)) return requestAnimationFrame(() => repairSvgLayout(svg, { paper }));
+  const finish = (target) => {
+    try {
+      repairSvgLayout(target, { paper: target._paper });
+    } catch (err) {
+      console.warn('Illustration layout repair failed', err);
+    }
+    try {
+      target._afterRepair?.();
+    } catch (err) {
+      console.warn('Illustration spotlight setup failed', err);
+    }
+  };
+  if (!('IntersectionObserver' in window)) return requestAnimationFrame(() => finish(svg));
   repairObserver ||= new IntersectionObserver((entries) => {
     for (const e of entries) {
       if (!e.isIntersecting) continue;
       repairObserver.unobserve(e.target);
-      const run = () => {
-        try {
-          repairSvgLayout(e.target, { paper: e.target._paper });
-        } catch (err) {
-          console.warn('Illustration layout repair failed', err);
-        }
-      };
-      (document.fonts ? document.fonts.ready : Promise.resolve()).then(() => requestAnimationFrame(run));
+      (document.fonts ? document.fonts.ready : Promise.resolve()).then(() => requestAnimationFrame(() => finish(e.target)));
     }
   });
   repairObserver.observe(svg);

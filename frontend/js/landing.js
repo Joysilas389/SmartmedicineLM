@@ -1,8 +1,9 @@
 /*
  * The public home page, shown to visitors who are not signed in. Sign in / Create account
- * open the sign-in card as a pop-up over it (account.js). Content: the problem (hyper-dense
- * USMLE material), how SmartMedicineLM teaches, what is inside, honest early-stage note,
- * real reviews only, support, and "add to home screen".
+ * open the sign-in card as a pop-up over it (account.js). Content: editorial hero with live
+ * monitor & tutor demo, interactive medical mechanism plate with Pin Test, curtain Q&A,
+ * dense-to-clear scroll unpacking, interactive ECG & PDF demos, flip cards, subjects,
+ * honest early-stage note, real reviews only, support, and "add to home screen".
  */
 import { mountMonitor } from './monitor.js';
 import { mountReviews } from './review-carousel.js';
@@ -11,7 +12,7 @@ import { shareButtonsHtml, initShare, wireShare } from './social-share.js';
 import { USMLE_SUBJECTS, CLINICAL_SUBJECTS } from './subjects.js';
 import { renderStrip, annotateStrip } from './ecg-gen.js';
 import { stripSvg } from './ecg-draw.js';
-import { escapeHtml } from './ui.js';
+import { escapeHtml, safeHref } from './ui.js';
 
 const DEMO_Q = 'A 24-year-old with type 1 diabetes has polyuria, fruity breath and deep, rapid breathing. Why is she breathing like that?';
 const DEMO_A = [
@@ -57,6 +58,103 @@ export const CURTAIN_QA = [
   },
 ];
 
+/* Interactive medical mechanism plate: Glomerular hemodynamics, RAAS compensation, and ACEi vs. NSAID pharmacology. */
+export const PLATE_STEPS = [
+  {
+    id: 'normal',
+    pill: 'Step 1 · Normal',
+    badge: 'Baseline Physiology',
+    tone: 'normal',
+    title: 'Balanced arteriolar tone sets steady glomerular filtration.',
+    summary:
+      'Prostaglandins (PGE₂/PGI₂) keep the afferent arteriole gently open while baseline efferent resistance maintains glomerular capillary pressure (P_GC ≈ 55 mmHg), pushing protein-free filtrate across podocytes into Bowman’s space.',
+    hook: 'Starling equation: GFR = K_f · (P_GC − P_BS − π_GC). About 20% of renal plasma flow is filtered each pass.',
+    metrics: [
+      { label: 'Glomerular P_GC', val: '55 mmHg', delta: 'Normal', state: 'normal' },
+      { label: 'GFR', val: '120 mL/min', delta: 'Baseline', state: 'normal' },
+      { label: 'Renal Plasma Flow', val: '600 mL/min', delta: 'Baseline', state: 'normal' },
+      { label: 'Filtration Fraction', val: '~20%', delta: 'GFR / RPF', state: 'normal' },
+    ],
+  },
+  {
+    id: 'ang2',
+    pill: 'Step 2 · Angiotensin II',
+    badge: 'RAAS Compensation',
+    tone: 'comp',
+    title: 'Efferent constriction pinches the exit to defend GFR.',
+    summary:
+      'In volume depletion, the macula densa and JGA trigger renin → angiotensin II, which preferentially constricts the efferent arteriole (AT₁ receptors). Back-pressure (P_GC) climbs to preserve GFR even as total renal blood flow falls.',
+    hook: 'Garden-hose rule: squeezing the exit nozzle raises pressure inside the tuft (↑ P_GC → preserved/↑ GFR, ↓ RPF, ↑↑ FF).',
+    metrics: [
+      { label: 'Glomerular P_GC', val: '↑↑ High', delta: 'Back-pressure', state: 'comp' },
+      { label: 'GFR', val: 'Preserved / ↑', delta: 'Defended', state: 'normal' },
+      { label: 'Renal Plasma Flow', val: '↓ Reduced', delta: 'Higher resistance', state: 'path' },
+      { label: 'Filtration Fraction', val: '↑↑ >28%', delta: 'GFR / ↓RPF', state: 'comp' },
+    ],
+  },
+  {
+    id: 'drugs',
+    pill: 'Step 3 · ACEi vs. NSAID',
+    badge: 'Pharmacology Trap',
+    tone: 'mech',
+    title: 'Opposite ends of the glomerulus explain both drug effects.',
+    summary:
+      'ACE inhibitors/ARBs block Ang II to dilate the efferent arteriole (↓ P_GC, ↓ hyperfiltration, renoprotective in diabetes). NSAIDs block PGE₂ to constrict the afferent arteriole (↓ inflow → ↓ RPF & ↓ GFR, risking prerenal AKI).',
+    hook: 'USMLE classic: avoid ACEi in bilateral renal artery stenosis (efferent tone is all that sustains GFR) and avoid NSAIDs in dry patients.',
+    metrics: [
+      { label: 'Glomerular P_GC', val: '↓ Lowered', delta: 'Decompressed', state: 'mech' },
+      { label: 'GFR', val: '↓ Drops', delta: 'Both ACEi & NSAID', state: 'path' },
+      { label: 'Renal Plasma Flow', val: '↑ ACEi · ↓ NSAID', delta: 'Opposite inflow', state: 'mech' },
+      { label: 'Filtration Fraction', val: '↓ ACEi · ↔ NSAID', delta: 'Key differentiator', state: 'comp' },
+    ],
+  },
+];
+
+export const PLATE_PINS = [
+  {
+    n: 1,
+    name: 'Afferent Arteriole',
+    short: 'Dilated by PGE₂ · constricted by NSAIDs',
+    pearl: 'Brings arterial blood into the glomerulus. Prostaglandins keep it open during low perfusion; NSAIDs block PGE₂ and clamp inflow.',
+    tone: 'path',
+  },
+  {
+    n: 2,
+    name: 'Glomerular Capillary Tuft',
+    short: 'Hydrostatic pressure (P_GC) drives GFR',
+    pearl: 'High-pressure fenestrated capillary bed. Upstream afferent dilation or downstream efferent constriction raises P_GC.',
+    tone: 'mech',
+  },
+  {
+    n: 3,
+    name: 'Podocyte Barrier & Space',
+    short: 'Size + negative charge filter',
+    pearl: 'Fenestrated endothelium, negatively charged GBM, and podocyte foot processes repel albumin; effacement causes nephrotic proteinuria.',
+    tone: 'normal',
+  },
+  {
+    n: 4,
+    name: 'Macula Densa & JGA',
+    short: 'Senses low NaCl → releases renin',
+    pearl: 'Distal tubule chemoreceptors detect low NaCl delivery and signal JG cells on the afferent wall to secrete renin, activating RAAS.',
+    tone: 'comp',
+  },
+  {
+    n: 5,
+    name: 'Efferent Arteriole',
+    short: 'Ang II constricts · ACEi/ARB dilates',
+    pearl: 'Rich in AT₁ receptors. Constriction defends GFR in hypovolemia; ACEi/ARB dilation reduces intraglomerular pressure in diabetic nephropathy.',
+    tone: 'comp',
+  },
+  {
+    n: 6,
+    name: 'Proximal Tubule (PCT)',
+    short: 'Receives GFR · reabsorbs 65% Na⁺/H₂O',
+    pearl: 'Brush-border epithelium immediately reabsorbs all filtered glucose/amino acids and most Na⁺, HCO₃⁻, and water.',
+    tone: 'normal',
+  },
+];
+
 /* Dense → clear: the same facts, first as a review book crams them, then as SmartMedicineLM teaches them. */
 export const DENSE = 'SIADH: ↑ADH (ectopic SCLC, CNS dz, drugs: SSRIs, carbamazepine, cyclophosphamide) → ↑H₂O reabs (V2, AQP2) → euvolemic hypoNa⁺, ↓Sosm, Uosm >100, UNa⁺ >40; Tx: fluid restrict, NaCl, demeclocycline/vaptans; rapid Na⁺ correction → ODS.';
 export const CLEAR = [
@@ -66,54 +164,427 @@ export const CLEAR = [
   ['bi-cup-straw', 'The urine stays concentrated, because the kidney is still holding water back.'],
   ['bi-shield-exclamation', 'Treat by limiting water. Raise sodium slowly, or the brain\'s myelin can be damaged (osmotic demyelination).'],
 ];
+
 /* Flip cards: tap to test yourself (active recall in miniature). */
 export const FLIPS = [
-  { q: 'Why do ACE inhibitors cause a dry cough?', a: 'ACE also breaks down bradykinin. With ACE blocked, bradykinin builds up in the airways and irritates them.' },
-  { q: 'Why do people with cirrhosis bruise and bleed easily?', a: 'The liver makes most clotting factors; a scarred liver makes fewer. A swollen spleen also traps platelets.' },
-  { q: 'Why can a pulmonary embolism lower oxygen with a clear chest X-ray?', a: 'The clot blocks blood flow, so air and blood no longer meet in the right places (V/Q mismatch). The lung tissue itself still looks normal.' },
+  { tag: 'Pharmacology', q: 'Why do ACE inhibitors cause a dry cough?', a: 'ACE also breaks down bradykinin. With ACE blocked, bradykinin builds up in the airways and irritates them.' },
+  { tag: 'Hepatology', q: 'Why do people with cirrhosis bruise and bleed easily?', a: 'The liver makes most clotting factors; a scarred liver makes fewer. A swollen spleen also traps platelets.' },
+  { tag: 'Pulmonology', q: 'Why can a pulmonary embolism lower oxygen with a clear chest X-ray?', a: 'The clot blocks blood flow, so air and blood no longer meet in the right places (V/Q mismatch). The lung tissue itself still looks normal.' },
 ];
 
+const FEATURES = [
+  ['bi-mortarboard', 'Lessons at your level', 'From "never heard of it" to exam week, always anchored in normal physiology first.'],
+  ['bi-journal-richtext', 'Illustrated notes', 'Hand-drawn or textbook-style plates and printable pages when words are not enough.'],
+  ['bi-ui-checks', 'Vignettes and questions', 'USMLE-style cases with every distractor dismantled and tied back to mechanism.'],
+  ['bi-stack', 'Flashcards that adapt', 'Spaced repetition brings each card back right before it fades—even offline.'],
+  ['bi-activity', 'ECG & physiology lab', 'Annotated rhythm strips, pressure–volume loops, and blood-gas drills you can manipulate.'],
+  ['bi-journal-check', 'Sources you can verify', 'Every claim links to the exact page of your uploaded PDF or a trusted clinical reference.'],
+];
+
+const DISCLAIMER_ITEMS = [
+  [
+    'bi-puzzle',
+    'A companion to your question bank, not a replacement.',
+    'SmartMedicineLM is for medical students who want to really understand a topic. Its questions and cases are written by AI, so keep testing yourself with an established question bank written and checked by physicians.',
+  ],
+  [
+    'bi-mortarboard',
+    'For education only.',
+    'SmartMedicineLM helps you learn and revise. It is not medical advice and must not be used to diagnose or treat real patients.',
+  ],
+  [
+    'bi-exclamation-triangle',
+    'AI can make mistakes.',
+    'Answers are generated by AI and may be incomplete, out of date or wrong. Check important facts against your textbooks, guidelines and the cited sources, and use "Report an error" when you find one.',
+  ],
+  [
+    'bi-shield-check',
+    'Not affiliated.',
+    'SmartMedicineLM is independent. It is not affiliated with or endorsed by the USMLE program (FSMB and NBME), UWorld or any other question bank or publisher. USMLE is a registered trademark of the FSMB and NBME.',
+  ],
+  [
+    'bi-file-earmark-check',
+    'Answers from your own sources.',
+    'When it teaches from your library, answers come from your documents and show the page, so you can check every point. Mistakes are much rarer this way, but still possible. The AI can misread a passage, and a book can be out of date.',
+  ],
+  [
+    'bi-lock',
+    'Your materials stay yours.',
+    'The original file stays on your device. When you are signed in, the text read from it is saved to your private account so your library works on your other devices, and only the passages needed to answer you are sent to the AI. It is never shown to other learners. Upload only content you have the right to use.',
+  ],
+];
+
+function renderNephronPlateSvg() {
+  return `<svg class="plate-svg step-normal" id="plateSvg" viewBox="0 0 820 440" role="img" aria-labelledby="plateSvgTitle plateSvgDesc">
+    <title id="plateSvgTitle">Interactive Glomerular Hemodynamics and Nephron Filtration Plate</title>
+    <desc id="plateSvgDesc">An anatomical diagram of the renal corpuscle showing the afferent arteriole, glomerular capillary tuft, Bowman's capsule and podocytes, juxtaglomerular apparatus, efferent arteriole, and proximal convoluted tubule across normal physiology, angiotensin II compensation, and ACE inhibitor versus NSAID pharmacology.</desc>
+    <defs>
+      <pattern id="plGrid" width="24" height="24" patternUnits="userSpaceOnUse">
+        <path d="M24 0H0V24" fill="none" stroke="var(--pl-grid)" stroke-width="1"/>
+      </pattern>
+      <linearGradient id="plArtGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+        <stop offset="0%" stop-color="#c2456f"/>
+        <stop offset="55%" stop-color="#d65a81"/>
+        <stop offset="100%" stop-color="#b53860"/>
+      </linearGradient>
+      <linearGradient id="plEffGrad" x1="100%" y1="0%" x2="0%" y2="0%">
+        <stop offset="0%" stop-color="#9b3c6c"/>
+        <stop offset="100%" stop-color="#6b4498"/>
+      </linearGradient>
+      <radialGradient id="plBowmanGrad" cx="46%" cy="50%" r="56%">
+        <stop offset="0%" stop-color="var(--pl-space-in)"/>
+        <stop offset="100%" stop-color="var(--pl-space-out)"/>
+      </radialGradient>
+      <radialGradient id="plTuftGlow" cx="50%" cy="50%" r="50%">
+        <stop offset="0%" stop-color="var(--pl-glow-c)" stop-opacity="0.34"/>
+        <stop offset="100%" stop-color="var(--pl-glow-c)" stop-opacity="0"/>
+      </radialGradient>
+      <linearGradient id="plPctGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+        <stop offset="0%" stop-color="var(--pl-pct-a)"/>
+        <stop offset="100%" stop-color="var(--pl-pct-b)"/>
+      </linearGradient>
+      <marker id="plArrowBlue" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+        <path d="M1 1.5 L8.5 5 L1 8.5 Z" fill="var(--sm-anchor)"/>
+      </marker>
+      <marker id="plArrowBlood" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="5.5" markerHeight="5.5" orient="auto">
+        <path d="M1 1.5 L8.5 5 L1 8.5 Z" fill="#fff"/>
+      </marker>
+    </defs>
+
+    <!-- Archival medical plate backdrop -->
+    <rect x="0" y="0" width="820" height="440" fill="var(--pl-bg)"/>
+    <rect x="0" y="0" width="820" height="440" fill="url(#plGrid)" opacity="0.65"/>
+    <text x="18" y="24" class="pl-plate-code">PLATE 04 · RENAL CORPUSCLE &amp; HEMODYNAMICS</text>
+    <text x="802" y="24" text-anchor="end" class="pl-plate-code pl-plate-mode" id="plateSvgMode">STEP 1 · NORMAL</text>
+
+    <!-- Subtle pressure halo behind glomerular tuft (intensifies under Ang II) -->
+    <circle cx="366" cy="220" r="96" fill="url(#plTuftGlow)" class="pl-pressure-halo"/>
+
+    <!-- ===== PROXIMAL CONVOLUTED TUBULE (Urinary Pole -> Right) ===== -->
+    <g class="pl-pct-group">
+      <!-- Outer tubular basement membrane & cuboidal wall -->
+      <path d="M 468 188 C 514 188, 536 196, 552 224 C 566 248, 580 264, 608 264" fill="none" stroke="var(--pl-wall-stroke)" stroke-width="56" stroke-linecap="round"/>
+      <path d="M 468 188 C 514 188, 536 196, 552 224 C 566 248, 580 264, 608 264" fill="none" stroke="url(#plPctGrad)" stroke-width="48" stroke-linecap="round"/>
+      <!-- Brush border / filtrate lumen -->
+      <path d="M 464 188 C 514 188, 536 196, 552 224 C 566 248, 580 264, 608 264" fill="none" stroke="var(--pl-space-in)" stroke-width="22" stroke-linecap="round"/>
+      <!-- Animated filtrate stream -->
+      <path d="M 454 202 C 498 192, 530 198, 550 225 C 566 247, 582 263, 606 264" fill="none" stroke="var(--sm-anchor)" stroke-width="2.5" stroke-dasharray="6 9" stroke-linecap="round" class="pl-flow-filtrate" marker-end="url(#plArrowBlue)"/>
+      <!-- Cuboidal cell nuclei cues along PCT wall -->
+      <circle cx="516" cy="176" r="3" fill="var(--pl-nucleus)" opacity="0.65"/>
+      <circle cx="545" cy="192" r="3" fill="var(--pl-nucleus)" opacity="0.65"/>
+      <circle cx="572" cy="226" r="3" fill="var(--pl-nucleus)" opacity="0.65"/>
+      <circle cx="506" cy="212" r="3" fill="var(--pl-nucleus)" opacity="0.65"/>
+      <circle cx="534" cy="240" r="3" fill="var(--pl-nucleus)" opacity="0.65"/>
+      <circle cx="564" cy="272" r="3" fill="var(--pl-nucleus)" opacity="0.65"/>
+    </g>
+
+    <!-- ===== BOWMAN'S CAPSULE (Parietal Wall + Bowman's Space) ===== -->
+    <g class="pl-bowman-group">
+      <!-- Outer parietal epithelium shell (open on vascular pole left & urinary pole right) -->
+      <path d="M 278 158 A 108 108 0 0 1 474 168 L 474 214 A 108 108 0 0 1 278 282 C 266 258, 266 182, 278 158 Z" fill="url(#plBowmanGrad)" stroke="var(--pl-wall-stroke)" stroke-width="10" stroke-linejoin="round"/>
+      <!-- Inner parietal membrane hairline -->
+      <path d="M 284 162 A 100 100 0 0 1 467 172" fill="none" stroke="var(--pl-wall-inner)" stroke-width="2" stroke-dasharray="3 5" opacity="0.7"/>
+      <path d="M 469 216 A 100 100 0 0 1 284 278" fill="none" stroke="var(--pl-wall-inner)" stroke-width="2" stroke-dasharray="3 5" opacity="0.7"/>
+      <!-- Parietal squamous nuclei -->
+      <ellipse cx="332" cy="117" rx="5.5" ry="2.2" transform="rotate(-14 332 117)" fill="var(--pl-nucleus)" opacity="0.55"/>
+      <ellipse cx="394" cy="114" rx="5.5" ry="2.2" transform="rotate(8 394 114)" fill="var(--pl-nucleus)" opacity="0.55"/>
+      <ellipse cx="445" cy="136" rx="5.5" ry="2.2" transform="rotate(34 445 136)" fill="var(--pl-nucleus)" opacity="0.55"/>
+      <ellipse cx="442" cy="304" rx="5.5" ry="2.2" transform="rotate(-34 442 304)" fill="var(--pl-nucleus)" opacity="0.55"/>
+      <ellipse cx="384" cy="326" rx="5.5" ry="2.2" transform="rotate(-6 384 326)" fill="var(--pl-nucleus)" opacity="0.55"/>
+      <ellipse cx="326" cy="318" rx="5.5" ry="2.2" transform="rotate(18 326 318)" fill="var(--pl-nucleus)" opacity="0.55"/>
+    </g>
+
+    <!-- ===== AFFERENT ARTERIOLE (Upper-Left Inflow) ===== -->
+    <g class="pl-aff-group">
+      <!-- Outer smooth-muscle vessel wall -->
+      <path d="M 206 116 C 232 126, 256 146, 294 182" fill="none" stroke="var(--pl-vessel-wall)" stroke-width="28" stroke-linecap="round" class="pl-aff-wall"/>
+      <!-- Arterial blood lumen (constricts visually in Step 3 NSAID highlight) -->
+      <path d="M 206 116 C 232 126, 256 146, 294 182" fill="none" stroke="url(#plArtGrad)" stroke-width="19" stroke-linecap="round" class="pl-aff-lumen"/>
+      <!-- Animated inflow direction indicator -->
+      <path d="M 212 119 C 236 129, 256 146, 276 165" fill="none" stroke="rgba(255,255,255,0.85)" stroke-width="2.2" stroke-dasharray="5 8" stroke-linecap="round" class="pl-flow-blood" marker-end="url(#plArrowBlood)"/>
+      <!-- Step 3 NSAID afferent clamp indicator -->
+      <g class="pl-nsaid-badge">
+        <circle cx="240" cy="140" r="18" fill="none" stroke="var(--sm-red)" stroke-width="2.5" stroke-dasharray="4 3"/>
+        <rect x="213" y="90" width="90" height="20" rx="10" fill="var(--sm-red)"/>
+        <text x="258" y="103.5" text-anchor="middle" class="pl-pill-txt">NSAID: ↓PGE₂</text>
+      </g>
+    </g>
+
+    <!-- ===== EFFERENT ARTERIOLE (Lower-Left Outflow) ===== -->
+    <g class="pl-eff-group">
+      <!-- Outer smooth-muscle vessel wall -->
+      <path d="M 294 256 C 258 292, 232 312, 206 322" fill="none" stroke="var(--pl-vessel-wall)" stroke-width="24" stroke-linecap="round" class="pl-eff-wall"/>
+      <!-- Efferent lumen (pinches visibly in Step 2 Ang II; dilates in Step 3 ACEi) -->
+      <path d="M 294 256 C 258 292, 232 312, 206 322" fill="none" stroke="url(#plEffGrad)" stroke-width="15" stroke-linecap="round" class="pl-eff-lumen"/>
+      <!-- Animated outflow indicator -->
+      <path d="M 278 272 C 254 295, 234 310, 214 318" fill="none" stroke="rgba(255,255,255,0.82)" stroke-width="2" stroke-dasharray="5 8" stroke-linecap="round" class="pl-flow-blood" marker-end="url(#plArrowBlood)"/>
+      <!-- Step 2 Angiotensin II constriction cuff -->
+      <g class="pl-ang2-cuff">
+        <ellipse cx="246" cy="296" rx="18" ry="12" transform="rotate(-38 246 296)" fill="none" stroke="var(--sm-amber)" stroke-width="3"/>
+        <rect x="208" y="330" width="112" height="21" rx="10.5" fill="var(--sm-amber)"/>
+        <text x="264" y="344" text-anchor="middle" class="pl-pill-txt">Ang II · AT₁ Pinch</text>
+      </g>
+      <!-- Step 3 ACEi / ARB dilation halo -->
+      <g class="pl-acei-halo">
+        <ellipse cx="246" cy="296" rx="22" ry="16" transform="rotate(-38 246 296)" fill="none" stroke="var(--sm-hema)" stroke-width="2.5" stroke-dasharray="5 3"/>
+        <rect x="208" y="330" width="116" height="21" rx="10.5" fill="var(--sm-hema)"/>
+        <text x="266" y="344" text-anchor="middle" class="pl-pill-txt">ACEi/ARB · Dilates</text>
+      </g>
+    </g>
+
+    <!-- ===== MACULA DENSA & JUXTAGLOMERULAR APPARATUS (Vascular Pole Cleft) ===== -->
+    <g class="pl-jga-group">
+      <!-- Distal tubule cross-section with tall columnar macula densa cells -->
+      <rect x="218" y="198" width="46" height="44" rx="16" fill="var(--pl-jga-bg)" stroke="var(--sm-amber)" stroke-width="2"/>
+      <line x1="234" y1="201" x2="234" y2="239" stroke="var(--sm-amber)" stroke-width="1.2" opacity="0.55"/>
+      <line x1="248" y1="201" x2="248" y2="239" stroke="var(--sm-amber)" stroke-width="1.2" opacity="0.55"/>
+      <circle cx="226" cy="220" r="3" fill="var(--sm-amber)"/>
+      <circle cx="241" cy="220" r="3" fill="var(--sm-amber)"/>
+      <circle cx="255" cy="220" r="3" fill="var(--sm-amber)"/>
+      <!-- JG renin granules pulse on afferent side -->
+      <circle cx="268" cy="184" r="3.2" fill="var(--sm-amber)" class="pl-renin-dot"/>
+      <circle cx="274" cy="191" r="2.6" fill="var(--sm-amber)" class="pl-renin-dot"/>
+    </g>
+
+    <!-- ===== GLOMERULAR CAPILLARY TUFT & PODOCYTE WRAPPING ===== -->
+    <g class="pl-tuft-group">
+      <!-- Deep back capillary loops -->
+      <path d="M 290 184 C 314 140, 386 138, 404 176 C 420 210, 396 274, 344 282 C 304 288, 290 258, 294 252" fill="none" stroke="#a63158" stroke-width="17" stroke-linecap="round"/>
+      <!-- Mid capillary loops -->
+      <path d="M 294 186 C 324 162, 368 158, 386 196 C 402 230, 364 268, 326 254 C 296 244, 302 200, 336 186 C 368 172, 412 194, 412 224 C 412 258, 356 292, 294 254" fill="none" stroke="url(#plArtGrad)" stroke-width="15" stroke-linecap="round" stroke-linejoin="round" class="pl-tuft-loops"/>
+      <!-- Specular vascular sheen -->
+      <path d="M 304 178 C 330 156, 372 154, 390 182" fill="none" stroke="rgba(255,255,255,0.34)" stroke-width="3.2" stroke-linecap="round"/>
+      <path d="M 318 222 C 336 206, 376 204, 394 226" fill="none" stroke="rgba(255,255,255,0.28)" stroke-width="2.8" stroke-linecap="round"/>
+      <!-- Podocyte visceral foot-process wrap accents -->
+      <path d="M 326 144 C 362 134, 406 150, 418 188" fill="none" stroke="var(--sm-green)" stroke-width="3" stroke-dasharray="3 5" stroke-linecap="round" opacity="0.85"/>
+      <path d="M 418 238 C 408 278, 362 296, 324 284" fill="none" stroke="var(--sm-green)" stroke-width="3" stroke-dasharray="3 5" stroke-linecap="round" opacity="0.85"/>
+
+      <!-- Outward Starling Filtration Arrows (Tuft -> Bowman's Space) -->
+      <g class="pl-filtrate-arrows">
+        <path d="M 398 164 L 424 148" stroke="var(--sm-anchor)" stroke-width="2.4" stroke-linecap="round" marker-end="url(#plArrowBlue)"/>
+        <path d="M 416 218 L 448 214" stroke="var(--sm-anchor)" stroke-width="2.4" stroke-linecap="round" marker-end="url(#plArrowBlue)"/>
+        <path d="M 398 272 L 424 288" stroke="var(--sm-anchor)" stroke-width="2.4" stroke-linecap="round" marker-end="url(#plArrowBlue)"/>
+      </g>
+
+      <!-- Live Intraglomerular Pressure Chip centered in tuft -->
+      <g class="pl-pgc-chip" transform="translate(356, 220)">
+        <rect x="-34" y="-14" width="68" height="28" rx="14" fill="var(--pl-chip-bg)" stroke="var(--pl-chip-border)" stroke-width="1.5"/>
+        <text x="0" y="4" text-anchor="middle" class="pl-pgc-txt" id="platePgcChip">P_GC 55</text>
+      </g>
+    </g>
+
+    <!-- ===== NON-OVERLAPPING LEADER LINES (with subtle halo stroke) ===== -->
+    <g class="pl-leaders" fill="none" stroke-linecap="round" stroke-linejoin="round">
+      <!-- 1: Afferent -->
+      <polyline points="206,74 224,74 244,142" class="pl-leader-halo"/>
+      <polyline points="206,74 224,74 244,142" class="pl-leader" data-pin-line="1"/>
+      <!-- 4: JGA -->
+      <polyline points="206,220 242,220" class="pl-leader-halo"/>
+      <polyline points="206,220 242,220" class="pl-leader" data-pin-line="4"/>
+      <!-- 5: Efferent -->
+      <polyline points="206,364 224,364 244,296" class="pl-leader-halo"/>
+      <polyline points="206,364 224,364 244,296" class="pl-leader" data-pin-line="5"/>
+      <!-- 2: Glomerular Tuft -->
+      <polyline points="614,74 422,74 360,158" class="pl-leader-halo"/>
+      <polyline points="614,74 422,74 360,158" class="pl-leader" data-pin-line="2"/>
+      <!-- 3: Bowman's Space & Podocytes -->
+      <polyline points="614,174 452,174" class="pl-leader-halo"/>
+      <polyline points="614,174 452,174" class="pl-leader" data-pin-line="3"/>
+      <!-- 6: PCT -->
+      <polyline points="614,344 550,344 550,256" class="pl-leader-halo"/>
+      <polyline points="614,344 550,344 550,256" class="pl-leader" data-pin-line="6"/>
+    </g>
+
+    <!-- ===== CALLOUT LABEL CARDS (hidden in Pin Test until pin is revealed) ===== -->
+    <g class="pl-labels">
+      ${[
+        [1, 16, 46, 'Afferent Arteriole', 'PGE₂ dilates · NSAID clamps'],
+        [4, 16, 192, 'Macula Densa & JGA', 'Low NaCl → renin release'],
+        [5, 16, 336, 'Efferent Arteriole', 'Ang II pinches · ACEi dilates'],
+        [2, 614, 46, 'Glomerular Tuft', 'P_GC drives filtration'],
+        [3, 614, 146, 'Podocyte Barrier', 'Repels albumin · forms filtrate'],
+        [6, 614, 316, 'Proximal Tubule', 'Receives GFR · 65% Na⁺/H₂O'],
+      ]
+        .map(
+          ([n, x, y, title, sub]) => `<g class="pl-label-card" data-pin-card="${n}" role="button" tabindex="0" aria-label="Pin ${n}: inspect anatomical structure" transform="translate(${x}, ${y})">
+        <rect x="0" y="0" width="190" height="56" rx="12" class="pl-card-bg"/>
+        <text x="12" y="23" class="pl-card-title">${n}. ${title}</text>
+        <text x="12" y="42" class="pl-card-sub">${sub}</text>
+        <text x="95" y="33" text-anchor="middle" class="pl-card-mask-hint">Pin ${n} · Tap to reveal</text>
+      </g>`,
+        )
+        .join('')}
+    </g>
+
+    <!-- ===== INTERACTIVE NUMBERED ANATOMICAL PINS (1–6) ===== -->
+    <g class="pl-pins">
+      ${[
+        [1, 244, 142],
+        [2, 360, 158],
+        [3, 452, 174],
+        [4, 242, 220],
+        [5, 244, 296],
+        [6, 550, 256],
+      ]
+        .map(
+          ([n, cx, cy]) => `<g class="pl-pin" data-pin="${n}" role="button" tabindex="0" aria-label="Pin ${n}: inspect anatomical structure" transform="translate(${cx}, ${cy})">
+        <circle r="15" class="pl-pin-pulse"/>
+        <circle r="11.5" class="pl-pin-dot"/>
+        <text y="4" text-anchor="middle" class="pl-pin-num">${n}</text>
+      </g>`,
+        )
+        .join('')}
+    </g>
+
+    <!-- Semantic legend strip along bottom edge -->
+    <g transform="translate(18, 418)" class="pl-legend">
+      <circle cx="6" cy="-4" r="4" fill="var(--sm-green)"/><text x="15" y="0">Normal / Barrier</text>
+      <circle cx="122" cy="-4" r="4" fill="var(--sm-hema)"/><text x="131" y="0">Mechanism / ACEi</text>
+      <circle cx="246" cy="-4" r="4" fill="var(--sm-amber)"/><text x="255" y="0">RAAS Compensation</text>
+      <circle cx="384" cy="-4" r="4" fill="var(--sm-eosin)"/><text x="393" y="0">Vascular / Pathology</text>
+    </g>
+  </svg>`;
+}
+
 export function renderLanding(el, { onAuth, donate = null } = {}) {
+  const safeDonate = safeHref(donate);
   el.classList.add('landing');
   el.innerHTML = `
   <header class="ld-head" id="ldHead">
     <a class="ld-brand" href="#top" aria-label="SmartMedicineLM">
       <img src="assets/icons/icon.svg" width="30" height="30" alt=""><span class="wm">SmartMedicine<span class="lm">LM</span></span></a>
-    <nav class="ld-links" aria-label="Page sections"><a href="#try">Try it</a><a href="#why">Why</a><a href="#how">How it works</a><a href="#subjects">Step 1 · 2 · 3</a><a href="#reviews">Reviews</a></nav>
+    <nav class="ld-links" aria-label="Page sections">
+      <a href="#plate">Interactive plate</a>
+      <a href="#try">Try it</a>
+      <a href="#why">Why</a>
+      <a href="#how">How it works</a>
+      <a href="#subjects">Step 1 · 2 · 3</a>
+      <a href="#reviews">Reviews</a>
+    </nav>
     <div class="ld-head-actions">
-      <a class="ld-support ${donate ? '' : 'd-none'}" data-donate href="${escapeHtml(donate || '#')}" target="_blank" rel="noopener noreferrer" title="Support SmartMedicineLM"><i class="bi bi-heart-fill"></i><span>Support</span></a>
+      <a class="ld-support ${safeDonate ? '' : 'd-none'}" data-donate href="${escapeHtml(safeDonate || '#')}" target="_blank" rel="noopener noreferrer" title="Support SmartMedicineLM"><i class="bi bi-heart-fill"></i><span>Support</span></a>
       <button class="btn btn-sm ld-ghost" type="button" data-auth="login">Sign in</button>
       <button class="btn btn-sm btn-primary ld-cta-sm" type="button" data-auth="signup">Get started</button>
     </div>
+    <span class="ld-head-progress" aria-hidden="true"></span>
   </header>
 
   <main class="ld" id="top">
     <section class="ld-hero">
       <div class="ld-hero-copy">
-        <span class="ld-pill reveal"><span class="dot"></span>Early access. Tell us what to fix</span>
-        <div class="ld-steps-pills reveal" aria-label="Exams covered"><span>USMLE Step 1</span><span>Step 2 CK</span><span>Step 3</span></div>
+        <div class="ld-eyebrow reveal">
+          <span class="ld-pill"><span class="dot"></span>Early access · Built with medical students</span>
+        </div>
         <h1 class="reveal">Understand it first.<br><span class="ld-grad">The memorising gets easier.</span></h1>
-        <p class="ld-lead reveal">USMLE review books squeeze a whole lecture into one line. SmartMedicineLM unpacks it. Upload your notes or review book pages and it explains each topic from the basics, using <em>your</em> material, with a diagram when words aren't enough.</p>
+        <p class="ld-lead reveal">USMLE review books squeeze a whole lecture into one line. SmartMedicineLM unpacks it from first principles—using <em>your</em> notes and PDFs, with interactive diagrams when words aren't enough.</p>
+        <div class="ld-trust-strip reveal" aria-label="Exams and platform highlights">
+          <span><i class="bi bi-mortarboard-fill"></i> Step 1</span>
+          <span class="sep" aria-hidden="true">·</span>
+          <span>Step 2 CK</span>
+          <span class="sep" aria-hidden="true">·</span>
+          <span>Step 3</span>
+          <span class="sep" aria-hidden="true">·</span>
+          <span class="accent"><i class="bi bi-wifi-off"></i> Free &amp; Offline-First</span>
+        </div>
         <div class="ld-ctas reveal">
           <button class="btn btn-primary btn-lg" type="button" data-auth="signup">Create free account <i class="bi bi-arrow-right ms-1"></i></button>
           <button class="btn btn-lg ld-ghost" type="button" data-auth="login">Sign in</button>
+          <a class="ld-jump" href="#plate">Explore interactive diagram <i class="bi bi-arrow-down-short"></i></a>
         </div>
         <div class="ld-pulse" id="ldPulse" hidden aria-live="polite"></div>
-        <div class="ld-meta reveal"><span><i class="bi bi-phone"></i> Android &amp; iPhone</span><span><i class="bi bi-laptop"></i> Computer</span><span><i class="bi bi-wifi-off"></i> Flashcards offline</span>
-          <button class="ld-install" type="button" data-install><i class="bi bi-plus-square"></i> Add to Home Screen</button></div>
+        <div class="ld-meta reveal">
+          <span><i class="bi bi-phone"></i> Android &amp; iPhone</span>
+          <span><i class="bi bi-laptop"></i> Desktop</span>
+          <span><i class="bi bi-journal-check"></i> Page-level citations</span>
+          <button class="ld-install" type="button" data-install><i class="bi bi-plus-square"></i> Add to Home Screen</button>
+        </div>
       </div>
+
       <div class="ld-hero-art reveal">
-        <div class="ld-monitor" id="ldMonitor"></div>
-        <div class="ld-demo" aria-label="Example of SmartMedicineLM teaching">
-          <div class="ld-demo-bar"><span></span><span></span><span></span><b>SmartMedicineLM</b></div>
-          <div class="ld-demo-body" id="ldDemo"></div>
+        <div class="ld-workstation">
+          <div class="ld-monitor" id="ldMonitor"></div>
+          <div class="ld-demo" aria-label="Example of SmartMedicineLM teaching">
+            <div class="ld-demo-bar">
+              <span></span><span></span><span></span>
+              <b>SmartMedicineLM · First-Principles Tutor</b>
+              <em>Step 1</em>
+            </div>
+            <div class="ld-demo-body" id="ldDemo"></div>
+          </div>
         </div>
       </div>
     </section>
 
+    <div class="ld-band">
+      <section class="ld-section ld-plate" id="plate" aria-labelledby="plateTitle">
+        <div class="ld-section-head">
+          <div>
+            <div class="ld-kicker reveal">Interactive medical plate</div>
+            <h2 class="reveal wipe" id="plateTitle">See the mechanism move, then <span class="ld-mark">test yourself</span>.</h2>
+          </div>
+          <p class="ld-section-sub reveal">Switch states to watch intraglomerular pressure respond in real time—or hide the labels to run a 6-pin active-recall drill right on the diagram.</p>
+        </div>
+
+        <div class="plate-shell reveal" id="plateStage">
+          <div class="plate-toolbar">
+            <div class="plate-steps" role="tablist" aria-label="Glomerular hemodynamic states">
+              ${PLATE_STEPS.map(
+                (s, idx) => `<button type="button" role="tab" class="plate-step-btn${idx === 0 ? ' active' : ''}" data-plate-step="${idx}" aria-selected="${idx === 0}">${s.pill}</button>`,
+              ).join('')}
+            </div>
+            <button type="button" class="plate-pin-toggle" id="platePinToggle" aria-pressed="false">
+              <i class="bi bi-eye-slash"></i><span>Hide Labels (Pin Test)</span>
+            </button>
+          </div>
+
+          <div class="plate-canvas-wrap">
+            ${renderNephronPlateSvg()}
+          </div>
+
+          <div class="plate-pin-bar" id="platePinBar" aria-label="Anatomical pins">
+            <div class="plate-pin-bar-head">
+              <span class="plate-pin-prompt" id="platePinPrompt"><i class="bi bi-pin-map"></i> Tap any pin (1–6) on the plate or below to inspect its physiology</span>
+              <span class="plate-pin-score" id="platePinScore" hidden>0 / 6 checked</span>
+            </div>
+            <div class="plate-pin-chips">
+              ${PLATE_PINS.map(
+                (p) => `<button type="button" class="plate-pin-chip" data-pin-btn="${p.n}"><span class="n">${p.n}</span><span class="lbl">${p.name}</span></button>`,
+              ).join('')}
+            </div>
+            <div class="plate-pin-inspector" id="platePinInspector" hidden aria-live="polite"></div>
+          </div>
+
+          <div class="plate-telemetry" id="plateTelemetry" aria-live="polite">
+            ${PLATE_STEPS[0].metrics
+              .map(
+                (m) => `<div class="plate-metric state-${m.state}"><small>${m.label}</small><b>${m.val}</b><span>${m.delta}</span></div>`,
+              )
+              .join('')}
+          </div>
+
+          <div class="plate-caption" id="plateCaption" aria-live="polite">
+            <div class="plate-caption-main">
+              <span class="plate-tone-badge tone-${PLATE_STEPS[0].tone}">${PLATE_STEPS[0].badge}</span>
+              <h3>${PLATE_STEPS[0].title}</h3>
+              <p>${PLATE_STEPS[0].summary}</p>
+            </div>
+            <div class="plate-caption-side">
+              <div class="plate-hook"><i class="bi bi-lightning-charge-fill"></i><span>${PLATE_STEPS[0].hook}</span></div>
+              <button type="button" class="btn btn-sm btn-primary plate-cta" data-auth="signup">Study with interactive diagrams <i class="bi bi-arrow-right ms-1"></i></button>
+            </div>
+          </div>
+        </div>
+      </section>
+    </div>
+
     <section class="ld-section ld-qa" id="try" aria-labelledby="qaTitle">
-      <div class="ld-kicker reveal">Try one</div>
-      <h2 class="reveal wipe" id="qaTitle">Have a guess. Then we'll show you <span class="ld-mark">why</span>.</h2>
+      <div class="ld-section-head">
+        <div>
+          <div class="ld-kicker reveal">Try one</div>
+          <h2 class="reveal wipe" id="qaTitle">Have a guess. Then we'll show you <span class="ld-mark">why</span>.</h2>
+        </div>
+        <p class="ld-section-sub reveal">Every answer starts with a clinical puzzle, gives your brain a moment to retrieve, and then traces the exact causal chain.</p>
+      </div>
       <div class="qa-stage reveal" id="qaStage" aria-live="polite">
         <div class="qa-card">
           <div class="qa-top"><span class="qa-tag" id="qaTag"></span><span class="qa-count" id="qaCount"></span></div>
@@ -131,25 +602,33 @@ export function renderLanding(el, { onAuth, donate = null } = {}) {
           </div>
         </div>
       </div>
-      <p class="qa-note reveal"><i class="bi bi-puzzle"></i> <b>Use it alongside your question bank.</b> Learn the topic here, then go and test yourself there.</p>
+      <p class="qa-note reveal"><i class="bi bi-puzzle"></i> <b>Use it alongside your question bank.</b> Learn the mechanism here, then go test yourself under timed exam conditions.</p>
     </section>
 
-    <section class="ld-section ld-why" id="why">
-      <div class="ld-kicker reveal">The problem</div>
-      <h2 class="reveal wipe">Review books are great for revising.<br>They're hard to learn from.</h2>
-      <div class="ld-cards">
-        <article class="ld-card reveal"><i class="bi bi-layers-half"></i><h3>Brings your sources together</h3><p>Upload your notes, PDFs and review books. Ask a question and you get one explanation drawn from all of them, with the page each point came from.</p></article>
-        <article class="ld-card reveal"><i class="bi bi-shield-check"></i><h3>You decide what it reads</h3><p>Keep it to your own files, or let it check trusted references when your notes don't cover something. Either way, it shows where each point comes from.</p></article>
-        <article class="ld-card reveal"><i class="bi bi-diagram-3"></i><h3>Starts from the basics</h3><p>Each topic begins with how the body normally works, then what goes wrong. Once the reason makes sense, the facts are much easier to keep.</p></article>
-        <article class="ld-card reveal"><i class="bi bi-lightbulb"></i><h3>Pictures for the hard topics</h3><p>Acid–base, pressure–volume loops, receptor signalling, immune cascades. The topics that are hard to picture come with diagrams and models you can move.</p></article>
-      </div>
-    </section>
+    <div class="ld-band">
+      <section class="ld-section ld-why" id="why">
+        <div class="ld-section-head">
+          <div>
+            <div class="ld-kicker reveal">The problem</div>
+            <h2 class="reveal wipe">Review books are great for revising.<br>They're hard to learn from.</h2>
+          </div>
+          <p class="ld-section-sub reveal">Built for the gap between dense bullet lists and genuine bedside understanding.</p>
+        </div>
+        <div class="ld-cards">
+          <article class="ld-card reveal"><span class="ld-card-num" aria-hidden="true">01</span><i class="bi bi-layers-half"></i><h3>Brings your sources together</h3><p>Upload your notes, PDFs and review books. Ask a question and get one unified explanation drawn from all of them, with the exact page each point came from.</p></article>
+          <article class="ld-card reveal"><span class="ld-card-num" aria-hidden="true">02</span><i class="bi bi-shield-check"></i><h3>You decide what it reads</h3><p>Lock it strictly to your own files, or let it check trusted medical references when your notes leave a gap. Either way, every claim shows its source.</p></article>
+          <article class="ld-card reveal"><span class="ld-card-num" aria-hidden="true">03</span><i class="bi bi-diagram-3"></i><h3>Starts from the basics</h3><p>Each topic begins with normal physiology, then shows what breaks in disease. Once the causal chain clicks, high-yield facts stick without brute-force cramming.</p></article>
+          <article class="ld-card reveal"><span class="ld-card-num" aria-hidden="true">04</span><i class="bi bi-lightbulb"></i><h3>Pictures for the hard topics</h3><p>Acid–base, pressure–volume loops, receptor signalling, immune cascades. The topics that are hardest to picture arrive with crisp interactive diagrams.</p></article>
+        </div>
+      </section>
+    </div>
 
     <section class="ld-dense" id="dense" aria-labelledby="denseTitle">
       <div class="dense-sticky">
         <div class="ld-section dense-inner">
           <div class="ld-kicker">Same topic, two ways</div>
           <h2 id="denseTitle">One line from a review book, <span class="ld-grad">unpacked</span>.</h2>
+          <div class="dense-progress" aria-hidden="true"><span>Review book cram</span><i><b></b></i><span>First-principles clarity</span></div>
           <div class="dense-stage">
             <p class="dense-block" aria-label="The same topic as a review book crams it">${DENSE}</p>
             <ol class="clear-list" aria-label="The same topic as SmartMedicineLM teaches it">${CLEAR.map(([i, t], k) => `<li style="--k:${k}"><i class="bi ${i}"></i><span>${t}</span></li>`).join('')}</ol>
@@ -159,134 +638,188 @@ export function renderLanding(el, { onAuth, donate = null } = {}) {
       </div>
     </section>
 
-    <section class="ld-section ld-how" id="how">
-      <div class="ld-kicker reveal">How it works</div>
-      <h2 class="reveal wipe">How students use it</h2>
-      <ol class="ld-steps">
-        <li class="reveal"><span class="ld-step-n">1</span><div><h3>Understand</h3><p>Ask a question or paste a vignette. You get a lesson that starts from the basics, with notes and diagrams.</p></div></li>
-        <li class="reveal"><span class="ld-step-n">2</span><div><h3>Connect</h3><p>Your concept map shows how topics link across systems, and which ones you're still shaky on.</p></div></li>
-        <li class="reveal"><span class="ld-step-n">3</span><div><h3>Recall</h3><p>Flashcards, quick recall questions and USMLE-style blocks bring it back just before you'd forget it.</p></div></li>
-      </ol>
-      <svg class="ld-steps-line" viewBox="0 0 1000 60" preserveAspectRatio="none" aria-hidden="true"><path d="M0 40 L330 40 L350 40 L362 10 L374 54 L386 40 L660 40 L680 40 L692 10 L704 54 L716 40 L1000 40"/></svg>
-    </section>
+    <div class="ld-band">
+      <section class="ld-section ld-how" id="how">
+        <div class="ld-section-head">
+          <div>
+            <div class="ld-kicker reveal">How it works</div>
+            <h2 class="reveal wipe">Three steps from confusion to exam recall</h2>
+          </div>
+          <p class="ld-section-sub reveal">One calm workflow that moves you from first-principles understanding to durable retrieval.</p>
+        </div>
+        <ol class="ld-steps">
+          <li class="reveal"><span class="ld-step-n">1</span><div><h3>Understand</h3><p>Ask a question or paste a vignette. You get a structured lesson from normal physiology to pathology, with diagrams and page citations.</p></div></li>
+          <li class="reveal"><span class="ld-step-n">2</span><div><h3>Connect</h3><p>Your knowledge graph links mechanisms across organ systems and spotlights the exact prerequisites that still feel shaky.</p></div></li>
+          <li class="reveal"><span class="ld-step-n">3</span><div><h3>Recall</h3><p>Adaptive flashcards, rapid recall drills, and USMLE-style cases resurface concepts right before you would forget them.</p></div></li>
+        </ol>
+        <svg class="ld-steps-line" viewBox="0 0 1000 44" preserveAspectRatio="none" aria-hidden="true"><path d="M0 28 L325 28 L345 28 L357 6 L369 40 L381 28 L655 28 L675 28 L687 6 L699 40 L711 28 L1000 28"/></svg>
+      </section>
+    </div>
 
     <section class="ld-section ld-ecgdemo" id="ecgdemo" aria-labelledby="ecgTitle">
-      <div class="ld-kicker reveal">ECG practice</div>
-      <h2 class="reveal wipe" id="ecgTitle">Tap the strip to see <span class="ld-mark">what to look for</span>.</h2>
+      <div class="ld-section-head">
+        <div>
+          <div class="ld-kicker reveal">ECG practice</div>
+          <h2 class="reveal wipe" id="ecgTitle">Tap the strip to see <span class="ld-mark">what to look for</span>.</h2>
+        </div>
+        <p class="ld-section-sub reveal">Every rhythm strip is synthesized for its clinical case—with teaching calipers and arrows that point straight to the diagnostic waves.</p>
+      </div>
       <button type="button" class="ecgdemo-card reveal" id="ecgDemo" aria-pressed="false" aria-label="Show the teaching labels on this ECG strip">
         <span class="ecgdemo-svg" id="ecgDemoSvg"></span>
         <span class="ecgdemo-cta"><i class="bi bi-hand-index-thumb"></i> <span id="ecgDemoText">Tap to add the labels</span></span>
       </button>
-      <p class="qa-note reveal">In ECG practice, each strip is drawn for its case. After you answer, arrows show you exactly which waves gave it away.</p>
     </section>
 
-    <section class="ld-section ld-pdfx" id="pdfx" aria-labelledby="pdfxTitle">
-      <div class="ld-kicker reveal">Your PDFs</div>
-      <h2 class="reveal wipe" id="pdfxTitle">Stuck on a line? <span class="ld-mark">Highlight&nbsp;it.</span></h2>
-      <div class="pdfx reveal" id="pdfxDemo" aria-label="Animation: a sentence in a PDF is highlighted and explained">
-        <div class="pdfx-page" aria-hidden="true">
-          <div class="pdfx-run">Renal physiology · p. 112</div>
-          <div class="pdfx-h">Glomerular filtration</div>
-          <p>Filtration depends on the pressure inside the glomerular capillaries. Two arterioles set that pressure: one bringing blood in, one taking it out.</p>
-          <p><span class="pdfx-hl">Efferent arteriole constriction raises GFR but lowers renal plasma flow.</span> The filtration fraction rises.</p>
-          <p class="pdfx-dim">Afferent constriction lowers both. NSAIDs and ACE inhibitors act on opposite ends of this system.</p>
-          <div class="pdfx-dock"><span class="pdfx-pill"><i class="bi bi-lightbulb"></i> Explain</span><span class="pdfx-inks"><i></i><i></i><i></i></span></div>
-          <span class="pdfx-finger"><i class="bi bi-hand-index-thumb-fill"></i></span>
+    <div class="ld-band">
+      <section class="ld-section ld-pdfx" id="pdfx" aria-labelledby="pdfxTitle">
+        <div class="ld-section-head">
+          <div>
+            <div class="ld-kicker reveal">Your PDFs</div>
+            <h2 class="reveal wipe" id="pdfxTitle">Stuck on a line? <span class="ld-mark">Highlight&nbsp;it.</span></h2>
+          </div>
+          <p class="ld-section-sub reveal">Open any PDF in your Library, swipe through pages, and select any sentence you don't follow. The explanation stays grounded in the exact page you're reading.</p>
         </div>
-        <div class="pdfx-card">
-          <div class="pdfx-card-h"><i class="bi bi-lightbulb"></i> Explain</div>
-          <p class="pdfx-l">Picture the glomerulus as a hose with a tap on the way out.</p>
-          <p class="pdfx-l">Tighten the exit (the efferent arteriole) and pressure builds inside, so more fluid is pushed through the filter. <b>GFR goes up.</b></p>
-          <p class="pdfx-l">But less blood gets through overall, so <b>renal plasma flow falls.</b></p>
-          <p class="pdfx-l pdfx-y">Exam link: angiotensin II squeezes the efferent arteriole, which is how it protects GFR when a patient is dry.</p>
+        <div class="pdfx reveal" id="pdfxDemo" aria-label="Animation: a sentence in a PDF is highlighted and explained">
+          <div class="pdfx-page" aria-hidden="true">
+            <div class="pdfx-run">Renal physiology · p. 112</div>
+            <div class="pdfx-h">Glomerular filtration</div>
+            <p>Filtration depends on the pressure inside the glomerular capillaries. Two arterioles set that pressure: one bringing blood in, one taking it out.</p>
+            <p><span class="pdfx-hl">Efferent arteriole constriction raises GFR but lowers renal plasma flow.</span> The filtration fraction rises.</p>
+            <p class="pdfx-dim">Afferent constriction lowers both. NSAIDs and ACE inhibitors act on opposite ends of this system.</p>
+            <div class="pdfx-dock"><span class="pdfx-pill"><i class="bi bi-lightbulb"></i> Explain</span><span class="pdfx-inks"><i></i><i></i><i></i></span></div>
+            <span class="pdfx-finger"><i class="bi bi-hand-index-thumb-fill"></i></span>
+          </div>
+          <div class="pdfx-card">
+            <div class="pdfx-card-h"><i class="bi bi-lightbulb"></i> Explain · Grounded in p. 112</div>
+            <p class="pdfx-l">Picture the glomerulus as a hose with a tap on the way out.</p>
+            <p class="pdfx-l">Tighten the exit (the efferent arteriole) and pressure builds inside, so more fluid is pushed through the filter. <b>GFR goes up.</b></p>
+            <p class="pdfx-l">But less blood gets through overall, so <b>renal plasma flow falls.</b></p>
+            <p class="pdfx-l pdfx-y">Exam link: angiotensin II squeezes the efferent arteriole, which is how it protects GFR when a patient is dry.</p>
+          </div>
         </div>
-      </div>
-      <p class="qa-note reveal">Open any PDF in your Library, swipe through the pages, and select anything you don't follow. The explanation uses the page you're on.</p>
-    </section>
+      </section>
+    </div>
 
     <section class="ld-section ld-flips" id="flips" aria-labelledby="flipTitle">
-      <div class="ld-kicker reveal">Quick quiz</div>
-      <h2 class="reveal wipe" id="flipTitle">Answer in your head, then <span class="ld-mark">tap to check</span>.</h2>
-      <div class="flip-row">${FLIPS.map((f, k) => `<button type="button" class="flip reveal" aria-pressed="false" style="--k:${k}"><span class="flip-in"><span class="flip-face front"><small>Question ${k + 1}</small><b>${f.q}</b><em><i class="bi bi-arrow-repeat"></i> Tap to flip</em></span><span class="flip-face back"><small>Answer</small><span>${f.a}</span><em><i class="bi bi-arrow-repeat"></i> Tap to flip back</em></span></span></button>`).join('')}</div>
+      <div class="ld-section-head">
+        <div>
+          <div class="ld-kicker reveal">Quick active recall</div>
+          <h2 class="reveal wipe" id="flipTitle">Answer in your head, then <span class="ld-mark">tap to check</span>.</h2>
+        </div>
+        <p class="ld-section-sub reveal">Mini spaced-repetition flashcards—built around the "why" instead of bare keyword matching.</p>
+      </div>
+      <div class="flip-row">${FLIPS.map((f, k) => `<button type="button" class="flip reveal" aria-pressed="false" style="--k:${k}"><span class="flip-in"><span class="flip-face front"><small>${f.tag || `Question ${k + 1}`}</small><b>${f.q}</b><em><i class="bi bi-arrow-repeat"></i> Tap to flip</em></span><span class="flip-face back"><small>Mechanism</small><span>${f.a}</span><em><i class="bi bi-arrow-repeat"></i> Tap to flip back</em></span></span></button>`).join('')}</div>
     </section>
 
-    <section class="ld-section ld-inside" id="inside">
-      <div class="ld-kicker reveal">What's inside</div>
-      <h2 class="reveal wipe">What you get</h2>
-      <div class="ld-grid">
-        ${[
-          ['bi-mortarboard', 'Lessons at your level', 'From "never heard of it" to exam week.'],
-          ['bi-journal-richtext', 'Illustrated notes', 'Hand-drawn or textbook-style pages you can print.'],
-          ['bi-ui-checks', 'Vignettes and questions', 'Exam-style questions, with every option explained.'],
-          ['bi-stack', 'Flashcards that adapt', 'Each card comes back when you\'re about to forget it.'],
-          ['bi-activity', 'ECG and physiology lab', 'Rhythm strips, pressure–volume loops and blood gases to practise on.'],
-          ['bi-journal-check', 'Sources you can check', 'Each point links to your page or a trusted reference.'],
-        ]
-          .map(([i, t, d]) => `<div class="ld-feature reveal"><i class="bi ${i}"></i><div><h3>${t}</h3><p>${d}</p></div></div>`)
-          .join('')}
-      </div>
-    </section>
+    <div class="ld-band">
+      <section class="ld-section ld-inside" id="inside">
+        <div class="ld-section-head">
+          <div>
+            <div class="ld-kicker reveal">What's inside</div>
+            <h2 class="reveal wipe">Everything you need for deep study</h2>
+          </div>
+          <p class="ld-section-sub reveal">From your first pass through physiology to rapid exam-week consolidation.</p>
+        </div>
+        <div class="ld-grid">
+          ${FEATURES.map(([i, t, d]) => `<div class="ld-feature reveal"><i class="bi ${i}"></i><div><h3>${t}</h3><p>${d}</p></div></div>`).join('')}
+        </div>
+      </section>
+    </div>
 
     <section class="ld-section ld-subjects" id="subjects">
-      <div class="ld-kicker reveal">Step 1, Step 2 CK, Step 3</div>
-      <h2 class="reveal wipe">Whichever Step you're on</h2>
-      <div class="ld-exams">
-        <article class="ld-exam reveal"><b>Step 1</b><p>The basic science behind disease, by subject and by organ system.</p></article>
-        <article class="ld-exam reveal"><b>Step 2 CK</b><p>Diagnosis, next best step and management, with the science behind them.</p></article>
-        <article class="ld-exam reveal"><b>Step 3</b><p>Looking after patients over time, from follow-up to prognosis.</p></article>
+      <div class="ld-section-head">
+        <div>
+          <div class="ld-kicker reveal">Step 1, Step 2 CK, Step 3</div>
+          <h2 class="reveal wipe">Whichever Step you're on</h2>
+        </div>
+        <p class="ld-section-sub reveal">Organised the same way your question bank groups subjects and clinical disciplines.</p>
       </div>
-      <p class="ld-subjects-lead reveal">Subjects are grouped the same way your question bank groups them.</p>
-      <div class="ld-subject-group reveal"><b>Step 1</b><div class="ld-subject-chips">${USMLE_SUBJECTS.map((s) => `<span>${s}</span>`).join('')}</div></div>
-      <div class="ld-subject-group reveal"><b>Step 2 CK and Step 3</b><div class="ld-subject-chips">${CLINICAL_SUBJECTS.map((s) => `<span>${s}</span>`).join('')}</div></div>
+      <div class="ld-exams">
+        <article class="ld-exam reveal"><span class="ld-exam-tag">Pre-clinical</span><b>Step 1</b><p>The basic science behind disease, by foundational subject and organ system.</p></article>
+        <article class="ld-exam reveal"><span class="ld-exam-tag">Clerkships</span><b>Step 2 CK</b><p>Diagnosis, best initial test, and next-best management—tied back to mechanism.</p></article>
+        <article class="ld-exam reveal"><span class="ld-exam-tag">Residency</span><b>Step 3</b><p>Longitudinal patient care, disposition, follow-up, and clinical prognosis.</p></article>
+      </div>
+      <div class="ld-subject-panel reveal">
+        <div class="ld-subject-group"><b>Step 1 · Foundational Sciences</b><div class="ld-subject-chips">${USMLE_SUBJECTS.map((s) => `<span>${s}</span>`).join('')}</div></div>
+        <div class="ld-subject-group"><b>Step 2 CK &amp; Step 3 · Clinical Disciplines</b><div class="ld-subject-chips">${CLINICAL_SUBJECTS.map((s) => `<span>${s}</span>`).join('')}</div></div>
+      </div>
     </section>
 
     <section class="ld-section ld-early reveal">
       <div class="ld-early-card">
-        <i class="bi bi-stars"></i>
-        <div><h2>It's early days</h2>
-          <p>SmartMedicineLM is new and changes every week. We read every suggestion, bug report and review, and they decide what we build next. Try it, then tell us what's missing.</p>
-          <button class="btn btn-primary" type="button" data-auth="signup">Join and tell us</button></div>
+        <span class="ld-early-ico" aria-hidden="true"><i class="bi bi-stars"></i></span>
+        <div>
+          <h2>It's early days — help shape it</h2>
+          <p>SmartMedicineLM is new and improves every week. We read every suggestion, bug report, and student review—and they directly decide what we build next.</p>
+          <button class="btn btn-primary" type="button" data-auth="signup">Join free and tell us <i class="bi bi-arrow-right ms-1"></i></button>
+        </div>
       </div>
     </section>
 
-    <section class="ld-section ld-reviews" id="reviews">
-      <div class="ld-kicker reveal">From learners</div>
-      <h2 class="reveal wipe">What students say</h2>
-      <div id="ldReviews"></div>
-    </section>
+    <div class="ld-band">
+      <section class="ld-section ld-reviews" id="reviews">
+        <div class="ld-section-head">
+          <div>
+            <div class="ld-kicker reveal">From learners</div>
+            <h2 class="reveal wipe">What students say</h2>
+          </div>
+          <p class="ld-section-sub reveal">Only real, verified reviews from learners using SmartMedicineLM—never invented testimonials.</p>
+        </div>
+        <div id="ldReviews"></div>
+      </section>
+    </div>
 
-    <section class="ld-section ld-support ${donate ? '' : 'd-none'}" id="support" data-donate-section>
+    <section class="ld-section ld-support ${safeDonate ? '' : 'd-none'}" id="support" data-donate-section>
       <div class="ld-support-card reveal">
         <span class="ld-heart" aria-hidden="true"><i class="bi bi-heart-fill"></i></span>
-        <div><h2>Help keep it free</h2><p>SmartMedicineLM is free to use. Donations cover the running costs of the lessons, questions and drawings. Any amount helps, by mobile money or card.</p>
-          <a class="btn btn-light" data-donate href="${escapeHtml(donate || '#')}" target="_blank" rel="noopener noreferrer"><i class="bi bi-heart me-1"></i>Support SmartMedicineLM</a></div>
+        <div>
+          <h2>Help keep it free for every student</h2>
+          <p>SmartMedicineLM is free to use. Donations cover the running costs of lessons, questions, and medical illustrations. Any amount helps, by mobile money or card.</p>
+          <a class="btn btn-light" data-donate href="${escapeHtml(safeDonate || '#')}" target="_blank" rel="noopener noreferrer"><i class="bi bi-heart me-1"></i>Support SmartMedicineLM</a>
+        </div>
       </div>
     </section>
 
     <section class="ld-section ld-final reveal">
-      <h2>Stop memorising what you don't understand.</h2>
-      <div class="ld-ctas center"><button class="btn btn-primary btn-lg" type="button" data-auth="signup">Create free account</button>
-        <button class="btn btn-lg ld-ghost" type="button" data-install><i class="bi bi-plus-square me-1"></i>Add to Home Screen</button></div>
-      <div class="ld-share"><p>Share it with your study group</p>${shareButtonsHtml()}</div>
+      <div class="ld-final-card">
+        <div class="ld-kicker">Start today</div>
+        <h2>Stop memorising what you don't understand.</h2>
+        <p class="ld-final-sub">Free account, offline flashcards, and page-grounded explanations from your own study library.</p>
+        <div class="ld-ctas center">
+          <button class="btn btn-primary btn-lg" type="button" data-auth="signup">Create free account <i class="bi bi-arrow-right ms-1"></i></button>
+          <button class="btn btn-lg ld-ghost" type="button" data-install><i class="bi bi-plus-square me-1"></i>Add to Home Screen</button>
+        </div>
+        <div class="ld-share"><p>Share it with your study group</p>${shareButtonsHtml()}</div>
+      </div>
     </section>
 
     <section class="ld-section ld-disclaimer-box reveal" id="disclaimer" aria-labelledby="disclaimerTitle">
-      <div class="ld-note"><i class="bi bi-info-circle"></i><div>
-        <h2 id="disclaimerTitle">Please read</h2>
-        <ul>
-          <li><b>A companion to your question bank, not a replacement.</b> SmartMedicineLM is for medical students who want to really understand a topic. Its questions and cases are written by AI, so keep testing yourself with an established question bank written and checked by physicians.</li>
-          <li><b>For education only.</b> SmartMedicineLM helps you learn and revise. It is not medical advice and must not be used to diagnose or treat real patients.</li>
-          <li><b>AI can make mistakes.</b> Answers are generated by AI and may be incomplete, out of date or wrong. Check important facts against your textbooks, guidelines and the cited sources, and use "Report an error" when you find one.</li>
-          <li><b>Not affiliated.</b> SmartMedicineLM is independent. It is not affiliated with or endorsed by the USMLE program (FSMB and NBME), UWorld or any other question bank or publisher. USMLE is a registered trademark of the FSMB and NBME.</li>
-          <li><b>Answers from your own sources.</b> When it teaches from your library, answers come from your documents and show the page, so you can check every point. Mistakes are much rarer this way, but still possible. The AI can misread a passage, and a book can be out of date.</li>
-          <li><b>Your materials stay yours.</b> The original file stays on your device. When you are signed in, the text read from it is saved to your private account so your library works on your other devices, and only the passages needed to answer you are sent to the AI. It is never shown to other learners. Upload only content you have the right to use.</li>
-        </ul></div></div>
+      <div class="ld-note">
+        <div class="ld-note-head">
+          <i class="bi bi-info-circle"></i>
+          <div>
+            <h2 id="disclaimerTitle">Please read before studying</h2>
+            <p>Clear boundaries on how SmartMedicineLM fits alongside your textbooks, question bank, and clinical training.</p>
+          </div>
+        </div>
+        <ul class="ld-note-grid">
+          ${DISCLAIMER_ITEMS.map(
+            ([icon, title, body]) => `<li><i class="bi ${icon}" aria-hidden="true"></i><div><b>${title}</b> <span>${body}</span></div></li>`,
+          ).join('')}
+        </ul>
+      </div>
     </section>
   </main>
 
   <footer class="ld-foot">
     <div><b class="wm">SmartMedicine<span class="lm">LM</span></b> · medicine, explained from the basics</div>
-    <div class="ld-foot-links"><a href="#why">Why</a><a href="#how">How it works</a><a data-donate class="${donate ? '' : 'd-none'}" href="${escapeHtml(donate || '#')}" target="_blank" rel="noopener noreferrer">Support</a><button type="button" data-auth="login">Sign in</button></div>
+    <div class="ld-foot-links">
+      <a href="#plate">Interactive plate</a>
+      <a href="#why">Why</a>
+      <a href="#how">How it works</a>
+      <a data-donate class="${safeDonate ? '' : 'd-none'}" href="${escapeHtml(safeDonate || '#')}" target="_blank" rel="noopener noreferrer">Support</a>
+      <button type="button" data-auth="login">Sign in</button>
+    </div>
     <p class="ld-disclaimer">A study companion to use alongside your question bank. Not medical advice. AI answers can be wrong, so check them against trusted sources. Not affiliated with the USMLE program, NBME, FSMB or UWorld. <a href="#disclaimer">Full disclaimer</a></p>
     <p class="ld-copy">© <span data-year>${new Date().getFullYear()}</span> SmartMedicineLM. All rights reserved.</p>
   </footer>`;
@@ -309,9 +842,15 @@ export function renderLanding(el, { onAuth, donate = null } = {}) {
     }
   });
 
-  // header shadow on scroll
+  // header shadow + scroll progress hairline
   const head = el.querySelector('#ldHead');
-  el.addEventListener('scroll', () => head.classList.toggle('scrolled', el.scrollTop > 8), { passive: true });
+  const syncHead = () => {
+    head.classList.toggle('scrolled', el.scrollTop > 8);
+    const max = Math.max(1, el.scrollHeight - el.clientHeight);
+    head.style.setProperty('--scroll-p', Math.min(1, Math.max(0, el.scrollTop / max)).toFixed(4));
+  };
+  el.addEventListener('scroll', syncHead, { passive: true });
+  syncHead();
 
   // reveal on scroll
   const still = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
@@ -323,11 +862,11 @@ export function renderLanding(el, { onAuth, donate = null } = {}) {
         es.forEach((e) => {
           if (!e.isIntersecting) return;
           const sibs = [...e.target.parentElement.children].filter((c) => c.classList.contains('reveal'));
-          e.target.style.transitionDelay = `${Math.min(5, Math.max(0, sibs.indexOf(e.target))) * 70}ms`;
+          e.target.style.transitionDelay = `${Math.min(5, Math.max(0, sibs.indexOf(e.target))) * 65}ms`;
           e.target.classList.add('in');
           io.unobserve(e.target);
         }),
-      { root: el, threshold: 0.12, rootMargin: '0px 0px -40px 0px' },
+      { root: el, threshold: 0.1, rootMargin: '0px 0px -36px 0px' },
     );
     items.forEach((x) => io.observe(x));
   }
@@ -349,14 +888,19 @@ export function renderLanding(el, { onAuth, donate = null } = {}) {
       monitor.setRate(72 + Math.round(p * 38));
       monitor.setAF(p > 0.55 && r.bottom > 0);
     };
-    el.addEventListener('scroll', () => {
-      if (!ticking) {
-        ticking = true;
-        requestAnimationFrame(steer);
-      }
-    }, { passive: true });
+    el.addEventListener(
+      'scroll',
+      () => {
+        if (!ticking) {
+          ticking = true;
+          requestAnimationFrame(steer);
+        }
+      },
+      { passive: true },
+    );
   }
   playDemo(el.querySelector('#ldDemo'), still);
+  mountMedicalPlate(el.querySelector('#plateStage'));
   playCurtains(el.querySelector('#qaStage'), still);
   mountDense(el, still);
   mountEcgDemo(el.querySelector('#ecgDemo'), still);
@@ -382,12 +926,154 @@ export function renderLanding(el, { onAuth, donate = null } = {}) {
 
 /** Fill in the donation link once the server settings arrive. */
 export function setLandingDonate(el, url) {
-  if (!el || !url) return;
+  const safe = safeHref(url);
+  if (!el || !safe) return;
   el.querySelectorAll('[data-donate]').forEach((a) => {
-    a.href = url;
+    a.href = safe;
     a.classList.remove('d-none');
   });
   el.querySelector('[data-donate-section]')?.classList.remove('d-none');
+}
+
+/* ---- interactive medical mechanism plate (3 states + 6-pin recall drill) ---- */
+function mountMedicalPlate(stage) {
+  if (!stage) return;
+  const svg = stage.querySelector('#plateSvg');
+  const svgMode = stage.querySelector('#plateSvgMode');
+  const pgcChip = stage.querySelector('#platePgcChip');
+  const stepBtns = [...stage.querySelectorAll('[data-plate-step]')];
+  const pinToggle = stage.querySelector('#platePinToggle');
+  const pinPrompt = stage.querySelector('#platePinPrompt');
+  const pinScore = stage.querySelector('#platePinScore');
+  const pinInspector = stage.querySelector('#platePinInspector');
+  const telemetry = stage.querySelector('#plateTelemetry');
+  const caption = stage.querySelector('#plateCaption');
+  const pinNodes = [...stage.querySelectorAll('.pl-pin')];
+  const pinBtns = [...stage.querySelectorAll('[data-pin-btn]')];
+  const pinCards = [...stage.querySelectorAll('[data-pin-card]')];
+  const pinLines = [...stage.querySelectorAll('[data-pin-line]')];
+
+  let activeStep = 0;
+  let pinTest = false;
+  let selectedPin = null;
+  const revealed = new Set();
+
+  const PGC_LABELS = ['P_GC 55', 'P_GC ↑↑', 'P_GC ↓'];
+  const MODE_LABELS = ['STEP 1 · NORMAL', 'STEP 2 · ANG II', 'STEP 3 · ACEi vs NSAID'];
+
+  const renderStep = (idx) => {
+    activeStep = Math.max(0, Math.min(PLATE_STEPS.length - 1, idx));
+    const step = PLATE_STEPS[activeStep];
+    svg.classList.remove('step-normal', 'step-ang2', 'step-drugs');
+    svg.classList.add(`step-${step.id}`);
+    if (svgMode) svgMode.textContent = MODE_LABELS[activeStep];
+    if (pgcChip) pgcChip.textContent = PGC_LABELS[activeStep];
+    stepBtns.forEach((b, i) => {
+      b.classList.toggle('active', i === activeStep);
+      b.setAttribute('aria-selected', String(i === activeStep));
+    });
+    telemetry.innerHTML = step.metrics
+      .map((m) => `<div class="plate-metric state-${m.state}"><small>${escapeHtml(m.label)}</small><b>${escapeHtml(m.val)}</b><span>${escapeHtml(m.delta)}</span></div>`)
+      .join('');
+    caption.innerHTML = `<div class="plate-caption-main">
+        <span class="plate-tone-badge tone-${step.tone}">${escapeHtml(step.badge)}</span>
+        <h3>${escapeHtml(step.title)}</h3>
+        <p>${escapeHtml(step.summary)}</p>
+      </div>
+      <div class="plate-caption-side">
+        <div class="plate-hook"><i class="bi bi-lightning-charge-fill"></i><span>${escapeHtml(step.hook)}</span></div>
+        <button type="button" class="btn btn-sm btn-primary plate-cta" data-auth="signup">Study with interactive diagrams <i class="bi bi-arrow-right ms-1"></i></button>
+      </div>`;
+  };
+
+  const syncPins = () => {
+    stage.classList.toggle('pin-test', pinTest);
+    svg.classList.toggle('pin-test', pinTest);
+    pinToggle.setAttribute('aria-pressed', String(pinTest));
+    pinToggle.innerHTML = pinTest
+      ? '<i class="bi bi-eye"></i><span>Show All Labels</span>'
+      : '<i class="bi bi-eye-slash"></i><span>Hide Labels (Pin Test)</span>';
+
+    if (pinScore) {
+      pinScore.hidden = !pinTest;
+      pinScore.textContent = `${revealed.size} / ${PLATE_PINS.length} checked`;
+      pinScore.classList.toggle('done', revealed.size === PLATE_PINS.length);
+    }
+    if (pinPrompt) {
+      pinPrompt.innerHTML = pinTest
+        ? '<i class="bi bi-bullseye"></i> <b>Pin Test active:</b> recall each structure first, then tap pin 1–6 to reveal'
+        : '<i class="bi bi-pin-map"></i> Tap any pin (1–6) on the plate or below to inspect its physiology';
+    }
+
+    pinCards.forEach((card) => {
+      const n = Number(card.dataset.pinCard);
+      const isRev = !pinTest || revealed.has(n);
+      card.classList.toggle('masked', !isRev);
+      card.classList.toggle('revealed', pinTest && revealed.has(n));
+      card.classList.toggle('selected', selectedPin === n);
+    });
+    pinLines.forEach((line) => {
+      const n = Number(line.dataset.pinLine);
+      line.classList.toggle('selected', selectedPin === n);
+    });
+    pinNodes.forEach((node) => {
+      const n = Number(node.dataset.pin);
+      node.classList.toggle('selected', selectedPin === n);
+      node.classList.toggle('revealed', pinTest && revealed.has(n));
+    });
+    pinBtns.forEach((btn) => {
+      const n = Number(btn.dataset.pinBtn);
+      const pin = PLATE_PINS.find((p) => p.n === n);
+      const isRev = !pinTest || revealed.has(n);
+      btn.classList.toggle('selected', selectedPin === n);
+      btn.classList.toggle('revealed', pinTest && revealed.has(n));
+      const lbl = btn.querySelector('.lbl');
+      if (lbl && pin) lbl.textContent = isRev ? pin.name : `Reveal pin ${n}`;
+    });
+
+    if (selectedPin != null) {
+      const pin = PLATE_PINS.find((p) => p.n === selectedPin);
+      if (pin && pinInspector) {
+        pinInspector.hidden = false;
+        pinInspector.innerHTML = `<span class="plate-insp-num tone-${pin.tone}">${pin.n}</span>
+          <div class="plate-insp-body">
+            <div class="plate-insp-head"><b>${escapeHtml(pin.name)}</b><em>${escapeHtml(pin.short)}</em></div>
+            <p>${escapeHtml(pin.pearl)}</p>
+          </div>`;
+      }
+    } else if (pinInspector) {
+      pinInspector.hidden = true;
+    }
+  };
+
+  const inspectPin = (n) => {
+    selectedPin = selectedPin === n && !pinTest ? null : n;
+    if (pinTest) revealed.add(n);
+    syncPins();
+  };
+
+  stepBtns.forEach((btn) => btn.addEventListener('click', () => renderStep(Number(btn.dataset.plateStep))));
+  pinToggle.addEventListener('click', () => {
+    pinTest = !pinTest;
+    revealed.clear();
+    selectedPin = null;
+    syncPins();
+  });
+  const bindPinTarget = (el, n) => {
+    el.addEventListener('click', () => inspectPin(n));
+    el.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        inspectPin(n);
+      }
+    });
+  };
+  pinNodes.forEach((node) => bindPinTarget(node, Number(node.dataset.pin)));
+  pinCards.forEach((card) => bindPinTarget(card, Number(card.dataset.pinCard)));
+  pinBtns.forEach((btn) => btn.addEventListener('click', () => inspectPin(Number(btn.dataset.pinBtn))));
+
+  renderStep(0);
+  syncPins();
 }
 
 /* ---- the typed demo conversation in the hero ---- */
@@ -444,7 +1130,7 @@ function playCurtains(stage, still) {
   let timer = null;
   let paused = false;
   let visible = true;
-  dots.innerHTML = CURTAIN_QA.map((x, k) => `<button type="button" role="tab" aria-label="Question ${k + 1}: ${x.tag}" data-qa="${k}"></button>`).join('');
+  dots.innerHTML = CURTAIN_QA.map((x, k) => `<button type="button" role="tab" aria-selected="${k === 0}" aria-label="Question ${k + 1}: ${x.tag}" data-qa="${k}"></button>`).join('');
   const THINK = 3600;
   const SHOW = 6500;
   const show = (k, open = false) => {
@@ -452,15 +1138,21 @@ function playCurtains(stage, still) {
     const it = CURTAIN_QA[i];
     stage.classList.remove('open');
     stage.classList.add('swap');
-    setTimeout(() => {
-      $('#qaTag').textContent = it.tag;
-      $('#qaCount').textContent = `${i + 1} / ${CURTAIN_QA.length}`;
-      $('#qaQ').textContent = it.q;
-      $('#qaA').innerHTML = `<p class="qa-a-line"><i class="bi bi-check2-circle"></i> ${it.a}</p><ol class="qa-why">${it.why.map((w) => `<li>${w}</li>`).join('')}</ol>`;
-      dots.querySelectorAll('button').forEach((b, n) => b.classList.toggle('on', n === i));
-      stage.classList.remove('swap');
-      if (open || still) stage.classList.add('open');
-    }, still ? 0 : 380);
+    setTimeout(
+      () => {
+        $('#qaTag').textContent = it.tag;
+        $('#qaCount').textContent = `${i + 1} / ${CURTAIN_QA.length}`;
+        $('#qaQ').textContent = it.q;
+        $('#qaA').innerHTML = `<p class="qa-a-line"><i class="bi bi-check2-circle"></i> ${it.a}</p><ol class="qa-why">${it.why.map((w) => `<li>${w}</li>`).join('')}</ol>`;
+        dots.querySelectorAll('button').forEach((b, n) => {
+          b.classList.toggle('on', n === i);
+          b.setAttribute('aria-selected', String(n === i));
+        });
+        stage.classList.remove('swap');
+        if (open || still) stage.classList.add('open');
+      },
+      still ? 0 : 380,
+    );
   };
   const cycle = () => {
     clearTimeout(timer);
@@ -512,12 +1204,16 @@ function mountDense(el, still) {
     const run = Math.max(1, r.height - el.clientHeight);
     set(Math.min(1, Math.max(0, -r.top / run)));
   };
-  el.addEventListener('scroll', () => {
-    if (!ticking) {
-      ticking = true;
-      requestAnimationFrame(update);
-    }
-  }, { passive: true });
+  el.addEventListener(
+    'scroll',
+    () => {
+      if (!ticking) {
+        ticking = true;
+        requestAnimationFrame(update);
+      }
+    },
+    { passive: true },
+  );
   update();
 }
 
