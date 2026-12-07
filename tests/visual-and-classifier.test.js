@@ -28,7 +28,7 @@ if (!globalThis.localStorage) {
 }
 if (!globalThis.matchMedia) globalThis.matchMedia = () => ({ matches: false, addEventListener() {} });
 
-const { MOTION_SCENES } = await import('../frontend/js/motion-lab.js');
+const { MOTION_SCENES, MOTION_SPEEDS } = await import('../frontend/js/motion-lab.js');
 
 test('classifyChatTopic accurately classifies key USMLE questions and respects subjectLocked', () => {
   assert.ok(CHAT_TOPICS.length >= 14);
@@ -62,8 +62,10 @@ test('classifyChatTopic accurately classifies key USMLE questions and respects s
   assert.ok(topicIcon('Immunology').startsWith('bi-'));
 });
 
-test('MOTION_SCENES ships 6 interactive visual scenes including Competitive Binding Assay X vs Y, Capillary/Interstitial Perfusion, and Cellular Drug Targets & Electrolytes', () => {
+test('MOTION_SCENES ships 6 interactive visual scenes with speed regulator and color-coded Moving vs Static legends', () => {
   assert.equal(MOTION_SCENES.length, 6);
+  assert.ok(Array.isArray(MOTION_SPEEDS) && MOTION_SPEEDS.length >= 5, 'must ship speed regulator presets');
+  assert.deepEqual(MOTION_SPEEDS.map((s) => s.value), [0.25, 0.5, 1, 1.5, 2]);
   const ids = MOTION_SCENES.map((s) => s.id);
   assert.ok(ids.some((id) => /binding|ria|antigen|immuno/i.test(id)), 'must include competitive binding assay scene');
   assert.ok(ids.includes('starling-perfusion'), 'must include capillary blood flow & interstitial space scene');
@@ -72,6 +74,11 @@ test('MOTION_SCENES ships 6 interactive visual scenes including Competitive Bind
     assert.ok(s.id && s.title && s.discipline && s.plainEnglish && s.usmleTakeaway, `${s.id} required metadata`);
     assert.ok(Array.isArray(s.modes) && s.modes.length >= 2, `${s.id} has interactive modes`);
     assert.ok(Array.isArray(s.steps) && s.steps.length >= 3, `${s.id} has step-by-step animation stages`);
+    assert.ok(s.legend && Array.isArray(s.legend.moving) && s.legend.moving.length >= 2, `${s.id} has color-coded moving legend`);
+    assert.ok(Array.isArray(s.legend.static) && s.legend.static.length >= 2, `${s.id} has color-coded static legend`);
+    for (const item of [...s.legend.moving, ...s.legend.static]) {
+      assert.ok(item.label && /^#[0-9a-f]{6}$/i.test(item.color), `${s.id} legend item has label & hex color`);
+    }
     assert.equal(typeof s.renderSvg, 'function', `${s.id} renders SVG`);
     for (const m of s.modes) {
       const svg = s.renderSvg({ mode: m.id, step: 0, conc: 50 });
@@ -88,6 +95,11 @@ test('MOTION_SCENES ships 6 interactive visual scenes including Competitive Bind
   const digSvg = ionScene.renderSvg({ mode: 'digoxin', step: 2 });
   assert.match(digSvg, /Digoxin/i);
   assert.match(digSvg, /Ca²⁺/);
+
+  const css = fs.readFileSync('frontend/css/app.css', 'utf8');
+  assert.match(css, /calc\([^)]*\/\s*var\(--mlab-speed,\s*1\)\)/, 'CSS animations must scale dynamically with --mlab-speed');
+  assert.match(css, /\.mlab-legend-group\.moving\b/, 'CSS must style moving legend group');
+  assert.match(css, /\.mlab-legend-group\.static\b/, 'CSS must style static legend group');
 });
 
 test('normal chat includes motion SVG visual guidance, microvascular realism, and cellular drug-target/electrolyte flux rules for teaching modes', () => {
