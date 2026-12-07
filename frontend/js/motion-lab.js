@@ -1092,7 +1092,326 @@ export const MOTION_SCENES = [
     ],
     renderSvg: renderCardiacTamponadeSvg,
   },
+  {
+    id: 'starling-perfusion',
+    title: 'Capillary Blood Flow, Interstitial Space & Organ Perfusion',
+    shortTitle: 'Blood & Interstitium',
+    discipline: 'Physiology · Microcirculation',
+    icon: 'bi-droplet-half',
+    tagline: 'Watch red blood cells & albumin stream from the heart through a capillary past real tissue cells, interstitial fluid, and lymphatics.',
+    plainEnglish:
+      'Blood does not magically teleport into your organs. Your left heart pumps oxygenated red blood cells and water-holding albumin proteins into microscopic single-cell-thick capillaries that weave between living tissue cells. The fluid-filled gap between the blood vessel and the surrounding cells is the interstitial space: at the arterial entry, blood pressure pushes water and oxygen out into that fluid to feed cells; at the venous exit, albumin pulls most of the water back into the blood while lymphatic vessels drain any extra. Whenever pressure backs up (heart failure), albumin disappears (nephrotic/cirrhosis), or the vessel wall gets leaky (sepsis), fluid floods the interstitial space and pushes the cells apart — causing swelling (edema)!',
+    usmleTakeaway:
+      'Net filtration = Kf · [(Pc − Pi) − σ(πc − πi)]. Transudative (protein-poor) edema comes from ↑ capillary hydrostatic pressure Pc (heart failure, venous obstruction) or ↓ plasma oncotic pressure πc (nephrotic syndrome, cirrhosis, malnutrition). Exudative (protein-rich) edema comes from ↑ endothelial permeability Kf (sepsis, burns, inflammation) letting albumin leak into the interstitial space.',
+    askPrompt:
+      'Explain Starling forces across a capillary bed — showing real blood flow with red blood cells and albumin, the interstitial space and tissue cells in-between, lymphatic drainage, and how heart failure, nephrotic syndrome, and sepsis cause edema — with a realistic motion-animated SVG diagram.',
+    hasSlider: false,
+    defaultMode: 'normal',
+    defaultStep: 3,
+    modes: [
+      {
+        id: 'normal',
+        label: 'Normal Perfusion',
+        tone: 'ok',
+        summary: 'Pc 35→15 mmHg balances albumin πc 25 mmHg: O₂ & water filter out early, return late, lymphatics clear the ~3 L/day remainder → dry tissue.',
+      },
+      {
+        id: 'hf',
+        label: 'Heart Failure (↑ Pc)',
+        tone: 'bad',
+        summary: 'Venous backup raises Pc to 48 mmHg across the capillary → fluid surges into the interstitial space, pushing tissue cells apart (transudate edema).',
+      },
+      {
+        id: 'nephrotic',
+        label: 'Nephrotic / Cirrhosis (↓ Albumin)',
+        tone: 'warn',
+        summary: 'Loss of plasma albumin drops πc from 25 → 12 mmHg → blood loses its oncotic sponge, leaving fluid stranded in the interstitial space.',
+      },
+      {
+        id: 'sepsis',
+        label: 'Sepsis / Inflammation (Leaky Wall)',
+        tone: 'bad',
+        summary: 'Cytokines open wide endothelial gaps (↑ Kf, ↓ σ) → both fluid AND albumin proteins pour into the interstitium (protein-rich exudate).',
+      },
+    ],
+    steps: [
+      { short: '1. Arterial Blood In', caption: 'The left heart pumps bright-red oxygenated RBCs and golden albumin into the arteriole feeding the target organ.' },
+      { short: '2. Interstitial Filtration', caption: 'Hydrostatic pressure (Pc) pushes plasma fluid, O₂, and nutrients through capillary junctions into the interstitial space bathing tissue cells.' },
+      { short: '3. Cellular Exchange', caption: 'Living nucleated parenchymal cells take up O₂/glucose from the interstitial fluid and release CO₂; RBCs shift crimson → venous blue.' },
+      { short: '4. Reabsorption & Lymph', caption: 'Albumin (πc) pulls water back at the venular end while the lymphatic capillary drains surplus fluid back toward the right heart.' },
+    ],
+    renderSvg: renderStarlingPerfusionSvg,
+  },
 ];
+
+function renderStarlingPerfusionSvg({ mode = 'normal', step = 3, paused = false }) {
+  const isHf = mode === 'hf';
+  const isNeph = mode === 'nephrotic';
+  const isSepsis = mode === 'sepsis';
+  const isEdema = isHf || isNeph || isSepsis;
+
+  const pcArt = isHf ? 48 : isSepsis ? 34 : 35;
+  const pcVen = isHf ? 32 : isSepsis ? 16 : 15;
+  const piC = isNeph ? 12 : isSepsis ? 18 : 25;
+  const netArt = pcArt - piC;
+  const netVen = pcVen - piC;
+
+  // Endothelial cells lining top & bottom capillary walls (wider gaps in sepsis!)
+  const gapW = isSepsis ? 14 : 4;
+  const endoSegments = [168, 240, 312, 384, 456, 528];
+  const endoWall = (y, isTop) =>
+    endoSegments
+      .map((x) => {
+        const w = 68 - gapW;
+        const ny = isTop ? y + 4 : y + 4;
+        return `<rect x="${x}" y="${y}" width="${w}" height="8" rx="4" fill="url(#mlab-sp-endo)" stroke="#8b3a50" stroke-width="1"/>
+          <ellipse cx="${x + w / 2}" cy="${ny}" rx="7" ry="2.2" fill="#5e2744" opacity="0.72"/>`;
+      })
+      .join('');
+
+  // Biconcave RBCs flowing left→right across the capillary lumen (crimson → venous blue)
+  const rbcSpecs = [
+    { x: 184, y: 175, c: '#d92b3a', delay: '0s' },
+    { x: 256, y: 188, c: '#d13046', delay: '0.28s' },
+    { x: 332, y: 173, c: '#a43b68', delay: '0.56s' },
+    { x: 408, y: 187, c: '#6e498d', delay: '0.84s' },
+    { x: 486, y: 176, c: '#445aa8', delay: '1.12s' },
+    { x: 558, y: 186, c: '#3b5b9a', delay: '1.4s' },
+  ];
+  const rbcSvg = rbcSpecs
+    .map(
+      (r) => `<g class="mlab-anim-drift" style="animation-delay:${r.delay}">
+        <ellipse cx="${r.x}" cy="${r.y}" rx="12" ry="6.5" fill="${r.c}" stroke="#591220" stroke-width="1"/>
+        <ellipse cx="${r.x}" cy="${r.y}" rx="5.5" ry="2.4" fill="#ffffff" opacity="0.28"/>
+      </g>`,
+    )
+    .join('');
+
+  // Plasma albumin proteins (golden spheres inside capillary — fewer in nephrotic, leaking out in sepsis!)
+  const albPositions = isNeph
+    ? [
+        { x: 224, y: 170 },
+        { x: 454, y: 192 },
+      ]
+    : [
+        { x: 210, y: 192 },
+        { x: 288, y: 170 },
+        { x: 368, y: 192 },
+        { x: 446, y: 170 },
+        { x: 522, y: 191 },
+        { x: 582, y: 172 },
+      ];
+  const albSvg = albPositions
+    .map(
+      (a, i) => `<g class="mlab-anim-drift" style="animation-delay:${(i * 0.22).toFixed(2)}s">
+        <circle cx="${a.x}" cy="${a.y}" r="4.8" fill="#eab308" stroke="#92400e" stroke-width="1"/>
+      </g>`,
+    )
+    .join('');
+
+  // Leaked albumin in interstitial space during Sepsis
+  const leakedAlbSvg =
+    isSepsis && step >= 1
+      ? [
+          { x: 238, y: 242 },
+          { x: 310, y: 266 },
+          { x: 382, y: 248 },
+          { x: 452, y: 260 },
+        ]
+          .map(
+            (a, i) => `<g class="mlab-anim-drift" style="animation-delay:${(i * 0.3).toFixed(2)}s">
+              <circle cx="${a.x}" cy="${a.y}" r="4.5" fill="#eab308" stroke="#92400e" stroke-width="1"/>
+            </g>`,
+          )
+          .join('')
+      : '';
+
+  // Tissue cells in the interstitial space (pushed wider apart when edema fluid accumulates!)
+  const spread = isEdema && step >= 1 ? 10 : 0;
+  const cells = [
+    { x: 224 - spread, y: 312 + spread * 0.5 },
+    { x: 318, y: 320 + spread * 0.6 },
+    { x: 416 + spread * 0.4, y: 314 + spread * 0.5 },
+    { x: 512 + spread, y: 318 + spread * 0.5 },
+  ];
+  const cellsSvg = cells
+    .map(
+      (c, i) => `<g>
+        <path d="M${c.x - 30} ${c.y - 14} C${c.x - 24} ${c.y - 28}, ${c.x + 22} ${c.y - 28}, ${c.x + 30} ${c.y - 12} C${c.x + 36} ${c.y + 4}, ${c.x + 26} ${c.y + 24}, ${c.x} ${c.y + 26} C${c.x - 24} ${c.y + 26}, ${c.x - 36} ${c.y + 6}, ${c.x - 30} ${c.y - 14} Z"
+              fill="url(#mlab-sp-cell)" stroke="#9d5c74" stroke-width="1.4"/>
+        <ellipse cx="${c.x + (i % 2 ? -3 : 4)}" cy="${c.y - 1}" rx="11" ry="8" fill="url(#mlab-sp-nuc)" stroke="#3b2c66" stroke-width="1"/>
+        <circle cx="${c.x + (i % 2 ? -1 : 6)}" cy="${c.y - 3}" r="2.2" fill="#e9e4ff" opacity="0.5"/>
+      </g>`,
+    )
+    .join('');
+
+  // Filtration (outward) & reabsorption (inward) Starling arrows
+  const showFilt = step >= 1;
+  const showReabs = step >= 3;
+  const filtStroke = isHf || isSepsis ? 3.4 : 2.2;
+  const filtArrows = showFilt
+    ? `<g class="mlab-anim-flow-dash">
+        <path d="M235 206 V258" stroke="#dc2626" stroke-width="${filtStroke}" stroke-dasharray="6 4" marker-end="url(#mlab-sp-arr-out)"/>
+        <path d="M308 206 V258" stroke="#dc2626" stroke-width="${filtStroke}" stroke-dasharray="6 4" marker-end="url(#mlab-sp-arr-out)"/>
+        ${isEdema ? `<path d="M380 206 V262" stroke="#dc2626" stroke-width="${filtStroke}" stroke-dasharray="6 4" marker-end="url(#mlab-sp-arr-out)"/>` : ''}
+      </g>`
+    : '';
+  const reabsArrows =
+    showReabs && !isHf && !isSepsis
+      ? `<g class="mlab-anim-flow-dash">
+          <path d="M462 258 V208" stroke="#2563eb" stroke-width="${isNeph ? 1.4 : 2.3}" stroke-dasharray="6 4" opacity="${isNeph ? 0.45 : 0.92}" marker-end="url(#mlab-sp-arr-in)"/>
+          <path d="M532 258 V208" stroke="#2563eb" stroke-width="${isNeph ? 1.4 : 2.3}" stroke-dasharray="6 4" opacity="${isNeph ? 0.45 : 0.92}" marker-end="url(#mlab-sp-arr-in)"/>
+        </g>`
+      : showReabs && isHf
+        ? `<g class="mlab-anim-flow-dash"><path d="M462 206 V256" stroke="#dc2626" stroke-width="2.6" stroke-dasharray="6 4" marker-end="url(#mlab-sp-arr-out)"/></g>`
+        : '';
+
+  const fluidOpacity = isEdema && step >= 1 ? (isSepsis ? 0.52 : 0.46) : 0.22;
+  const fluidColor = isSepsis ? '#fde68a' : '#7dd3fc';
+  const badgeText = isHf
+    ? 'EDEMA · ↑ Pc (Transudate)'
+    : isNeph
+      ? 'EDEMA · ↓ Albumin πc (Transudate)'
+      : isSepsis
+        ? 'EDEMA · Leaky Wall (Exudate)'
+        : 'BALANCED · Healthy Tissue';
+  const badgeFill = isEdema ? '#dc2626' : '#0f766e';
+
+  return `<svg class="mlab-svg${paused ? ' mlab-paused' : ''}" viewBox="0 0 800 440" role="img" aria-label="Realistic capillary blood flow, interstitial fluid space, tissue cells, lymphatics, and target organ perfusion">
+    <title>Capillary Blood Flow, Interstitial Space and Organ Perfusion</title>
+    <defs>
+      <linearGradient id="mlab-sp-lumen" x1="0%" y1="0%" x2="100%" y2="0%">
+        <stop offset="0%" stop-color="#e03131" stop-opacity="0.34"/>
+        <stop offset="50%" stop-color="#9c3675" stop-opacity="0.28"/>
+        <stop offset="100%" stop-color="#3b5b9a" stop-opacity="0.34"/>
+      </linearGradient>
+      <linearGradient id="mlab-sp-endo" x1="0%" y1="0%" x2="0%" y2="100%">
+        <stop offset="0%" stop-color="#f7c8d0"/>
+        <stop offset="55%" stop-color="#e69aaa"/>
+        <stop offset="100%" stop-color="#c46b82"/>
+      </linearGradient>
+      <radialGradient id="mlab-sp-cell" cx="35%" cy="30%" r="70%">
+        <stop offset="0%" stop-color="#fce4ec"/>
+        <stop offset="55%" stop-color="#f2b8c9"/>
+        <stop offset="100%" stop-color="#d489a1"/>
+      </radialGradient>
+      <radialGradient id="mlab-sp-nuc" cx="35%" cy="30%" r="65%">
+        <stop offset="0%" stop-color="#8b7cc8"/>
+        <stop offset="55%" stop-color="#5a4999"/>
+        <stop offset="100%" stop-color="#352866"/>
+      </radialGradient>
+      <linearGradient id="mlab-sp-heart" x1="0%" y1="0%" x2="100%" y2="100%">
+        <stop offset="0%" stop-color="#f06565"/>
+        <stop offset="55%" stop-color="#c92a2a"/>
+        <stop offset="100%" stop-color="#7f1d1d"/>
+      </linearGradient>
+      <linearGradient id="mlab-sp-organ" x1="0%" y1="0%" x2="100%" y2="100%">
+        <stop offset="0%" stop-color="#6b8fd4"/>
+        <stop offset="55%" stop-color="#3b5b9a"/>
+        <stop offset="100%" stop-color="#1e3566"/>
+      </linearGradient>
+      <marker id="mlab-sp-arr-out" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+        <path d="M1 1.5 L8.5 5 L1 8.5 Z" fill="#dc2626"/>
+      </marker>
+      <marker id="mlab-sp-arr-in" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+        <path d="M1 1.5 L8.5 5 L1 8.5 Z" fill="#2563eb"/>
+      </marker>
+      <marker id="mlab-sp-arr-lym" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="5.5" markerHeight="5.5" orient="auto">
+        <path d="M1 1.5 L8.5 5 L1 8.5 Z" fill="#15803d"/>
+      </marker>
+    </defs>
+
+    <!-- Archival canvas & header -->
+    <rect x="0" y="0" width="800" height="440" fill="var(--mlab-bg)"/>
+    <text x="20" y="28" font-size="13" font-weight="800" fill="var(--mlab-ink)">MICROCIRCULATION · BLOOD FLOW, INTERSTITIAL SPACE &amp; TARGET ORGANS</text>
+    <rect x="530" y="11" width="250" height="24" rx="12" fill="${badgeFill}" opacity="0.14"/>
+    <text x="655" y="27" text-anchor="middle" font-size="11" font-weight="800" fill="${badgeFill}">${badgeText}</text>
+
+    <!-- Source Organ (Left Heart / Arterial Supply) -->
+    <g transform="translate(22, 118)">
+      <rect x="0" y="0" width="122" height="128" rx="16" fill="var(--mlab-card)" stroke="var(--mlab-rule)" stroke-width="1.2"/>
+      <text x="61" y="20" text-anchor="middle" font-size="10" font-weight="800" fill="#c92a2a">FROM LEFT HEART</text>
+      <!-- Anatomical heart silhouette -->
+      <path d="M61 88 C42 74, 30 58, 35 44 C39 33, 52 33, 59 42 C64 31, 79 31, 84 43 C89 56, 78 73, 61 88 Z"
+            fill="url(#mlab-sp-heart)" stroke="#7f1d1d" stroke-width="1.4" class="mlab-anim-glow"/>
+      <path d="M55 38 C55 28, 69 26, 72 36" fill="none" stroke="#c92a2a" stroke-width="4" stroke-linecap="round"/>
+      <text x="61" y="106" text-anchor="middle" font-size="10" font-weight="700" fill="var(--mlab-ink)">Arteriole Inflow</text>
+      <text x="61" y="120" text-anchor="middle" font-size="9.5" fill="var(--mlab-muted)">O₂-rich · Pc ${pcArt} mmHg</text>
+    </g>
+
+    <!-- Destination Organ / Venous Return -->
+    <g transform="translate(652, 118)">
+      <rect x="0" y="0" width="128" height="128" rx="16" fill="var(--mlab-card)" stroke="var(--mlab-rule)" stroke-width="1.2"/>
+      <text x="64" y="20" text-anchor="middle" font-size="10" font-weight="800" fill="#3b5b9a">TO VEINS &amp; HEART</text>
+      <!-- Venous / target organ drainage silhouette -->
+      <path d="M40 76 C36 52, 48 36, 64 36 C80 36, 92 52, 88 76 C84 86, 44 86, 40 76 Z"
+            fill="url(#mlab-sp-organ)" stroke="#1e3566" stroke-width="1.4"/>
+      <path d="M56 38 V28 M72 38 V28" stroke="#3b5b9a" stroke-width="3.5" stroke-linecap="round"/>
+      <text x="64" y="106" text-anchor="middle" font-size="10" font-weight="700" fill="var(--mlab-ink)">Venule Outflow</text>
+      <text x="64" y="120" text-anchor="middle" font-size="9.5" fill="var(--mlab-muted)">Pc ${pcVen} · πc ${piC} mmHg</text>
+    </g>
+
+    <!-- Interstitial Space & Living Parenchymal Tissue Bed (Lung / Muscle / Kidney interstitium) -->
+    <rect x="164" y="210" width="468" height="162" rx="16" fill="${fluidColor}" fill-opacity="${fluidOpacity}" stroke="var(--mlab-rule)" stroke-width="1.2"/>
+    <text x="176" y="230" font-size="10.5" font-weight="800" fill="var(--mlab-ink)">INTERSTITIAL SPACE (fluid + extracellular matrix between living organ cells)</text>
+    <text x="622" y="230" text-anchor="end" font-size="9.5" font-weight="700" fill="${isEdema ? '#dc2626' : '#0f766e'}">${isEdema ? 'Fluid swelling pushes cells apart' : 'Thin, well-drained fluid film'}</text>
+
+    <!-- Capillary Lumen & Endothelial Walls -->
+    <rect x="144" y="160" width="508" height="44" fill="url(#mlab-sp-lumen)"/>
+    <path d="M150 182 H646" stroke="#ffffff" stroke-width="1.6" stroke-dasharray="10 10" opacity="0.38" class="mlab-anim-flow-dash"/>
+    ${endoWall(152, true)}
+    ${endoWall(204, false)}
+    ${rbcSvg}
+    ${albSvg}
+    ${leakedAlbSvg}
+
+    <!-- Tissue Cells bathing in interstitial fluid -->
+    ${cellsSvg}
+    <text x="372" y="362" text-anchor="middle" font-size="10" font-weight="700" fill="var(--mlab-ink)">Organ Parenchymal Cells (nucleated cells receiving O₂ &amp; glucose from interstitial fluid)</text>
+
+    <!-- Starling Filtration & Reabsorption Arrows -->
+    ${filtArrows}
+    ${reabsArrows}
+
+    <!-- Lymphatic Drainage Capillary (bottom right) -->
+    <g transform="translate(554, 242)">
+      <path d="M12 8 C12 2, 22 2, 22 8 V96 H12 Z" fill="#bbf7d0" fill-opacity="0.72" stroke="#15803d" stroke-width="1.4"/>
+      <path d="M17 88 V18" stroke="#15803d" stroke-width="2" stroke-dasharray="5 4" class="mlab-anim-flow-dash" marker-end="url(#mlab-sp-arr-lym)"/>
+      <text x="32" y="42" font-size="9.5" font-weight="800" fill="#15803d">Lymphatic</text>
+      <text x="32" y="54" font-size="9" fill="var(--mlab-muted)">Drains extra</text>
+      <text x="32" y="65" font-size="9" fill="var(--mlab-muted)">fluid &amp; protein</text>
+    </g>
+
+    <!-- Top Callout Bar (Clean margin annotations with pinpoint dots — zero overlap!) -->
+    <g>
+      <circle cx="256" cy="188" r="3" fill="#c92a2a" stroke="#ffffff" stroke-width="1.2"/>
+      <polyline points="256,185 256,88 228,88" fill="none" stroke="var(--mlab-muted)" stroke-width="1.2"/>
+      <text x="222" y="84" text-anchor="end" font-size="10.5" font-weight="700" fill="var(--mlab-ink)">Red Blood Cells (RBCs)</text>
+      <text x="222" y="97" text-anchor="end" font-size="9.5" fill="var(--mlab-muted)">Crimson O₂ → venous blue</text>
+
+      <circle cx="368" cy="192" r="3" fill="#ca8a04" stroke="#ffffff" stroke-width="1.2"/>
+      <polyline points="368,189 368,88 394,88" fill="none" stroke="var(--mlab-muted)" stroke-width="1.2"/>
+      <text x="400" y="84" font-size="10.5" font-weight="700" fill="var(--mlab-ink)">Plasma Albumin (πc = ${piC} mmHg)</text>
+      <text x="400" y="97" font-size="9.5" fill="var(--mlab-muted)">Oncotic sponge holding water in blood</text>
+
+      <circle cx="546" cy="156" r="3" fill="#9d174d" stroke="#ffffff" stroke-width="1.2"/>
+      <polyline points="546,153 546,120 572,120" fill="none" stroke="var(--mlab-muted)" stroke-width="1.2"/>
+      <text x="578" y="117" font-size="10" font-weight="700" fill="var(--mlab-ink)">Capillary Endothelium</text>
+      <text x="578" y="129" font-size="9" fill="var(--mlab-muted)">${isSepsis ? 'Wide leaky gaps (↑ Kf)' : 'Tight junctions block albumin'}</text>
+    </g>
+
+    <!-- Bottom Live Starling Telemetry Strip -->
+    <rect x="20" y="386" width="760" height="42" rx="12" fill="var(--mlab-card)" stroke="var(--mlab-rule)" stroke-width="1.2"/>
+    <text x="38" y="405" font-size="10" font-weight="800" fill="#dc2626">ARTERIOLAR NET: ${netArt >= 0 ? `+${netArt}` : netArt} mmHg</text>
+    <text x="38" y="419" font-size="9" fill="var(--mlab-muted)">Pc (${pcArt}) − πc (${piC}) → ${netArt > 0 ? 'Filtration OUT' : 'Reabsorption IN'}</text>
+
+    <text x="290" y="405" font-size="10" font-weight="800" fill="#2563eb">VENULAR NET: ${netVen >= 0 ? `+${netVen}` : netVen} mmHg</text>
+    <text x="290" y="419" font-size="9" fill="var(--mlab-muted)">Pc (${pcVen}) − πc (${piC}) → ${netVen > 0 ? 'Still leaking OUT!' : 'Reabsorption IN'}</text>
+
+    <text x="545" y="405" font-size="10" font-weight="800" fill="${isEdema ? '#dc2626' : '#0f766e'}">ORGAN RESULT:</text>
+    <text x="545" y="419" font-size="9.5" font-weight="700" fill="var(--mlab-ink)">${isHf ? 'Pulmonary crackles &amp; pitting edema' : isNeph ? 'Periorbital &amp; dependent edema' : isSepsis ? 'Protein-rich inflammatory swelling' : 'Healthy O₂ delivery, zero edema'}</text>
+  </svg>`;
+}
 
 /* ==========================================================================
    Runtime State & Clean Teardown
