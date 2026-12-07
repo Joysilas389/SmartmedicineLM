@@ -21,13 +21,15 @@ export function extractSvg(src = '') {
  * internal reference to it (url(#id), href="#id").
  */
 export function namespaceSvgIds(svg = '', prefix = 'sv') {
+  const str = typeof svg === 'string' ? svg : String(svg ?? '');
+  if (!str) return '';
   const ids = new Set();
-  svg.replace(/\sid\s*=\s*(["'])([^"']+)\1/g, (_, q, id) => ids.add(id));
-  if (!ids.size) return svg;
+  str.replace(/\sid\s*=\s*(["'])([^"']+)\1/g, (_, q, id) => ids.add(id));
+  if (!ids.size) return str;
   const map = (id) => (ids.has(id) ? `${prefix}-${id}` : id);
-  return svg
+  return str
     .replace(/(\sid\s*=\s*)(["'])([^"']+)\2/g, (_, a, q, id) => `${a}${q}${map(id)}${q}`)
-    .replace(/url\(\s*(["']?)#([^"')\s]+)\1\s*\)/g, (_, q, id) => `url(#${map(id)})`)
+    .replace(/url\(\s*(["']?)\s*#([^"')\s]+)\s*\1\s*\)/gi, (_, q, id) => `url(#${map(id)})`)
     .replace(/((?:xlink:)?href\s*=\s*)(["'])#([^"']+)\2/g, (_, a, q, id) => `${a}${q}#${map(id)}${q}`)
     .replace(/(\sdata-for\s*=\s*)(["'])([^"']+)\2/g, (_, a, q, id) => `${a}${q}${map(id)}${q}`);
 }
@@ -41,17 +43,67 @@ export function normalizeMotion(value = '') {
   return VALID_MOTIONS.includes(key) ? key : '';
 }
 
+/** Supported playback speed presets for live motion and step-through illustrations. */
+export const ILLUSTRATION_SPEEDS = Object.freeze([0.25, 0.5, 1, 1.5, 2]);
+
+/** Visual-key role categories (moving/active vs static/fixed anatomy). */
+export const VALID_ROLES = Object.freeze(['moving', 'static']);
+
+/** Semantic visual tones for interactive data-mode state pills. */
+export const VALID_MODE_TONES = Object.freeze(['normal', 'pathology', 'drug', 'accent', 'neutral']);
+
+/** Normalizes a data-role attribute to 'moving', 'static', or ''. */
+export function normalizeRole(value = '') {
+  const key = String(value || '').trim().toLowerCase();
+  return VALID_ROLES.includes(key) ? key : '';
+}
+
+/** Normalizes a data-mode-tone attribute to a supported tone (defaulting to 'neutral'). */
+export function normalizeModeTone(value = '') {
+  const key = String(value || '').trim().toLowerCase();
+  return VALID_MODE_TONES.includes(key) ? key : 'neutral';
+}
+
+/** Normalizes a playback speed to the nearest preset in ILLUSTRATION_SPEEDS (default 1). */
+export function normalizeSpeed(value = 1) {
+  const n = Number(value);
+  if (!Number.isFinite(n) || n <= 0) return 1;
+  let best = ILLUSTRATION_SPEEDS[0];
+  let bestDist = Math.abs(n - best);
+  for (const s of ILLUSTRATION_SPEEDS) {
+    const d = Math.abs(n - s);
+    if (d < bestDist) {
+      best = s;
+      bestDist = d;
+    }
+  }
+  return best;
+}
+
 /** DOMPurify settings for model-drawn illustrations: shapes, gradients, text and safe semantic data-* attrs only. */
 export const SVG_PURIFY = {
   USE_PROFILES: { svg: true, svgFilters: true },
   ALLOW_DATA_ATTR: true,
-  ADD_ATTR: ['data-motion', 'data-step', 'data-label', 'data-for'],
+  ADD_ATTR: [
+    'data-motion', 'data-step', 'data-label', 'data-for',
+    'data-mode', 'data-mode-label', 'data-mode-tone',
+    'data-role', 'data-legend', 'data-metric', 'data-value',
+  ],
   FORBID_TAGS: ['style', 'image', 'foreignObject', 'a', 'script', 'use', 'animate', 'animateMotion', 'animateTransform', 'set', 'iframe', 'video', 'audio'],
   FORBID_ATTR: ['style', 'href', 'xlink:href', 'onload', 'onclick', 'onerror'],
 };
 
 /** Attribute values that would make the browser fetch something from outside the drawing. */
-export const isExternalRef = (value = '') => /url\(\s*["']?(?!#)/i.test(value) || /^\s*(https?:|data:|javascript:)/i.test(value);
+export const isExternalRef = (value = '') => {
+  const s = String(value ?? '').trim();
+  if (!s) return false;
+  if (/^(https?:|data:|javascript:)/i.test(s)) return true;
+  for (const m of s.matchAll(/url\(\s*(['"]?)\s*([^)'"]*?)\s*\1\s*\)/gi)) {
+    const target = (m[2] || '').trim();
+    if (!target.startsWith('#')) return true;
+  }
+  return false;
+};
 
 /** Parses a ```recall block ("Q: … / A: …" pairs). */
 export function parseRecall(src = '') {

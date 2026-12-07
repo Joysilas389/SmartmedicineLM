@@ -133,6 +133,14 @@ export function initChat() {
   els.thread.addEventListener('chain:step', (e) =>
     prefill(e.detail.prev ? `In the chain above, why does "${e.detail.prev}" lead to "${e.detail.step}"?` : `In the chain above, explain "${e.detail.step}" from first principles.`)
   );
+  document.addEventListener('illust:enhance', (e) => {
+    if (state.streaming) return;
+    const cap = (e.detail?.caption || 'the illustration above').trim();
+    composeAndSend(
+      `Redraw and enhance the interactive SVG visual for "${cap}" with deeper anatomical and cellular microdetail, interactive data-mode state toggles (such as Normal vs Pathology or Drug) with live data-metric/data-value readouts, explicit data-role="moving|static" and data-legend tags, and a crisp high-contrast zero-overlap layout.`,
+      { newChat: false }
+    );
+  });
 
   // sidebar list + quick-view bar
   ensureChatViewBar();

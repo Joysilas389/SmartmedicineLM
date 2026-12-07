@@ -152,6 +152,185 @@ export function classifyPinLabels(items, bounds) {
   return mask;
 }
 
+/* ------------------ Pure WCAG 2.1 contrast math (Node-importable) ------------------ */
+
+const NAMED_COLORS = Object.freeze({
+  white: [255, 255, 255],
+  black: [0, 0, 0],
+  red: [255, 0, 0],
+  blue: [0, 0, 255],
+  green: [0, 128, 0],
+  yellow: [255, 255, 0],
+  gray: [128, 128, 128],
+  grey: [128, 128, 128],
+  orange: [255, 165, 0],
+  purple: [128, 0, 128],
+  teal: [0, 128, 128],
+  navy: [0, 0, 128],
+  crimson: [220, 20, 60],
+  gold: [255, 215, 0],
+  silver: [192, 192, 192],
+  ivory: [255, 255, 240],
+  beige: [245, 245, 220],
+  pink: [255, 192, 203],
+  cyan: [0, 255, 255],
+  magenta: [255, 0, 255],
+  indigo: [75, 0, 130],
+  violet: [238, 130, 238],
+  coral: [255, 127, 80],
+  salmon: [250, 128, 114],
+  brown: [165, 42, 42],
+  maroon: [128, 0, 0],
+  olive: [128, 128, 0],
+  lime: [0, 255, 0],
+  aqua: [0, 255, 255],
+  slate: [112, 128, 144],
+});
+
+const clamp01 = (n) => (Number.isFinite(n) ? Math.min(1, Math.max(0, n)) : 0);
+const clamp255 = (n) => (Number.isFinite(n) ? Math.min(255, Math.max(0, Math.round(n))) : 0);
+
+/**
+ * Parses a CSS/SVG color string (#rgb, #rgba, #rrggbb, #rrggbbaa, rgb(), rgba(), named colors,
+ * transparent) into { r, g, b, a } with r,g,b in 0..255 and a in 0..1. Returns null for 'none'
+ * or unrecognized strings (e.g. url(#grad)).
+ */
+export function parseCssColor(value = '') {
+  if (value && typeof value === 'object' && Number.isFinite(value.r) && Number.isFinite(value.g) && Number.isFinite(value.b)) {
+    return { r: clamp255(value.r), g: clamp255(value.g), b: clamp255(value.b), a: clamp01(value.a ?? 1) };
+  }
+  const s = String(value || '').trim().toLowerCase();
+  if (!s || s === 'none') return null;
+  if (s === 'transparent') return { r: 0, g: 0, b: 0, a: 0 };
+  if (NAMED_COLORS[s]) {
+    const [r, g, b] = NAMED_COLORS[s];
+    return { r, g, b, a: 1 };
+  }
+  const hex = /^#([0-9a-f]{3}|[0-9a-f]{4}|[0-9a-f]{6}|[0-9a-f]{8})$/i.exec(s);
+  if (hex) {
+    const h = hex[1];
+    if (h.length === 3 || h.length === 4) {
+      const r = parseInt(h[0] + h[0], 16);
+      const g = parseInt(h[1] + h[1], 16);
+      const b = parseInt(h[2] + h[2], 16);
+      const a = h.length === 4 ? parseInt(h[3] + h[3], 16) / 255 : 1;
+      return { r, g, b, a };
+    }
+    const r = parseInt(h.slice(0, 2), 16);
+    const g = parseInt(h.slice(2, 4), 16);
+    const b = parseInt(h.slice(4, 6), 16);
+    const a = h.length === 8 ? parseInt(h.slice(6, 8), 16) / 255 : 1;
+    return { r, g, b, a };
+  }
+  const fn = /^rgba?\(\s*([^)]+)\s*\)$/i.exec(s);
+  if (fn) {
+    const body = fn[1].replace(/\s*\/\s*/, ',').replace(/\s+/g, ',');
+    const parts = body.split(',').filter(Boolean);
+    if (parts.length < 3) return null;
+    const ch = (tok) => (tok.endsWith('%') ? (parseFloat(tok) / 100) * 255 : parseFloat(tok));
+    const r = ch(parts[0]);
+    const g = ch(parts[1]);
+    const b = ch(parts[2]);
+    if (![r, g, b].every(Number.isFinite)) return null;
+    let a = 1;
+    if (parts[3] !== undefined) {
+      a = parts[3].endsWith('%') ? parseFloat(parts[3]) / 100 : parseFloat(parts[3]);
+      if (!Number.isFinite(a)) return null;
+    }
+    return { r: clamp255(r), g: clamp255(g), b: clamp255(b), a: clamp01(a) };
+  }
+  return null;
+}
+
+function rgbToHex(c) {
+  const p = parseCssColor(c);
+  if (!p) return '';
+  const h = (n) => clamp255(n).toString(16).padStart(2, '0');
+  return `#${h(p.r)}${h(p.g)}${h(p.b)}`;
+}
+
+/** Composites foreground color `fg` (with alpha fg.a) over background color `bg`. */
+export function blendOver(fg, bg) {
+  const f = parseCssColor(fg);
+  const b = parseCssColor(bg) || { r: 255, g: 255, b: 255, a: 1 };
+  if (!f) return { r: b.r, g: b.g, b: b.b, a: b.a ?? 1 };
+  const fa = clamp01(f.a ?? 1);
+  const ba = clamp01(b.a ?? 1);
+  const outA = fa + ba * (1 - fa);
+  if (outA <= 0) return { r: 0, g: 0, b: 0, a: 0 };
+  return {
+    r: clamp255((f.r * fa + b.r * ba * (1 - fa)) / outA),
+    g: clamp255((f.g * fa + b.g * ba * (1 - fa)) / outA),
+    b: clamp255((f.b * fa + b.b * ba * (1 - fa)) / outA),
+    a: outA,
+  };
+}
+
+/** WCAG 2.1 relative luminance (0 = black, 1 = white). */
+export function relativeLuminance(rgb) {
+  const c = parseCssColor(rgb);
+  if (!c) return 0;
+  const lin = (v) => {
+    const s = clamp255(v) / 255;
+    return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+  };
+  return 0.2126 * lin(c.r) + 0.7152 * lin(c.g) + 0.0722 * lin(c.b);
+}
+
+/** WCAG 2.1 contrast ratio (1..21) between two colors (strings or {r,g,b} objects). */
+export function contrastRatio(colorA, colorB) {
+  const a = parseCssColor(colorA);
+  const b = parseCssColor(colorB);
+  if (!a || !b || a.a === 0 || b.a === 0) return 1;
+  const la = relativeLuminance(a);
+  const lb = relativeLuminance(b);
+  const hi = Math.max(la, lb);
+  const lo = Math.min(la, lb);
+  return (hi + 0.05) / (lo + 0.05);
+}
+
+/** Picks whichever ink (darkInk, lightInk, or pure #000000/#ffffff fallback) yields >= minRatio contrast against bgColor. */
+export function pickReadableInk(bgColor, { darkInk = '#1e1b2e', lightInk = '#ffffff', minRatio = 4.5 } = {}) {
+  const bg = parseCssColor(bgColor) || { r: 255, g: 255, b: 255, a: 1 };
+  const darkRatio = contrastRatio(darkInk, bg);
+  const lightRatio = contrastRatio(lightInk, bg);
+  let best = darkRatio >= lightRatio ? darkInk : lightInk;
+  let bestRatio = Math.max(darkRatio, lightRatio);
+  if (bestRatio < minRatio) {
+    // Pure black (#000000) vs pure white (#ffffff) mathematically guarantees >= 4.58:1 on every sRGB color.
+    const blackRatio = contrastRatio('#000000', bg);
+    const whiteRatio = contrastRatio('#ffffff', bg);
+    if (blackRatio > bestRatio) {
+      best = '#000000';
+      bestRatio = blackRatio;
+    }
+    if (whiteRatio > bestRatio) {
+      best = '#ffffff';
+    }
+  }
+  return best;
+}
+
+/**
+ * Checks fgColor against bgColor; passes through untouched when contrast >= minRatio,
+ * otherwise upgrades to the highest-contrast readable ink (guaranteed >= minRatio for any opaque bg).
+ */
+export function ensureReadableColor(fgColor, bgColor, { minRatio = 4.5, darkInk = '#1e1b2e', lightInk = '#ffffff' } = {}) {
+  const bg = parseCssColor(bgColor) || { r: 255, g: 255, b: 255, a: 1 };
+  const fgParsed = parseCssColor(fgColor);
+  if (!fgParsed || fgParsed.a === 0) {
+    const fill = pickReadableInk(bg, { darkInk, lightInk, minRatio });
+    return { fill, changed: true, ratioBefore: 1, ratioAfter: contrastRatio(fill, bg) };
+  }
+  const effFg = fgParsed.a < 1 ? blendOver(fgParsed, bg) : fgParsed;
+  const ratioBefore = contrastRatio(effFg, bg);
+  if (ratioBefore >= minRatio) {
+    return { fill: fgColor, changed: false, ratioBefore, ratioAfter: ratioBefore };
+  }
+  const fill = pickReadableInk(bg, { darkInk, lightInk, minRatio });
+  return { fill, changed: true, ratioBefore, ratioAfter: contrastRatio(fill, bg) };
+}
+
 /* ------------------------------ browser part ------------------------------ */
 
 function userBox(svg, el) {
@@ -205,7 +384,7 @@ function toLocal(svg, el, x, y) {
 function leaders(svg) {
   const out = [];
   for (const el of svg.querySelectorAll('line, path, polyline')) {
-    if (el.closest('marker, defs')) continue;
+    if (el.closest('marker, defs, .svg-mode-hidden, .svg-pin-layer')) continue;
     if (el.nodeName !== 'line') {
       const f = el.getAttribute('fill') ?? el.closest('[fill]')?.getAttribute('fill');
       if (f && f !== 'none') continue; // a filled path is a shape, not a leader
@@ -331,7 +510,7 @@ function snapArrowTips(svg, labelBoxes, attached = new Set()) {
   const vb = svg.viewBox.baseVal;
   const canvas = vb.width * vb.height;
   const shapes = [...svg.querySelectorAll('rect, circle, ellipse, polygon, path')].filter((el) => {
-    if (el.closest('marker, defs') || typeof el.isPointInFill !== 'function') return false;
+    if (el.closest('marker, defs, .svg-mode-hidden, .svg-pin-layer') || typeof el.isPointInFill !== 'function') return false;
     const f = el.getAttribute('fill') ?? el.closest('[fill]')?.getAttribute('fill');
     if (!f || f === 'none' || f === 'transparent') return false;
     const b = userBox(svg, el);
@@ -374,7 +553,7 @@ function snapArrowTips(svg, labelBoxes, attached = new Set()) {
 function attachToTargets(svg) {
   const done = new Set();
   const pinDots = [...svg.querySelectorAll('circle')]
-    .filter((c) => !c.closest('marker, defs') && (parseFloat(c.getAttribute('r')) || 0) <= 6)
+    .filter((c) => !c.closest('marker, defs, .svg-mode-hidden, .svg-pin-layer') && (parseFloat(c.getAttribute('r')) || 0) <= 6)
     .map((c) => ({ c, b: userBox(svg, c) }))
     .filter((d) => d.b);
   const movePinDot = (oldTip, newTip) => {
@@ -391,7 +570,7 @@ function attachToTargets(svg) {
   for (const L of leaders(svg)) {
     const id = L.el.getAttribute('data-for') || L.el.closest('[data-for]')?.getAttribute('data-for');
     if (!id) continue;
-    const target = [...svg.querySelectorAll('[id]')].find((n) => n.id === id);
+    const target = [...svg.querySelectorAll('[id]')].find((n) => n.id === id && !n.closest('marker, defs, .svg-mode-hidden, .svg-pin-layer'));
     if (!target) continue;
     const parts = (target.matches('rect, circle, ellipse, polygon, path, polyline, line') ? [target] : [...target.querySelectorAll('rect, circle, ellipse, polygon, path')])
       .filter((sh) => typeof sh.isPointInFill === 'function')
@@ -432,7 +611,7 @@ function snapLabelLines(svg, labelBoxes, attached = new Set()) {
   const canvas = vb.width * vb.height;
   const reach = Math.max(vb.width, vb.height) * 0.12;
   const shapes = [...svg.querySelectorAll('rect, circle, ellipse, polygon, path')].filter((el) => {
-    if (el.closest('marker, defs') || typeof el.isPointInFill !== 'function') return false;
+    if (el.closest('marker, defs, .svg-mode-hidden, .svg-pin-layer') || typeof el.isPointInFill !== 'function') return false;
     const f = el.getAttribute('fill') ?? el.closest('[fill]')?.getAttribute('fill');
     if (!f || f === 'none' || f === 'transparent') return false;
     const b = userBox(svg, el);
@@ -541,7 +720,7 @@ const overlap = (a, b) => Math.max(0, Math.min(a.x + a.w, b.x + b.w) - Math.max(
 /** Pairs each strip with the word it was drawn behind. Strips behind no word are removed. */
 function pairHighlighters(svg, texts, bounds) {
   const pairs = [];
-  for (const r of [...svg.querySelectorAll('rect')].filter((el) => !el.closest('defs, marker') && isHighlighter(svg, el, bounds))) {
+  for (const r of [...svg.querySelectorAll('rect')].filter((el) => !el.closest('defs, marker, .svg-mode-hidden, .svg-pin-layer') && isHighlighter(svg, el, bounds))) {
     const rb = userBox(svg, r);
     let best = null;
     for (const t of texts) {
@@ -583,30 +762,184 @@ function placeHighlighters(svg, pairs) {
   }
 }
 
-/** Runs every repair on an illustration that is on screen. Safe to call more than once. */
-export function repairSvgLayout(svg, { paper = '#fffdf6' } = {}) {
-  if (!svg?.isConnected || svg.dataset.laidOut) return;
+/* ------------------ Browser WCAG Contrast Self-Healing ------------------ */
+
+function resolveGradientColor(svg, paintStr) {
+  const m = /^url\(\s*["']?#([^"')\s]+)["']?\s*\)$/i.exec(String(paintStr || '').trim());
+  if (!m) return null;
+  const id = m[1];
+  const grad = [...svg.querySelectorAll('linearGradient, radialGradient')].find((g) => g.id === id);
+  if (!grad) return null;
+  const stops = [...grad.querySelectorAll('stop')];
+  if (!stops.length) return null;
+  // Use the middle stop (anatomical midtone in 3-stop gradients) or average valid stop colors.
+  const mid = stops[Math.floor(stops.length / 2)];
+  const readStop = (st) => {
+    const col = parseCssColor(st.getAttribute('stop-color') || '');
+    if (!col) return null;
+    const op = parseFloat(st.getAttribute('stop-opacity'));
+    return { ...col, a: clamp01(col.a * (Number.isFinite(op) ? op : 1)) };
+  };
+  const midColor = readStop(mid);
+  if (midColor) return midColor;
+  const parsed = stops.map(readStop).filter(Boolean);
+  if (!parsed.length) return null;
+  const sum = parsed.reduce((acc, c) => ({ r: acc.r + c.r, g: acc.g + c.g, b: acc.b + c.b, a: acc.a + c.a }), { r: 0, g: 0, b: 0, a: 0 });
+  return { r: sum.r / parsed.length, g: sum.g / parsed.length, b: sum.b / parsed.length, a: sum.a / parsed.length };
+}
+
+function effectiveOpacity(el, svg) {
+  let op = 1;
+  const fillOp = parseFloat(el.getAttribute('fill-opacity'));
+  if (Number.isFinite(fillOp)) op *= clamp01(fillOp);
+  let cur = el;
+  while (cur && cur !== svg) {
+    const o = parseFloat(cur.getAttribute?.('opacity'));
+    if (Number.isFinite(o)) op *= clamp01(o);
+    cur = cur.parentNode;
+  }
+  return clamp01(op);
+}
+
+function resolveElementFill(svg, el) {
+  const raw = (el.getAttribute('fill') ?? el.closest('[fill]')?.getAttribute('fill') ?? '').trim();
+  if (!raw || raw.toLowerCase() === 'none') return null;
+  let col = raw.startsWith('url(') ? resolveGradientColor(svg, raw) : parseCssColor(raw);
+  if (!col) return null;
+  const op = effectiveOpacity(el, svg);
+  return { ...col, a: clamp01(col.a * op) };
+}
+
+function isHiddenSvgNode(el) {
+  if (!el || el.closest('defs, marker, .svg-pin-layer, .svg-mode-hidden')) return true;
+  if (el.getAttribute('display') === 'none' || el.getAttribute('visibility') === 'hidden') return true;
+  if (el.closest('[display="none"], [visibility="hidden"]')) return true;
+  return false;
+}
+
+/**
+ * Automatic WCAG 2.1 Contrast Self-Healing for live SVG illustrations:
+ * detects full-canvas paper backdrop, resolves gradient fills and semi-transparent shapes,
+ * checks every visible <text>/<tspan> against its enclosing shape or paper, and upgrades
+ * low-contrast fills (< minRatio) while leaving readable high-contrast labels untouched.
+ */
+export function repairSvgContrast(svg, { paper = '#fbf6ec', minRatio = 4.5, darkInk = '#1e1b2e', lightInk = '#ffffff' } = {}) {
+  if (!svg?.isConnected) return 0;
+  const vb = svg.viewBox?.baseVal;
+  if (!vb?.width || !svg.getBoundingClientRect().width) return 0;
+  const bounds = { x: vb.x, y: vb.y, w: vb.width, h: vb.height };
+  const basePaper = parseCssColor(paper) || { r: 251, g: 246, b: 236, a: 1 };
+
+  // Traverse in DOM paint order so shapes painted before each text accurately represent its backdrop.
+  const ordered = [...svg.querySelectorAll('rect, circle, ellipse, polygon, path, text')];
+  let canvasBg = { ...basePaper, a: 1 };
+  const shapeLayers = [];
+  const textEntries = [];
+
+  ordered.forEach((el, order) => {
+    if (isHiddenSvgNode(el)) return;
+    const tag = el.nodeName.toLowerCase();
+    if (tag === 'text') {
+      if (!el.textContent.trim()) return;
+      const b = userBox(svg, el);
+      if (!b || (!b.w && !b.h)) return;
+      textEntries.push({ el, order, b });
+      return;
+    }
+    const col = resolveElementFill(svg, el);
+    if (!col || col.a <= 0.02) return;
+    const b = userBox(svg, el);
+    if (!b || b.w < 4 || b.h < 4) return;
+    // Detect full-canvas backdrop <rect> so Master Editorial (#faf9fd) / Netter / Sketch paper is exact.
+    if (tag === 'rect' && b.w >= bounds.w * 0.9 && b.h >= bounds.h * 0.9) {
+      canvasBg = blendOver(col, canvasBg);
+      return;
+    }
+    shapeLayers.push({ el, tag, order, b, col, area: b.w * b.h });
+  });
+
+  let fixed = 0;
+  for (const item of textEntries) {
+    const t = item.el;
+    const cx = item.b.x + item.b.w / 2;
+    const cy = item.b.y + item.b.h / 2;
+    const pt = { x: cx, y: cy };
+
+    // Composite enclosing painted shapes back-to-front in DOM order over canvasBg.
+    let bg = { ...canvasBg, a: 1 };
+    let enclosedByShape = false;
+    for (const sh of shapeLayers) {
+      if (sh.order >= item.order) break;
+      if (cx < sh.b.x - 1 || cx > sh.b.x + sh.b.w + 1 || cy < sh.b.y - 1 || cy > sh.b.y + sh.b.h + 1) continue;
+      if (sh.tag !== 'rect' && typeof sh.el.isPointInFill === 'function') {
+        try {
+          if (!onShape(svg, sh.el, sh.b, pt)) continue;
+        } catch {
+          // fall back to bounding-box containment if CTM/DOMPoint fails
+        }
+      }
+      bg = blendOver(sh.col, bg);
+      enclosedByShape = true;
+    }
+
+    const bgHex = rgbToHex(bg);
+    t.dataset.contrastBg = bgHex;
+    t.dataset.contrastEnclosed = enclosedByShape ? '1' : '0';
+
+    const rawFill = (t.getAttribute('fill') ?? t.closest('[fill]')?.getAttribute('fill') ?? '').trim();
+    const textFillStr = !rawFill || rawFill.toLowerCase() === 'currentcolor' ? '#1e1b2e' : rawFill;
+    let fgColor = textFillStr.startsWith('url(') ? resolveGradientColor(svg, textFillStr) : parseCssColor(textFillStr);
+    const tOp = effectiveOpacity(t, svg);
+    if (fgColor && tOp < 1) fgColor = { ...fgColor, a: clamp01(fgColor.a * tOp) };
+
+    const res = ensureReadableColor(fgColor || textFillStr, bg, { minRatio, darkInk, lightInk });
+    if (res.changed) {
+      t.setAttribute('fill', res.fill);
+      if (tOp < 0.85) {
+        if (t.hasAttribute('fill-opacity') || parseFloat(t.getAttribute('fill-opacity') || '1') < 0.85) t.setAttribute('fill-opacity', '1');
+        if (t.hasAttribute('opacity') && parseFloat(t.getAttribute('opacity') || '1') < 0.85) t.setAttribute('opacity', '1');
+      }
+      fixed++;
+    }
+
+    for (const ts of t.querySelectorAll('tspan[fill]')) {
+      const tsRaw = (ts.getAttribute('fill') || '').trim();
+      if (!tsRaw || tsRaw.toLowerCase() === 'none') continue;
+      const tsRes = ensureReadableColor(tsRaw, bg, { minRatio, darkInk, lightInk });
+      if (tsRes.changed) {
+        ts.setAttribute('fill', tsRes.fill);
+        fixed++;
+      }
+    }
+  }
+  return fixed;
+}
+
+/** Runs every repair on an illustration that is on screen. Safe to call more than once (use { force: true } when revealing a new data-mode). */
+export function repairSvgLayout(svg, { paper = '#fffdf6', force = false } = {}) {
+  if (!svg?.isConnected) return;
+  if (svg.dataset.laidOut && !force) return;
   const vb = svg.viewBox?.baseVal;
   if (!vb?.width || !svg.getBoundingClientRect().width) return;
   svg.dataset.laidOut = '1';
   const bounds = { x: vb.x, y: vb.y, w: vb.width, h: vb.height };
-  const texts = [...svg.querySelectorAll('text')].filter((t) => t.textContent.trim());
+  const texts = [...svg.querySelectorAll('text')].filter((t) => !isHiddenSvgNode(t) && t.textContent.trim());
   const textBoxes = new Map(texts.map((t) => [t, userBox(svg, t)]));
   const highlights = pairHighlighters(svg, texts, bounds);
   const strips = new Set(highlights.map((h) => h.r));
   const boxes = [...svg.querySelectorAll('rect')]
-    .filter((r) => !strips.has(r) && !r.closest('defs, marker')) // a highlighter strip is not a box a label must fit inside
+    .filter((r) => !strips.has(r) && !isHiddenSvgNode(r)) // a highlighter strip is not a box a label must fit inside
     .map((r) => ({ el: r, b: userBox(svg, r), isPill: false }))
     .filter(({ el, b }) => b && b.w >= 70 && b.h >= 34 && b.w < bounds.w * 0.9 && el.getAttribute('fill') !== 'none');
   const boxEls = new Set(boxes.map((x) => x.el));
   // Detect compact rounded pills (subtitle/tag pills) and numbered circular badges containing text.
   const pills = [
     ...[...svg.querySelectorAll('rect')]
-      .filter((r) => !strips.has(r) && !boxEls.has(r) && !r.closest('defs, marker'))
+      .filter((r) => !strips.has(r) && !boxEls.has(r) && !isHiddenSvgNode(r))
       .map((r) => ({ el: r, b: userBox(svg, r), isPill: true }))
       .filter(({ el, b }) => b && b.w >= 24 && b.h >= 16 && b.w < bounds.w * 0.9 && b.h <= 46 && el.getAttribute('fill') !== 'none' && el.getAttribute('fill') !== 'transparent'),
     ...[...svg.querySelectorAll('circle, ellipse')]
-      .filter((c) => !c.closest('defs, marker'))
+      .filter((c) => !isHiddenSvgNode(c))
       .map((c) => ({ el: c, b: userBox(svg, c), isPill: true }))
       .filter(({ el, b }) => {
         if (!b || b.w < 16 || b.h < 16 || b.w > 56 || b.h > 56) return false;
@@ -628,11 +961,12 @@ export function repairSvgLayout(svg, { paper = '#fffdf6' } = {}) {
   for (const t of texts) {
     let b = textBoxes.get(t);
     if (!b) continue;
+    const alreadyDone = force && t.dataset.smLaidOut === '1';
     const c = { x: b.x + b.w / 2, y: b.y + b.h / 2 };
     const host = containers
       .filter(({ b: r }) => c.x > r.x && c.x < r.x + r.w && c.y > r.y && c.y < r.y + r.h)
       .sort((p, q) => p.b.w * p.b.h - q.b.w * q.b.h)[0];
-    if (host) {
+    if (host && !alreadyDone) {
       const k = fitScale(b.w, host.b.w, host.isPill ? 4 : 8);
       if (k < 1) {
         scaleText(t, k);
@@ -645,12 +979,12 @@ export function repairSvgLayout(svg, { paper = '#fffdf6' } = {}) {
         b = { ...b, x: b.x + dx, y: b.y + dy };
       }
     }
-    items.push({ t, box: b, inBox: Boolean(host), hostEl: host?.el || null, fill: host ? fillOf(host.el) : '' });
+    items.push({ t, box: b, inBox: Boolean(host), locked: alreadyDone, hostEl: host?.el || null, fill: host ? fillOf(host.el) : '' });
   }
 
   // 1b. lines of text sharing a box that collide are re-stacked (and shrunk if they must be)
   const byHost = new Map();
-  for (const it of items) if (it.hostEl) (byHost.get(it.hostEl) || byHost.set(it.hostEl, []).get(it.hostEl)).push(it);
+  for (const it of items) if (it.hostEl && !it.locked) (byHost.get(it.hostEl) || byHost.set(it.hostEl, []).get(it.hostEl)).push(it);
   for (const [hostEl, group] of byHost) {
     if (group.length < 2) continue;
     const hb = userBox(svg, hostEl);
@@ -665,6 +999,7 @@ export function repairSvgLayout(svg, { paper = '#fffdf6' } = {}) {
 
   // 1c. a label wider than the whole drawing is shrunk to fit it
   for (const it of items) {
+    if (it.locked) continue;
     const k = fitScale(it.box.w, bounds.w, 10);
     if (k < 1) {
       scaleText(it.t, k);
@@ -674,7 +1009,7 @@ export function repairSvgLayout(svg, { paper = '#fffdf6' } = {}) {
 
   // 2. labels outside the canvas come back in
   for (const it of items) {
-    if (it.inBox) continue;
+    if (it.inBox || it.locked) continue;
     const { dx, dy } = clampShift(it.box, bounds);
     if (dx || dy) {
       translate(svg, it.t, dx, dy);
@@ -689,7 +1024,7 @@ export function repairSvgLayout(svg, { paper = '#fffdf6' } = {}) {
   const shapes = [...svg.querySelectorAll('rect, circle, ellipse, polygon, path')]
     .filter((el) => {
       const f = el.getAttribute('fill') ?? el.closest('[fill]')?.getAttribute('fill');
-      return f && f !== 'none' && f !== 'transparent' && !el.closest('marker, defs') && !strips.has(el) && Number(el.getAttribute('fill-opacity') ?? el.getAttribute('opacity') ?? 1) > 0.15;
+      return f && f !== 'none' && f !== 'transparent' && !isHiddenSvgNode(el) && !strips.has(el) && Number(el.getAttribute('fill-opacity') ?? el.getAttribute('opacity') ?? 1) > 0.15;
     })
     .map((el) => ({ el, b: userBox(svg, el) }))
     .filter(({ b }) => b && area(b) >= 500 && b.w < bounds.w * 0.95 && b.h < bounds.h * 0.95);
@@ -730,11 +1065,11 @@ export function repairSvgLayout(svg, { paper = '#fffdf6' } = {}) {
     }
   };
 
-  for (const it of items) if (!it.inBox) escapeFreeLabel(it);
+  for (const it of items) if (!it.inBox && !it.locked) escapeFreeLabel(it);
 
-  // 3. colliding labels move apart (keeping pills/badges and boxed text as fixed obstacles)
+  // 3. colliding labels move apart (keeping pills/badges, boxed text, and already-laid-out shared labels fixed)
   const collisionInputs = [
-    ...items.map((it) => ({ ...it.box, movable: !it.inBox })),
+    ...items.map((it) => ({ ...it.box, movable: !it.inBox && !it.locked })),
     ...pillBoxes.map((b) => ({ ...b, movable: false })),
   ];
   const shifts = resolveCollisions(collisionInputs, bounds, 4);
@@ -750,7 +1085,7 @@ export function repairSvgLayout(svg, { paper = '#fffdf6' } = {}) {
 
   // 3a. post-shift verification: if a shifted label landed on a shape outline or pill, nudge it clear
   for (const it of shiftedItems) {
-    if (it.inBox) continue;
+    if (it.inBox || it.locked) continue;
     escapeFreeLabel(it);
     const { dx, dy } = clampShift(it.box, bounds);
     if (dx || dy) {
@@ -769,14 +1104,42 @@ export function repairSvgLayout(svg, { paper = '#fffdf6' } = {}) {
   // 3c. highlighter strips follow their words
   placeHighlighters(svg, highlights);
 
-  // 4. halo: a label that crosses the drawing stays readable
+  // 3d. WCAG 2.1 contrast self-healing (runs right before haloing so halos match resolved bg)
+  repairSvgContrast(svg, { paper });
+
+  // 4. halo: a label that crosses the drawing stays readable without ever putting a light halo on white text in a dark pill
   for (const it of items) {
     const t = it.t;
-    if (t.dataset.highlighted || (t.getAttribute('stroke') && t.getAttribute('stroke') !== 'none')) continue; // a halo would cut white holes in the highlight
+    t.dataset.smLaidOut = '1';
+    if (t.dataset.highlighted) continue; // a halo would cut holes in the highlight
+    const existingStroke = t.getAttribute('stroke');
+    if (existingStroke && existingStroke !== 'none' && !t.dataset.haloApplied) continue;
+    const rawFill = (t.getAttribute('fill') ?? t.closest('[fill]')?.getAttribute('fill') ?? '#1e1b2e').trim();
+    const textLum = relativeLuminance(rawFill);
+    const resolvedBg = t.dataset.contrastBg || (it.inBox ? it.fill : '') || paper;
+    let haloColor = 'none';
+    if (textLum > 0.45) {
+      // Light ink (e.g. #ffffff on a dark pill): NEVER apply a light-paper stroke halo.
+      haloColor = resolvedBg && relativeLuminance(resolvedBg) < 0.35 && contrastRatio(rawFill, resolvedBg) >= 3.5 ? resolvedBg : 'none';
+    } else {
+      // Dark ink on a light surface: match enclosing box/resolved light backdrop or paper.
+      const candidate = it.inBox ? (resolvedBg || it.fill || paper) : (resolvedBg || paper);
+      haloColor = contrastRatio(rawFill, candidate) >= 3.5 ? candidate : 'none';
+    }
+    if (haloColor === 'none') {
+      if (t.dataset.haloApplied) {
+        t.removeAttribute('stroke');
+        t.removeAttribute('stroke-width');
+        t.removeAttribute('paint-order');
+        delete t.dataset.haloApplied;
+      }
+      continue;
+    }
     const fs = parseFloat(t.getAttribute('font-size') || getComputedStyle(t).fontSize) || 18;
-    t.setAttribute('stroke', it.inBox ? it.fill || 'none' : paper);
+    t.setAttribute('stroke', haloColor);
     t.setAttribute('stroke-width', (fs * 0.22).toFixed(1));
     t.setAttribute('stroke-linejoin', 'round');
     t.setAttribute('paint-order', 'stroke');
+    t.dataset.haloApplied = '1';
   }
 }

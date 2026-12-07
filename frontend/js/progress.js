@@ -12,6 +12,9 @@ import { composeAndSend } from './chat.js';
 import { examLabel } from './exams.js';
 import { uid, formatDate } from './ui.js';
 import { fitLine } from './notebook-pure.js';
+import { addCards } from './flashcards.js';
+import { startBankBlock } from './questions.js';
+import { analyzeErrorDna, extractOpenMistakes, buildDiscriminatorCards, renderErrorDnaCard, wireErrorDnaCard } from './error-dna.js';
 
 const pct = (v) => (v == null ? '–' : `${Math.round(v * 100)}%`);
 const bar = (v, cls = '') => `<span class="mbar ${cls}"><span style="width:${v == null ? 0 : Math.round(v * 100)}%"></span></span>`;
@@ -20,7 +23,13 @@ const DIM_LABEL = { understanding: 'Understanding', recall: 'Recall', applicatio
 
 export async function renderProgress() {
   await loadKnowledge();
-  const [attempts, cards, reviews] = await Promise.all([db.all('attempts'), db.all('flashcards'), db.all('reviews')]);
+  const [attempts, cards, reviews, questions, messages] = await Promise.all([
+    db.all('attempts'),
+    db.all('flashcards'),
+    db.all('reviews'),
+    db.all('questions'),
+    db.all('messages'),
+  ]);
   const week = Date.now() - 7 * 86400000;
   const rated = graph.all().filter((c) => mastery(records.get(c.id)) != null);
   const overall = rated.length ? rated.reduce((a, c) => a + mastery(records.get(c.id)), 0) / rated.length : null;
@@ -35,6 +44,9 @@ export async function renderProgress() {
   for (const c of rated) groups[status(records.get(c.id))]?.push(c);
   const bn = bottlenecks(graph, records, 5);
   const fp = fingerprint(attempts);
+  const openMisses = extractOpenMistakes(attempts);
+  const lostMessages = messages.filter((m) => m.rating === 'lost');
+  const dna = analyzeErrorDna({ attempts, questions, openMisses, lostMessages });
   const fc = forecast(cards, 7);
   const qWeek = attempts.filter((a) => a.at >= week);
   const empty = !rated.length;
@@ -114,6 +126,8 @@ export async function renderProgress() {
         : ''
     }
 
+    <section class="mt-4" id="errorDnaSection">${renderErrorDnaCard(dna, { compact: false })}</section>
+
     <div class="dash-2col mt-4">
       <section><h3 class="section-title">Your mistake fingerprint</h3>${fingerprintHtml(fp)}</section>
       <section><h3 class="section-title">Review forecast</h3>
@@ -127,6 +141,39 @@ export async function renderProgress() {
 
     <h3 class="section-title mt-4" id="plan">Study plan</h3>
     <div id="planBox"></div>`;
+
+  wireErrorDnaCard($('#errorDnaSection', $('#progressPage')), dna, {
+    onVisual: (prompt) => composeAndSend(prompt),
+    onMakeCards: async () => {
+      const generated = buildDiscriminatorCards(openMisses, questions);
+      if (!generated.length) return toast('No open mistakes available for discriminator flashcards yet.', 'warning');
+      const byConcept = new Map();
+      for (const c of generated) {
+        const key = `${c.concept || ''}||${c.system || ''}`;
+        if (!byConcept.has(key)) byConcept.set(key, { concept: c.concept || '', system: c.system || '', list: [] });
+        byConcept.get(key).list.push(c);
+      }
+      let added = 0;
+      for (const g of byConcept.values()) {
+        added += await addCards(g.list, { concept: g.concept, topic: g.concept, system: g.system, source: 'error-dna' });
+      }
+      toast(
+        added
+          ? `Added ${added} Error-DNA discriminator card${added === 1 ? '' : 's'} to your FSRS deck.`
+          : 'All discriminator cards for your current misses are already in your deck.',
+        added ? 'success' : 'dark',
+        3000,
+      );
+    },
+    onRetest: () => {
+      const ids = [...new Set(openMisses.map((m) => m.questionId))].slice(0, 20);
+      if (!ids.length) return toast('No open mistakes left to re-test.', 'dark');
+      startBankBlock(ids, 'Error-DNA mistake re-test', 'tutor');
+    },
+    onNavigate: (href) => {
+      location.hash = href;
+    },
+  });
 
   $$('[data-teach]', $('#progressPage')).forEach((b) => b.addEventListener('click', () => composeAndSend(`Teach me ${b.dataset.teach} from absolute zero.`)));
   $$('[data-fix]', $('#progressPage')).forEach((b) => b.addEventListener('click', () => runFix(b.dataset.fix, attempts)));

@@ -189,7 +189,7 @@ test('generation tasks: input validation and budgets', () => {
   assert.match(a.messages[1].content, /ECG/);
   assert.ok(buildDialogueRequest({ text: 'short' }).error);
   assert.ok(buildDialogueRequest({ text: 'x'.repeat(400) }).maxTokens > 1000);
-  assert.deepEqual(Object.keys(TOOL_TASKS).sort(), ['calc', 'dialogue', 'ecg', 'mech', 'pairs', 'physio', 'sim']);
+  assert.deepEqual(Object.keys(TOOL_TASKS).sort(), ['calc', 'diagnostics', 'dialogue', 'ecg', 'mech', 'pairs', 'physio', 'sim']);
 });
 
 test('generation results: parsing and validation', () => {
