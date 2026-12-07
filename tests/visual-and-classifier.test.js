@@ -62,24 +62,36 @@ test('classifyChatTopic accurately classifies key USMLE questions and respects s
   assert.ok(topicIcon('Immunology').startsWith('bi-'));
 });
 
-test('MOTION_SCENES ships 5 interactive visual scenes including Competitive Binding Assay X vs Y and Capillary/Interstitial Perfusion', () => {
-  assert.equal(MOTION_SCENES.length, 5);
+test('MOTION_SCENES ships 6 interactive visual scenes including Competitive Binding Assay X vs Y, Capillary/Interstitial Perfusion, and Cellular Drug Targets & Electrolytes', () => {
+  assert.equal(MOTION_SCENES.length, 6);
   const ids = MOTION_SCENES.map((s) => s.id);
   assert.ok(ids.some((id) => /binding|ria|antigen|immuno/i.test(id)), 'must include competitive binding assay scene');
   assert.ok(ids.includes('starling-perfusion'), 'must include capillary blood flow & interstitial space scene');
+  assert.ok(ids.includes('ion-drug-cell'), 'must include cellular drug targets & labelled electrolytes scene');
   for (const s of MOTION_SCENES) {
     assert.ok(s.id && s.title && s.discipline && s.plainEnglish && s.usmleTakeaway, `${s.id} required metadata`);
     assert.ok(Array.isArray(s.modes) && s.modes.length >= 2, `${s.id} has interactive modes`);
     assert.ok(Array.isArray(s.steps) && s.steps.length >= 3, `${s.id} has step-by-step animation stages`);
     assert.equal(typeof s.renderSvg, 'function', `${s.id} renders SVG`);
-    const svg = s.renderSvg({ mode: s.modes[0].id, step: 0, conc: 50 });
-    assert.match(svg, /<svg\b[^>]*viewBox=/i);
-    assert.doesNotMatch(svg, /<script|onclick=/i);
+    for (const m of s.modes) {
+      const svg = s.renderSvg({ mode: m.id, step: 0, conc: 50 });
+      assert.match(svg, /<svg\b[^>]*viewBox=/i);
+      assert.doesNotMatch(svg, /<script|onclick=/i);
+    }
   }
+  const ionScene = MOTION_SCENES.find((s) => s.id === 'ion-drug-cell');
+  const furoSvg = ionScene.renderSvg({ mode: 'furosemide', step: 1 });
+  assert.match(furoSvg, /NKCC2/);
+  assert.match(furoSvg, /Na⁺/);
+  assert.match(furoSvg, /K⁺/);
+  assert.match(furoSvg, /Furosemide/i);
+  const digSvg = ionScene.renderSvg({ mode: 'digoxin', step: 2 });
+  assert.match(digSvg, /Digoxin/i);
+  assert.match(digSvg, /Ca²⁺/);
 });
 
-test('normal chat includes motion SVG visual guidance and microvascular physiology realism for teaching modes', () => {
-  const learn = buildTeachingRequest({ messages: [{ role: 'user', content: 'Teach me Starling capillary filtration and edema from zero.' }], controls: { mode: 'learn', exam: 'step1' } });
+test('normal chat includes motion SVG visual guidance, microvascular realism, and cellular drug-target/electrolyte flux rules for teaching modes', () => {
+  const learn = buildTeachingRequest({ messages: [{ role: 'user', content: 'Teach me how furosemide blocks NKCC2 and shifts electrolytes across the cell membrane.' }], controls: { mode: 'learn', exam: 'step1' } });
   const concise = buildTeachingRequest({ messages: [{ role: 'user', content: 'Quick summary of DKA' }], controls: { mode: 'concise', exam: 'step1' } });
   const recall = buildTeachingRequest({ messages: [{ role: 'user', content: 'Quiz me on heart failure' }], controls: { mode: 'recall', exam: 'step1' } });
 
@@ -87,6 +99,9 @@ test('normal chat includes motion SVG visual guidance and microvascular physiolo
   assert.match(learn.systemStatic, /```svg/);
   assert.match(learn.systemStatic, /interstitial space/i);
   assert.match(learn.systemStatic, /red blood cells/i);
+  assert.match(learn.systemStatic, /phospholipid bilayer/i);
+  assert.match(learn.systemStatic, /electrolyte/i);
+  assert.match(learn.systemDynamic, /phospholipid bilayer/i);
   assert.doesNotMatch(concise.systemStatic, /data-motion/);
   assert.doesNotMatch(recall.systemStatic, /data-motion/);
 });

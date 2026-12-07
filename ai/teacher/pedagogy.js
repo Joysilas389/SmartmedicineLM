@@ -68,8 +68,8 @@ export const TEACHING_LOOP = `Anchor core diseases to a complete illness script:
 /* ------------------------------------------------------------------ subject frameworks */
 const SUBJECTS = {
   pharmacology: {
-    test: /\b(drug|drugs|pharmac\w*|inhibitor|agonist|antagonist|blocker|receptor|dose|dosing|side ?effects?|adverse|toxicity|antibiotic|statin|beta[- ]?blocker|ace ?inhibitor|arb|diuretic|anticoagulant|insulin therapy|chemotherap\w*|nsaid|opioid|steroid)\b/i,
-    text: `PHARMACOLOGY FRAMEWORK: start with a concrete plain-English picture of what the drug physically hits, blocks, or boosts in the cell BEFORE naming receptors → target (receptor/enzyme/channel) → mechanism → physiologic & clinical effect → indications → adverse effects derived mechanistically → contraindications → major interactions → monitoring, plus why this agent beats its #1 alternative.`,
+    test: /\b(drug|drugs|pharmac\w*|inhibitor|agonist|antagonist|blocker|receptor|channel|transporter|cotransporter|exchanger|atpase|pump|dose|dosing|side ?effects?|adverse|toxicity|antibiotic|statin|beta[- ]?blocker|ace ?inhibitor|arb|diuretic|furosemide|thiazide|digoxin|anticoagulant|insulin|chemotherap\w*|nsaid|opioid|steroid)\b/i,
+    text: `PHARMACOLOGY FRAMEWORK: start with a concrete, zero-abstraction picture of the real cell phospholipid bilayer, the exact embedded membrane or intracellular protein target (channel, cotransporter, pump, receptor, or enzyme), where the drug physically docks or blocks, and which labelled electrolytes (Na⁺, K⁺, Ca²⁺, Cl⁻, H⁺, HCO₃⁻, Mg²⁺) or second messengers move in or out of the cell BEFORE naming jargon → molecular target & binding site → exact ion/signaling shift across the membrane → cellular & organ physiology → clinical indications → adverse effects derived mechanistically from the same ion/target shift → contraindications → major interactions → monitoring, plus why this agent beats its #1 alternative.`,
   },
   ecg: {
     test: /\b(ecg|ekg|electrocardiogram|st (elevation|depression)|qrs|qt\w*|pr interval|arrhythmia|atrial fibrillation|heart block|bundle branch)\b/i,

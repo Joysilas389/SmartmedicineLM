@@ -1142,7 +1142,291 @@ export const MOTION_SCENES = [
     ],
     renderSvg: renderStarlingPerfusionSvg,
   },
+  {
+    id: 'ion-drug-cell',
+    title: 'Cell Membrane, Drug Targets & Labelled Electrolytes',
+    shortTitle: 'Drugs & Ions',
+    discipline: 'Pharmacology · Cellular Physiology',
+    icon: 'bi-capsule-pill',
+    tagline: 'Watch real drugs dock onto membrane proteins and see labelled Na⁺, K⁺, Cl⁻, Ca²⁺, and Mg²⁺ physically move in and out of the cell.',
+    plainEnglish:
+      'Every drug that changes your blood pressure, heart squeeze, or potassium level works by physically docking onto a specific protein gate embedded in the cell’s fatty phospholipid membrane. Watch the real ions — Na⁺, K⁺, Cl⁻, Ca²⁺, and Mg²⁺ — move one by one into and out of the cell: block the NKCC2 salt gate with Furosemide and salt, water, calcium, and magnesium flush into urine; activate the Na⁺/K⁺ pump with Insulin and K⁺ rushes out of blood into cells; block the Na⁺/K⁺ pump with Digoxin and trapped Na⁺ keeps Ca²⁺ inside heart cells for a stronger beat!',
+    usmleTakeaway:
+      'Furosemide inhibits NKCC2 in the thick ascending limb → loses lumen-positive potential → wastes Na⁺, Cl⁻, K⁺, Ca²⁺, Mg²⁺ ("Loops Lose Calcium"). Insulin & β₂-agonists (albuterol) stimulate Na⁺/K⁺-ATPase → shift K⁺ into cells (acute hyperkalemia treatment). Digoxin inhibits Na⁺/K⁺-ATPase → ↑ intracellular Na⁺ → slows Na⁺/Ca²⁺ exchanger (NCX) → ↑ intracellular Ca²⁺ → ↑ cardiac contractility.',
+    askPrompt:
+      'Explain how Furosemide on NKCC2, Insulin on Na+/K+-ATPase, and Digoxin on Na+/K+-ATPase + NCX move Na+, K+, Cl-, Ca2+, and Mg2+ in and out of cells — with a realistic phospholipid bilayer SVG diagram showing every membrane protein target and labelled ion moving.',
+    hasSlider: false,
+    defaultMode: 'normal',
+    defaultStep: 3,
+    modes: [
+      {
+        id: 'normal',
+        label: 'Normal Cell Transport',
+        tone: 'ok',
+        summary: 'NKCC2 pulls Na⁺, K⁺, 2Cl⁻ into the cell; ROMK recycles K⁺ (+ lumen pushes Ca²⁺/Mg²⁺ into blood); Na⁺/K⁺-ATPase pumps 3 Na⁺ out & 2 K⁺ in.',
+      },
+      {
+        id: 'furosemide',
+        label: '+ Furosemide (Blocks NKCC2)',
+        tone: 'warn',
+        summary: 'Furosemide docks on NKCC2 (✕) → Na⁺, K⁺, 2Cl⁻ stay in urine → lumen loses (+) charge → Ca²⁺, Mg²⁺ & H₂O flush out in urine!',
+      },
+      {
+        id: 'insulin',
+        label: '+ Insulin / Albuterol (K⁺ Shift In)',
+        tone: 'ok',
+        summary: 'Insulin docks on its receptor → turbocharges Na⁺/K⁺-ATPase → labelled K⁺ ions surge OUT of blood and INTO the cell (treats hyperkalemia)!',
+      },
+      {
+        id: 'digoxin',
+        label: '+ Digoxin (Blocks Na⁺/K⁺ Pump)',
+        tone: 'bad',
+        summary: 'Digoxin docks on Na⁺/K⁺-ATPase (✕) → Na⁺ piles up inside cell → NCX stops expelling Ca²⁺ → ↑ intracellular Ca²⁺ strengthens contraction!',
+      },
+    ],
+    steps: [
+      { short: '1. Bilayer & Targets', caption: 'A real phospholipid bilayer separates extracellular fluid/lumen from cytoplasm, studded with NKCC2, ROMK, Na⁺/K⁺-ATPase, and NCX proteins.' },
+      { short: '2. Drug Docks on Protein', caption: 'Switch clinical modes above to watch Furosemide, Insulin, or Digoxin physically dock onto its exact transmembrane protein target.' },
+      { short: '3. Electrolytes Shift', caption: 'Watch every labelled ion (Na⁺, K⁺, Cl⁻, Ca²⁺, Mg²⁺) speed up, reverse, or get blocked from crossing the membrane.' },
+      { short: '4. Clinical Effect', caption: 'Read the intracellular vs. blood compartment changes below — zero memorisation needed when you can see the gates!' },
+    ],
+    renderSvg: renderIonDrugCellSvg,
+  },
 ];
+
+function renderIonDrugCellSvg({ mode = 'normal', step = 3, paused = false }) {
+  const isFuro = mode === 'furosemide';
+  const isIns = mode === 'insulin';
+  const isDig = mode === 'digoxin';
+  const showDrug = step >= 1 && (isFuro || isIns || isDig);
+  const showFlow = step >= 2;
+
+  // Helper to draw a clearly labelled electrolyte circle
+  const ion = (x, y, label, fill, stroke, anim = '', delay = '0s') => `
+    <g class="${anim}" style="animation-delay:${delay}">
+      <circle cx="${x}" cy="${y}" r="12.5" fill="${fill}" stroke="${stroke}" stroke-width="1.5"/>
+      <text x="${x}" y="${y + 3.5}" text-anchor="middle" font-size="8.8" font-weight="800" fill="#ffffff">${label}</text>
+    </g>`;
+
+  // Phospholipid bilayer heads along left (apical/lumen x=212..234) and right (basolateral/blood x=566..588) walls
+  const bilayerWall = (xLeft, skipRanges) => {
+    const out = [];
+    for (let y = 78; y <= 346; y += 16) {
+      if (skipRanges.some(([a, b]) => y >= a && y <= b)) continue;
+      out.push(
+        `<circle cx="${xLeft}" cy="${y}" r="5.5" fill="#f59e0b" stroke="#92400e" stroke-width="0.9"/>
+         <circle cx="${xLeft + 22}" cy="${y}" r="5.5" fill="#f59e0b" stroke="#92400e" stroke-width="0.9"/>
+         <line x1="${xLeft + 5.5}" y1="${y - 2}" x2="${xLeft + 16.5}" y2="${y - 2}" stroke="#d97706" stroke-width="1.2"/>
+         <line x1="${xLeft + 5.5}" y1="${y + 2}" x2="${xLeft + 16.5}" y2="${y + 2}" stroke="#d97706" stroke-width="1.2"/>`,
+      );
+    }
+    return out.join('');
+  };
+
+  // Left wall channels: NKCC2 (118..178), ROMK (216..264), Paracellular Ca2+/Mg2+ path (306..340)
+  const leftMembrane = bilayerWall(208, [
+    [114, 184],
+    [214, 266],
+    [304, 344],
+  ]);
+  // Right wall channels: Insulin/Beta2 Receptor (98..146), Na+/K+-ATPase (182..246), NCX Na+/Ca2+ Exchanger (276..328)
+  const rightMembrane = bilayerWall(568, [
+    [94, 150],
+    [178, 250],
+    [272, 332],
+  ]);
+
+  const badge = isFuro
+    ? { text: 'FUROSEMIDE · NKCC2 BLOCKED', color: '#d97706' }
+    : isIns
+      ? { text: 'INSULIN · Na⁺/K⁺ PUMP TURBO (↓ K⁺)', color: '#0f766e' }
+      : isDig
+        ? { text: 'DIGOXIN · PUMP BLOCKED → ↑↑ Ca²⁺ IN', color: '#dc2626' }
+        : { text: 'NORMAL CELL · ION HOMEOSTASIS', color: '#4a3f8f' };
+
+  // Dynamic ion flows across NKCC2 (left membrane, y=148)
+  const nkccIons = showFlow
+    ? isFuro
+      ? `${ion(118, 128, 'Na⁺', '#ea580c', '#9a3412', 'mlab-anim-bounce', '0s')}
+         ${ion(146, 154, 'K⁺', '#7c3aed', '#4c1d95', 'mlab-anim-bounce', '0.25s')}
+         ${ion(114, 174, 'Cl⁻', '#0d9488', '#115e59', 'mlab-anim-bounce', '0.5s')}`
+      : `<path d="M138 148 H292" stroke="#ea580c" stroke-width="2.4" stroke-dasharray="6 4" class="mlab-anim-flow-dash" marker-end="url(#mlab-ic-arr-in)"/>
+         ${ion(152, 134, 'Na⁺', '#ea580c', '#9a3412', 'mlab-anim-drift', '0s')}
+         ${ion(268, 134, 'K⁺', '#7c3aed', '#4c1d95', 'mlab-anim-drift', '0.3s')}
+         ${ion(286, 162, '2Cl⁻', '#0d9488', '#115e59', 'mlab-anim-drift', '0.6s')}`
+    : '';
+
+  // ROMK K+ recycling & Paracellular Ca2+/Mg2+
+  const romkParaIons = showFlow
+    ? isFuro
+      ? `${ion(118, 318, 'Ca²⁺', '#ca8a04', '#713f12', 'mlab-anim-bounce', '0.1s')}
+         ${ion(154, 336, 'Mg²⁺', '#16a34a', '#14532d', 'mlab-anim-bounce', '0.35s')}
+         <text x="108" y="294" text-anchor="middle" font-size="9.5" font-weight="800" fill="#dc2626">Lost (+) charge → wasted in urine!</text>`
+      : `<path d="M276 240 H156" stroke="#7c3aed" stroke-width="2" stroke-dasharray="5 4" class="mlab-anim-flow-dash" marker-end="url(#mlab-ic-arr-k)"/>
+         ${ion(168, 240, 'K⁺', '#7c3aed', '#4c1d95', 'mlab-anim-drift', '0.2s')}
+         <text x="116" y="244" text-anchor="middle" font-size="10" font-weight="800" fill="#7c3aed">+ Lumen</text>
+         <path d="M156 324 H296" stroke="#ca8a04" stroke-width="2.2" stroke-dasharray="5 4" class="mlab-anim-flow-dash" marker-end="url(#mlab-ic-arr-ca)"/>
+         ${ion(168, 324, 'Ca²⁺', '#ca8a04', '#713f12', 'mlab-anim-drift', '0.15s')}
+         ${ion(274, 324, 'Mg²⁺', '#16a34a', '#14532d', 'mlab-anim-drift', '0.45s')}`
+    : '';
+
+  // Right membrane: Na+/K+-ATPase (y=214) & NCX (y=302)
+  const pumpFlowWidth = isIns ? 3.4 : 2.2;
+  const pumpIons = showFlow
+    ? isDig
+      ? `${ion(486, 200, 'Na⁺', '#ea580c', '#9a3412', 'mlab-anim-glow', '0s')}
+         ${ion(516, 224, 'Na⁺', '#ea580c', '#9a3412', 'mlab-anim-glow', '0.25s')}
+         ${ion(456, 226, 'Na⁺', '#ea580c', '#9a3412', 'mlab-anim-glow', '0.5s')}
+         <text x="488" y="252" text-anchor="middle" font-size="9.5" font-weight="800" fill="#dc2626">↑↑ Trapped Na⁺ inside!</text>`
+      : `<path d="M510 202 H668" stroke="#ea580c" stroke-width="${pumpFlowWidth}" stroke-dasharray="6 4" class="mlab-anim-flow-dash" marker-end="url(#mlab-ic-arr-in)"/>
+         <path d="M668 228 H510" stroke="#7c3aed" stroke-width="${pumpFlowWidth}" stroke-dasharray="6 4" class="mlab-anim-flow-dash" marker-end="url(#mlab-ic-arr-k)"/>
+         ${ion(644, 194, '3Na⁺', '#ea580c', '#9a3412', 'mlab-anim-drift', '0s')}
+         ${ion(522, 232, '2K⁺', '#7c3aed', '#4c1d95', 'mlab-anim-drift', '0.25s')}
+         ${isIns ? `${ion(638, 238, 'K⁺', '#7c3aed', '#4c1d95', 'mlab-anim-drift', '0.1s')}${ion(486, 232, 'K⁺', '#7c3aed', '#4c1d95', 'mlab-anim-drift', '0.4s')}` : ''}`
+    : '';
+
+  const ncxIons = showFlow
+    ? isDig
+      ? `${ion(480, 300, 'Ca²⁺', '#ca8a04', '#713f12', 'mlab-anim-glow', '0s')}
+         ${ion(512, 314, 'Ca²⁺', '#ca8a04', '#713f12', 'mlab-anim-glow', '0.25s')}
+         ${ion(452, 322, 'Ca²⁺', '#ca8a04', '#713f12', 'mlab-anim-glow', '0.5s')}
+         <text x="482" y="346" text-anchor="middle" font-size="9.5" font-weight="800" fill="#ca8a04">↑↑ Ca²⁺ stays IN → stronger beat!</text>`
+      : `<path d="M652 294 H522" stroke="#ea580c" stroke-width="1.8" stroke-dasharray="5 4" class="mlab-anim-flow-dash" marker-end="url(#mlab-ic-arr-k)"/>
+         <path d="M522 314 H652" stroke="#ca8a04" stroke-width="1.8" stroke-dasharray="5 4" class="mlab-anim-flow-dash" marker-end="url(#mlab-ic-arr-ca)"/>
+         ${ion(636, 316, 'Ca²⁺', '#ca8a04', '#713f12', 'mlab-anim-drift', '0.3s')}`
+    : '';
+
+  // Docked Drug Molecules
+  const furoDrug =
+    showDrug && isFuro
+      ? `<g class="mlab-anim-glow">
+          <rect x="166" y="132" width="46" height="32" rx="10" fill="#f59e0b" stroke="#78350f" stroke-width="1.6"/>
+          <text x="189" y="147" text-anchor="middle" font-size="8.5" font-weight="800" fill="#1f1b2d">FURO</text>
+          <text x="189" y="158" text-anchor="middle" font-size="7.5" font-weight="800" fill="#7f1d1d">BLOCKS</text>
+          <text x="220" y="156" text-anchor="middle" font-size="22" font-weight="900" fill="#dc2626">✕</text>
+        </g>`
+      : '';
+  const insDrug =
+    showDrug && isIns
+      ? `<g class="mlab-anim-glow">
+          <rect x="598" y="106" width="56" height="28" rx="14" fill="#0f766e" stroke="#134e4a" stroke-width="1.6"/>
+          <text x="626" y="123" text-anchor="middle" font-size="9" font-weight="800" fill="#ffffff">INSULIN</text>
+          <path d="M558 128 C530 148, 530 168, 558 190" fill="none" stroke="#0f766e" stroke-width="2.4" stroke-dasharray="5 3" class="mlab-anim-flow-dash" marker-end="url(#mlab-ic-arr-ins)"/>
+          <text x="518" y="162" text-anchor="end" font-size="9" font-weight="800" fill="#0f766e">Activates pump!</text>
+        </g>`
+      : '';
+  const digDrug =
+    showDrug && isDig
+      ? `<g class="mlab-anim-glow">
+          <rect x="598" y="198" width="56" height="30" rx="10" fill="#dc2626" stroke="#7f1d1d" stroke-width="1.6"/>
+          <text x="626" y="212" text-anchor="middle" font-size="8.5" font-weight="800" fill="#ffffff">DIGOXIN</text>
+          <text x="626" y="222" text-anchor="middle" font-size="7.5" font-weight="800" fill="#fecaca">K⁺ SITE</text>
+          <text x="580" y="222" text-anchor="middle" font-size="22" font-weight="900" fill="#dc2626">✕</text>
+        </g>`
+      : '';
+
+  return `<svg class="mlab-svg${paused ? ' mlab-paused' : ''}" viewBox="0 0 800 440" role="img" aria-label="Cell membrane phospholipid bilayer showing drug targets and labelled electrolytes moving in and out of the cell">
+    <title>Cell Membrane, Drug Targets and Labelled Electrolyte Flux</title>
+    <defs>
+      <linearGradient id="mlab-ic-cyto" x1="0%" y1="0%" x2="0%" y2="100%">
+        <stop offset="0%" stop-color="#f8f5ff"/>
+        <stop offset="100%" stop-color="#ede9fe"/>
+      </linearGradient>
+      <linearGradient id="mlab-ic-nkcc" x1="0%" y1="0%" x2="100%" y2="0%">
+        <stop offset="0%" stop-color="#3b82f6"/>
+        <stop offset="100%" stop-color="#1d4ed8"/>
+      </linearGradient>
+      <linearGradient id="mlab-ic-pump" x1="0%" y1="0%" x2="100%" y2="0%">
+        <stop offset="0%" stop-color="#8b5cf6"/>
+        <stop offset="100%" stop-color="#5b21b6"/>
+      </linearGradient>
+      <marker id="mlab-ic-arr-in" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+        <path d="M1 1.5 L8.5 5 L1 8.5 Z" fill="#ea580c"/>
+      </marker>
+      <marker id="mlab-ic-arr-k" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+        <path d="M1 1.5 L8.5 5 L1 8.5 Z" fill="#7c3aed"/>
+      </marker>
+      <marker id="mlab-ic-arr-ca" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+        <path d="M1 1.5 L8.5 5 L1 8.5 Z" fill="#ca8a04"/>
+      </marker>
+      <marker id="mlab-ic-arr-ins" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+        <path d="M1 1.5 L8.5 5 L1 8.5 Z" fill="#0f766e"/>
+      </marker>
+    </defs>
+
+    <!-- Canvas & Header -->
+    <rect x="0" y="0" width="800" height="440" fill="var(--mlab-bg)"/>
+    <text x="20" y="28" font-size="13" font-weight="800" fill="var(--mlab-ink)">CELL MEMBRANE · DRUG PROTEIN TARGETS &amp; ELECTROLYTE MOVEMENT</text>
+    <rect x="526" y="11" width="254" height="24" rx="12" fill="${badge.color}" opacity="0.14"/>
+    <text x="653" y="27" text-anchor="middle" font-size="10.5" font-weight="800" fill="${badge.color}">${badge.text}</text>
+
+    <!-- 3 Real Compartments: Left Extracellular/Lumen · Center Cell Cytoplasm · Right Blood/Interstitium -->
+    <rect x="20" y="48" width="186" height="320" rx="14" fill="#e0f2fe" fill-opacity="0.34" stroke="var(--mlab-rule)" stroke-width="1"/>
+    <text x="113" y="68" text-anchor="middle" font-size="10.5" font-weight="800" fill="#0369a1">LUMEN / EXTRACELLULAR</text>
+    <text x="113" y="82" text-anchor="middle" font-size="9" fill="var(--mlab-muted)">High Na⁺ (140) · Low K⁺ (4)</text>
+
+    <rect x="220" y="48" width="358" height="320" rx="16" fill="url(#mlab-ic-cyto)" fill-opacity="0.52" stroke="var(--mlab-rule)" stroke-width="1.2"/>
+    <text x="399" y="68" text-anchor="middle" font-size="10.5" font-weight="800" fill="var(--mlab-ink)">INTRACELLULAR CYTOPLASM (LIVING CELL)</text>
+    <text x="399" y="82" text-anchor="middle" font-size="9" fill="var(--mlab-muted)">Low Na⁺ (14) · High K⁺ (140) · Resting −70 mV</text>
+
+    <!-- Cell Nucleus subtly in center -->
+    <ellipse cx="384" cy="212" rx="44" ry="34" fill="#c4b5fd" fill-opacity="0.38" stroke="#7c3aed" stroke-width="1.2" stroke-dasharray="4 3"/>
+    <text x="384" y="216" text-anchor="middle" font-size="9.5" font-weight="700" fill="#5b21b6">Nucleus</text>
+
+    <rect x="592" y="48" width="188" height="320" rx="14" fill="#fee2e2" fill-opacity="0.34" stroke="var(--mlab-rule)" stroke-width="1"/>
+    <text x="686" y="68" text-anchor="middle" font-size="10.5" font-weight="800" fill="#b91c1c">BLOOD / INTERSTITIUM</text>
+    <text x="686" y="82" text-anchor="middle" font-size="9" fill="var(--mlab-muted)">Serum K⁺ · Na⁺ · Ca²⁺</text>
+
+    <!-- Phospholipid Bilayer Walls -->
+    ${leftMembrane}
+    ${rightMembrane}
+
+    <!-- Embedded Transmembrane Protein Targets -->
+    <!-- 1. NKCC2 Cotransporter (left wall) -->
+    <rect x="200" y="118" width="38" height="60" rx="10" fill="url(#mlab-ic-nkcc)" stroke="#1e3a8a" stroke-width="1.5"/>
+    <text x="219" y="112" text-anchor="middle" font-size="9.5" font-weight="800" fill="#1d4ed8">NKCC2</text>
+
+    <!-- 2. ROMK Potassium Channel (left wall) -->
+    <rect x="202" y="218" width="34" height="44" rx="9" fill="#7c3aed" stroke="#4c1d95" stroke-width="1.4"/>
+    <text x="219" y="212" text-anchor="middle" font-size="9" font-weight="800" fill="#6d28d9">ROMK</text>
+
+    <!-- 3. Paracellular Junction (left bottom) -->
+    <rect x="206" y="308" width="26" height="32" rx="6" fill="none" stroke="#ca8a04" stroke-width="1.5" stroke-dasharray="4 3"/>
+    <text x="219" y="354" text-anchor="middle" font-size="8.5" font-weight="800" fill="#a16207">Paracellular</text>
+
+    <!-- 4. Insulin / Beta-2 Receptor (right top) -->
+    <rect x="560" y="98" width="38" height="46" rx="10" fill="#0f766e" stroke="#134e4a" stroke-width="1.5"/>
+    <text x="579" y="92" text-anchor="middle" font-size="9" font-weight="800" fill="#0f766e">Insulin R</text>
+
+    <!-- 5. Na+/K+-ATPase Pump (right middle) -->
+    <rect x="558" y="182" width="42" height="64" rx="12" fill="url(#mlab-ic-pump)" stroke="#3b0764" stroke-width="1.5"/>
+    <text x="579" y="176" text-anchor="middle" font-size="9.5" font-weight="800" fill="#5b21b6">Na⁺/K⁺-ATPase</text>
+
+    <!-- 6. NCX Na+/Ca2+ Exchanger (right bottom) -->
+    <rect x="560" y="276" width="38" height="52" rx="10" fill="#ca8a04" stroke="#713f12" stroke-width="1.5"/>
+    <text x="579" y="270" text-anchor="middle" font-size="9" font-weight="800" fill="#a16207">NCX (Na/Ca)</text>
+
+    <!-- Dynamic Ion Flows & Docked Drugs -->
+    ${nkccIons}
+    ${romkParaIons}
+    ${pumpIons}
+    ${ncxIons}
+    ${furoDrug}
+    ${insDrug}
+    ${digDrug}
+
+    <!-- Bottom Compartment Outcome Bar -->
+    <rect x="20" y="382" width="760" height="46" rx="12" fill="var(--mlab-card)" stroke="var(--mlab-rule)" stroke-width="1.2"/>
+    <text x="38" y="401" font-size="10" font-weight="800" fill="var(--mlab-ink)">DRUG TARGET:</text>
+    <text x="38" y="417" font-size="9.5" fill="var(--mlab-muted)">${isFuro ? 'Furosemide → blocks NKCC2' : isIns ? 'Insulin → activates Na⁺/K⁺-ATPase' : isDig ? 'Digoxin → blocks Na⁺/K⁺-ATPase' : 'No drug · baseline ion pumps'}</text>
+
+    <text x="292" y="401" font-size="10" font-weight="800" fill="var(--mlab-ink)">ELECTROLYTE SHIFT:</text>
+    <text x="292" y="417" font-size="9.5" fill="var(--mlab-muted)">${isFuro ? '↑ Urine Na⁺, Cl⁻, K⁺, Ca²⁺, Mg²⁺' : isIns ? 'K⁺ moves Blood → Inside Cell' : isDig ? '↑ Intracellular Na⁺ → ↑↑ Intracellular Ca²⁺' : '3 Na⁺ out, 2 K⁺ in, Ca²⁺/Mg²⁺ saved'}</text>
+
+    <text x="572" y="401" font-size="10" font-weight="800" fill="${badge.color}">CLINICAL RESULT:</text>
+    <text x="572" y="417" font-size="9.5" font-weight="700" fill="var(--mlab-ink)">${isFuro ? 'Diuresis · ↓ Ca²⁺ · ↓ K⁺' : isIns ? 'Rapid ↓ Serum K⁺ (safe ECG)' : isDig ? '↑ Cardiac contractility (inotropy)' : 'Normal volume &amp; resting potential'}</text>
+  </svg>`;
+}
 
 function renderStarlingPerfusionSvg({ mode = 'normal', step = 3, paused = false }) {
   const isHf = mode === 'hf';
