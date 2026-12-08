@@ -124,8 +124,17 @@ async function runTool(request, provider, req) {
   // Answers are buffered so a cut-off one can be retried with double the room before the
   // learner sees anything; a space every few seconds keeps the connection alive meanwhile
   // (leading whitespace does not disturb the JSON).
-  const run = (maxTokens) =>
-    provider.stream({ system: request.system, messages: request.messages, maxTokens, temperature: request.temperature, signal: ac.signal }).then((s) => streamToString(s, ac.signal));
+  const providerCap = Number(provider.maxOutput) || 16000;
+  const run = (maxTokens, extraSystem = '') =>
+    provider
+      .stream({
+        system: extraSystem ? `${request.system}\n\n${extraSystem}` : request.system,
+        messages: request.messages,
+        maxTokens: Math.min(maxTokens, providerCap),
+        temperature: request.temperature,
+        signal: ac.signal,
+      })
+      .then((s) => streamToString(s, ac.signal));
   let first;
   try {
     first = run(request.maxTokens);
@@ -147,10 +156,21 @@ async function runTool(request, provider, req) {
       }, 4000);
       try {
         let text = await first;
-        let room = request.maxTokens;
-        for (let attempt = 0; attempt < 2 && isCutOff(text) && !ac.signal.aborted; attempt++) {
-          room = Math.min(16000, room * 2);
-          text = await run(room);
+        let room = Math.min(request.maxTokens, providerCap);
+        let nudgedAtCap = false;
+        for (let attempt = 0; attempt < 2 && (isCutOff(text) || hasUnclosedJson(text)) && !ac.signal.aborted; attempt++) {
+          if (room < providerCap) {
+            room = Math.min(providerCap, room * 2);
+            text = await run(room);
+          } else if (!nudgedAtCap) {
+            nudgedAtCap = true;
+            text = await run(
+              room,
+              `URGENT BUDGET NOTE: Your previous attempt ran out of room before finishing the JSON object inside ${providerCap} tokens. Be strictly concise in every field so the complete valid JSON closes cleanly with "}".`,
+            );
+          } else {
+            break;
+          }
         }
         if (!closed && !ac.signal.aborted) controller.enqueue(enc.encode(text));
       } catch (err) {
@@ -178,3 +198,29 @@ async function runTool(request, provider, req) {
 
 /** Did the model run out of room (partway through, or before writing anything)? */
 export const isCutOff = (text) => /\[\[SM:(TRUNCATED|EMPTY)\]\]/.test(String(text || ''));
+
+/** Detects a JSON response that opened `{` but ended silently before balancing braces. */
+export function hasUnclosedJson(raw = '') {
+  const s = String(raw || '').replace(/\[\[SM:[A-Z]+\]\]/g, '').trim();
+  const start = s.indexOf('{');
+  if (start < 0) return false;
+  let depth = 0;
+  let inStr = false;
+  let esc = false;
+  for (let i = start; i < s.length; i++) {
+    const ch = s[i];
+    if (inStr) {
+      if (esc) esc = false;
+      else if (ch === '\\') esc = true;
+      else if (ch === '"') inStr = false;
+      continue;
+    }
+    if (ch === '"') inStr = true;
+    else if (ch === '{') depth++;
+    else if (ch === '}') {
+      depth--;
+      if (depth === 0) return false;
+    }
+  }
+  return depth > 0;
+}

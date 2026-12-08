@@ -990,7 +990,8 @@ async function runAssistant(chat, userMsg, images, pinned) {
       state.streaming = null;
       setSending(false);
     }
-    const onlyEmpty = /\[\[SM:EMPTY\]\]/.test(text) && !text.replace(/\[\[SM:[A-Z]+\]\]/g, '').trim();
+    const stripEmptyCheck = (t) => String(t || '').replace(/```websources[\s\S]*?```/gi, '').replace(/\[\[SM:[A-Z]+\]\]/g, '').trim();
+    const onlyEmpty = /\[\[SM:EMPTY\]\]/.test(text) && !stripEmptyCheck(text);
     if (!onlyEmpty || attempt === 2 || ac.signal.aborted) break;
     payload.controls.budgetBoost = 2.5;
     text = '';
@@ -999,7 +1000,7 @@ async function runAssistant(chat, userMsg, images, pinned) {
     setSending(true);
   }
 
-  if (/\[\[SM:EMPTY\]\]/.test(text) && !text.replace(/\[\[SM:[A-Z]+\]\]/g, '').trim()) {
+  if (/\[\[SM:EMPTY\]\]/.test(text) && !String(text).replace(/```websources[\s\S]*?```/gi, '').replace(/\[\[SM:[A-Z]+\]\]/g, '').trim()) {
     text = '';
     aiMsg.error = 'The model used its whole length budget before writing anything, even after a retry with more room. Try asking for one part at a time (for example "the recommendations on mode of delivery"), or set Depth to Comprehensive in Settings.';
   }
@@ -1045,7 +1046,7 @@ async function runAssistant(chat, userMsg, images, pinned) {
 
   if (aiMsg.mode === 'booklet') aiMsg.bookletTurn = userMsg.bookletTurn || true;
   await finishAnswer({ chat, node, aiMsg, text, sources, inputChars: JSON.stringify(payload.messages).length });
-  autoContinue(node, text, 0, { booklet: aiMsg.mode === 'booklet' });
+  autoContinue(node, text, 0, { booklet: aiMsg.mode === 'booklet', mode: aiMsg.mode || '' });
 }
 
 /*
@@ -1055,9 +1056,9 @@ async function runAssistant(chat, userMsg, images, pinned) {
  */
 const AUTO_ROUNDS = 2;
 let userStopped = false;
-function autoContinue(node, text, round, { booklet = false } = {}) {
+function autoContinue(node, text, round, { booklet = false, mode = '' } = {}) {
   if (userStopped || round >= AUTO_ROUNDS || state.settings.autoContinue === false) return;
-  const isCut = /\[\[SM:TRUNCATED\]\]/.test(text || '') || looksCutOffMidSentence(text, { booklet });
+  const isCut = /\[\[SM:TRUNCATED\]\]/.test(text || '') || looksCutOffMidSentence(text, { booklet, mode });
   if (!isCut || !node?.isConnected) return;
   node.dataset.autoRound = String(round + 1);
   const note = node.querySelector('.truncated-note');
@@ -1238,7 +1239,7 @@ async function continueInPlace(node, { auto = 0 } = {}) {
   msg.content = stitch(base, added);
   await finishAnswer({ chat, node, aiMsg: msg, text: msg.content, sources, inputChars: JSON.stringify(payload.messages).length, outChars: added.length, addCost: true });
   if (failed) toast(`The answer stopped early: ${failed}`, 'warning', 5000);
-  else autoContinue(node, msg.content, auto, { booklet });
+  else autoContinue(node, msg.content, auto, { booklet, mode: msg.mode || '' });
 }
 
 function stop() {

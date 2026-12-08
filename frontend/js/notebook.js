@@ -338,7 +338,7 @@ async function renderReports(body) {
   }
   body.innerHTML = all
     .map(
-      (r) => `<div class="nb-item"><div class="d-flex gap-2 align-items-center"><b>${escapeHtml(r.concept || 'Answer')}</b><span class="badge ${r.status === 'resolved' ? 'text-bg-success' : 'text-bg-warning'}">${r.status === 'resolved' ? 'Resolved' : 'Open'}</span></div>
+      (r) => `<div class="nb-item"><div class="d-flex flex-wrap gap-2 align-items-center"><b>${escapeHtml(r.concept || 'Answer')}</b><span class="badge ${r.status === 'resolved' ? 'text-bg-success' : 'text-bg-warning'}">${r.status === 'resolved' ? 'Resolved' : 'Open'}</span></div>
         <p class="mb-1">${escapeHtml(r.note)}</p><div class="small text-body-secondary">${formatDate(r.createdAt)}${r.chatId ? ` · <a href="#/chat/${escapeHtml(r.chatId)}">Open the answer</a>` : ''}</div>
         <div class="mt-1"><button class="btn btn-sm btn-link" data-toggle-rep="${escapeHtml(r.id)}">${r.status === 'resolved' ? 'Reopen' : 'Mark resolved'}</button><button class="btn btn-sm btn-link text-danger" data-del-rep="${escapeHtml(r.id)}">Delete</button></div></div>`
     )

@@ -9,12 +9,15 @@ const LETTERS = ['A', 'B', 'C', 'D', 'E'];
 
 /** Extracts every complete top-level object inside the "questions" array, even if the JSON is cut off. */
 export function extractQuestionObjects(raw = '') {
-  const text = String(raw).replace(/```(?:json)?/gi, '');
+  const repair = (s) => s.replace(/,\s*([}\]])/g, '$1');
+  const text = String(raw)
+    .replace(/\[\[SM:[A-Z]+\]\]/g, '')
+    .replace(/```(?:json)?/gi, '');
   try {
     const start = text.indexOf('{');
     const end = text.lastIndexOf('}');
     if (start >= 0 && end > start) {
-      const obj = JSON.parse(text.slice(start, end + 1));
+      const obj = JSON.parse(repair(text.slice(start, end + 1)));
       if (Array.isArray(obj?.questions)) return obj.questions;
       if (Array.isArray(obj)) return obj;
     }
@@ -44,7 +47,7 @@ export function extractQuestionObjects(raw = '') {
       depth--;
       if (depth === 0 && objStart >= 0) {
         try {
-          out.push(JSON.parse(text.slice(objStart, i + 1)));
+          out.push(JSON.parse(repair(text.slice(objStart, i + 1))));
         } catch {
           /* skip a malformed item */
         }

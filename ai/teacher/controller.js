@@ -121,14 +121,26 @@ export function maxTokensFor(mode, depth, boost = 1) {
  * (essentials first, then extras) and, if the topic needs more, ends at a clean break instead
  * of being cut mid-sentence. Words ≈ 0.6 × tokens, leaving room for reasoning and markup.
  */
-export function lengthGuide(mode, maxTokens) {
-  if (['concise', 'recall', 'image_quiz'].includes(mode)) return '';
+export function lengthGuide(mode, maxTokens, { hasSvg = false } = {}) {
+  if (mode === 'concise' || mode === 'image_quiz') return '';
+  if (mode === 'recall') {
+    const words = Math.max(150, Math.round((maxTokens * 0.45) / 25) * 25);
+    return `LENGTH: stay crisp (under ~${words} words) and finish every sentence cleanly.`;
+  }
   const words = Math.round((maxTokens * 0.6) / 50) * 50;
   if (mode === 'continue')
     return `LENGTH: about ${words} more words of room; close the answer within it.`;
+  if (mode === 'spoterror') {
+    return `LENGTH & COMPLETION BUDGET (CRITICAL): write 12–16 crisp sentences of prose so you ALWAYS finish cleanly through the closing \`\`\` of the \`\`\`errors JSON block inside ${maxTokens} tokens. Never stop mid-sentence or omit the \`\`\`errors block.`;
+  }
   if (mode === 'booklet') {
     const proseWords = Math.max(600, Math.round((maxTokens * 0.32) / 50) * 50);
     return `LENGTH & COMPLETION BUDGET (CRITICAL): this turn has a hard ceiling of ~${maxTokens} output tokens (~${proseWords} words of prose AFTER reserving room for the \`\`\`svg block). Plan every section tightly BEFORE writing so you ALWAYS finish every section cleanly through the closing \`\`\` of the Active recall check with comfortable margin to spare: keep the SVG compact (~3,500–6,000 chars), write crisp high-yield paragraphs (no filler or repetition), limit differentials to 3 tight bullets (2–3 sentences each), and keep therapy concise. NEVER trail off mid-sentence or run out of tokens before completing the recall check.`;
+  }
+  if (hasSvg) {
+    const proseTokens = Math.max(1200, maxTokens - 2200);
+    const proseWords = Math.max(450, Math.round((proseTokens * 0.55) / 50) * 50);
+    return `LENGTH: you have room for about ${proseWords} words of prose after reserving room for ONE compact \`\`\`svg diagram (~3,000–5,500 chars; NEVER emit both an SVG and a Mermaid diagram in the same reply; hard ceiling ~${maxTokens} tokens). Plan before writing so you cover the essentials, diagram, and closing flashcards/recall completely; never stop mid-sentence or mid-block.`;
   }
   return `LENGTH: you have room for about ${words} words in this reply (diagrams and code blocks count). Plan before writing: cover the essential teaching completely first, then the extras. If the full topic needs more than this, finish the current section cleanly and end with one line naming what is left (the learner can say "continue"); never stop mid-sentence or mid-diagram.`;
 }
@@ -298,9 +310,10 @@ export function buildTeachingRequest(body = {}) {
   staticParts.push(modeInstructions(mode, depth, policy, imageKind, exam));
   if (mode === 'learn' || (mode === 'standard' && (depth === 'deep' || depth === 'comprehensive'))) staticParts.push(M.CONCEPTS);
 
+  const hasSvg = ['learn', 'standard', 'vignette', 'case', 'compare'].includes(mode);
   const temperature = clamp(Number(controls.temperature ?? 0.4), 0, 1);
   const maxTokens = maxTokensFor(mode, depth, controls.budgetBoost);
-  const pace = lengthGuide(mode, maxTokens);
+  const pace = lengthGuide(mode, maxTokens, { hasSvg });
   if (pace) staticParts.push(pace);
 
   // Per-turn dynamic sections last (subject modules, corrections, prerequisites, sources).
@@ -401,14 +414,16 @@ function buildSpotRequest(body, controls, messages) {
   if (knowledgeMode === 'library' && !sources.length) return { refusal: SOURCE_LOCKED_MESSAGE, mode: 'spoterror', depth };
   const level = P.levelOf(controls.level);
   const web = wantsWeb(controls, knowledgeMode, sources, 'spoterror');
-  const systemStatic = [M.IDENTITY, P.levelInstructions(level), M.examFocus(exam), P.EVIDENCE, M.SAFETY, SPOT_INSTRUCTIONS()].join('\n\n');
+  const boost = Math.min(Math.max(Number(controls.budgetBoost) || 1, 1), 2.5);
+  const maxTokens = Math.min(10000, Math.round(3500 * boost));
+  const systemStatic = [M.IDENTITY, P.levelInstructions(level), M.examFocus(exam), P.EVIDENCE, M.SAFETY, SPOT_INSTRUCTIONS(), lengthGuide('spoterror', maxTokens)].join('\n\n');
   const systemDynamic = sourceInstructions(knowledgeMode, sources, policy, web);
   return {
     system: `${systemStatic}\n\n${systemDynamic}`,
     systemStatic,
     systemDynamic,
     messages,
-    maxTokens: 3500,
+    maxTokens,
     temperature: 0.6,
     mode: 'spoterror',
     depth,

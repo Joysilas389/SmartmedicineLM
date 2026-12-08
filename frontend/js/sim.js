@@ -262,7 +262,7 @@ function renderSim(host) {
         : `${
             sim.mode === 'interview'
               ? `<div class="sim-talk">
-          <div class="d-flex justify-content-between align-items-center gap-2"><b class="small"><i class="bi bi-chat-heart me-1"></i>Talk to the patient or examine</b>
+          <div class="d-flex flex-wrap justify-content-between align-items-center gap-2"><b class="small"><i class="bi bi-chat-heart me-1"></i>Talk to the patient or examine</b>
             ${canSpeak() ? `<label class="form-check form-switch small m-0"><input class="form-check-input" type="checkbox" id="simVoice" ${sim.voice ? 'checked' : ''}> <span>Patient speaks</span></label>` : ''}</div>
           <div class="sim-ask-row"><input class="form-control form-control-sm" id="simAsk" maxlength="300" placeholder="Ask a question, or e.g. “Examine the heart”" value="${escapeHtml(sim.pendingQuestion || '')}" ${sim.busy || done ? 'disabled' : ''}>
             ${speechRecognition() ? `<button type="button" class="btn btn-sm btn-light" id="simMic" aria-label="Speak your question" ${sim.busy || done ? 'disabled' : ''}><i class="bi bi-mic"></i></button>` : ''}

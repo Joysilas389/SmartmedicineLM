@@ -72,8 +72,8 @@ function paint(host, loading) {
   const lv = map.levels[at];
   const s = pick >= 0 ? lv.steps[pick] : null;
   const deeper = at < map.levels.length - 1;
-  host.innerHTML = `<div class="d-flex justify-content-between align-items-start gap-2 mb-2"><div><h3 class="h5 m-0">${escapeHtml(map.title)}</h3><small class="text-body-secondary">Tap a step · pinch or use the rail to zoom</small></div>
-      <button class="btn btn-sm btn-light" id="mechNew"><i class="bi bi-plus-lg me-1"></i>New map</button></div>
+  host.innerHTML = `<div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-2"><div class="min-w-0"><h3 class="h5 m-0">${escapeHtml(map.title)}</h3><small class="text-body-secondary">Tap a step · pinch or use the rail to zoom</small></div>
+      <button class="btn btn-sm btn-light flex-shrink-0" id="mechNew"><i class="bi bi-plus-lg me-1"></i>New map</button></div>
     <div class="mech">
       <div class="mech-rail" role="tablist" aria-label="Zoom level">${map.levels.map((l, i) => `<button type="button" role="tab" aria-selected="${i === at}" class="${i === at ? 'on' : ''} ${i < at ? 'past' : ''}" data-lv="${i}"><i class="bi ${ICON[l.level]}"></i><span>${l.level}</span></button>`).join('')}</div>
       <div class="mech-stage">

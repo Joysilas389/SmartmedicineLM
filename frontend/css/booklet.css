@@ -305,8 +305,8 @@ body { counter-reset: smfigure; }
 }
 .illust-pin-hud.is-complete .illust-pin-fill { background: var(--sm-green, #2e7d52); }
 .illust-pin-tip { color: var(--sm-muted, #676379); font-size: .76rem; }
-.illust-pin-ctrls { display: inline-flex; align-items: center; gap: 4px; margin-left: auto; }
-.illust-pin-ctrls .btn { font-size: .76rem; padding: 2px 9px; border-radius: 999px; }
+.illust-pin-ctrls { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-left: auto; max-width: 100%; }
+.illust-pin-ctrls .btn { font-size: .76rem; padding: 2px 9px; border-radius: 999px; flex: 0 0 auto; white-space: nowrap; word-break: normal; }
 
 /* ---- Pin Test SVG masked pills & reveal pop ---- */
 .diagram.netter svg text.svg-pin-hidden {
@@ -646,8 +646,8 @@ button.story-node:hover, button.story-node:focus-visible { border-color: var(--s
 .btn-icon.busy { opacity: .5; }
 
 /* ==================== Practice tools ==================== */
-.practice-tabs { overflow-x: auto; flex-wrap: nowrap; scrollbar-width: none; }
-.practice-tabs .seg-btn { white-space: nowrap; }
+.practice-tabs { display: flex; gap: 6px; overflow-x: auto; flex-wrap: nowrap; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
+.practice-tabs .seg-btn { flex: 0 0 auto; white-space: nowrap; padding: 8px 12px; }
 
 /* ---- physiology lab ---- */
 .lab-presets { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
@@ -729,7 +729,8 @@ button.story-node:hover, button.story-node:focus-visible { border-color: var(--s
 
 
 /* ---- case simulator ---- */
-.sim-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; margin-bottom: 10px; }
+.sim-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: 8px; margin-bottom: 10px; }
+.sim-head #simQuit { flex: 0 0 auto; white-space: nowrap; }
 .sim-timeline { display: flex; flex-direction: column; gap: 10px; margin-bottom: 14px; }
 .sim-event { border: 1px solid var(--sm-rule, #e4e2ee); border-left: 4px solid var(--sm-anchor, #2f6f9f); border-radius: 10px; padding: 10px 12px; background: var(--bs-body-bg, #fff); }
 .sim-event p { margin-bottom: .45em; }
@@ -1040,7 +1041,8 @@ button.story-node:hover, button.story-node:focus-visible { border-color: var(--s
   white-space: normal;
   overflow: visible;
   text-overflow: clip;
-  overflow-wrap: anywhere;
+  word-break: normal;
+  overflow-wrap: break-word;
 }
 .illust-metric-chip span {
   color: var(--sm-muted, #676379);
@@ -1210,13 +1212,15 @@ button.story-node:hover, button.story-node:focus-visible { border-color: var(--s
   white-space: normal;
   overflow: visible;
   text-overflow: clip;
-  overflow-wrap: anywhere;
+  word-break: normal;
+  overflow-wrap: break-word;
 }
 .illust-legend-label {
   white-space: normal;
   overflow: visible;
   text-overflow: clip;
-  overflow-wrap: anywhere;
+  word-break: normal;
+  overflow-wrap: break-word;
 }
 .illust-swatch-moving {
   flex: none;

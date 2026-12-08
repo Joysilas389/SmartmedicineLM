@@ -189,7 +189,7 @@ test('generation tasks: input validation and budgets', () => {
   assert.match(a.messages[1].content, /ECG/);
   assert.ok(buildDialogueRequest({ text: 'short' }).error);
   assert.ok(buildDialogueRequest({ text: 'x'.repeat(400) }).maxTokens > 1000);
-  assert.deepEqual(Object.keys(TOOL_TASKS).sort(), ['calc', 'diagnostics', 'dialogue', 'ecg', 'mech', 'pairs', 'physio', 'sim']);
+  assert.deepEqual(Object.keys(TOOL_TASKS).sort(), ['calc', 'detective', 'diagnostics', 'dialogue', 'ecg', 'mech', 'pairs', 'physio', 'sim']);
 });
 
 test('generation results: parsing and validation', () => {
@@ -234,7 +234,7 @@ test('case simulator: talk to the patient (ask turn, interview start, committed 
   const ask = buildSimRequest({ turn: 'ask', mode: 'interview', question: 'When did the pain start?', history: h });
   assert.ok(!ask.error);
   assert.match(ask.messages.at(-1).content, /When did the pain start\?/);
-  assert.equal(ask.maxTokens, 600);
+  assert.equal(ask.maxTokens, 1500);
   assert.ok(buildSimRequest({ turn: 'ask', question: '  ', history: h }).error, 'an empty question is refused');
   const start = buildSimRequest({ turn: 'start', mode: 'interview' });
   assert.match(start.messages.at(-1).content, /own words/);

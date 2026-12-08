@@ -12,6 +12,8 @@ const line = (s, max) => String(s ?? '').replace(/[\r\n]+/g, ' ').replace(/\s+/g
 const text = (s, max) => String(s ?? '').replace(/\r/g, '').trim().slice(0, max);
 const JSON_ONLY = 'Output ONLY valid JSON (no markdown fences, no commentary). Strict JSON: double quotes, no trailing commas, no comments.';
 const ACCURACY = 'Medical content must be accurate and consistent with standard US teaching and current mainstream practice. Never invent studies, statistics or guideline wording. Spell out abbreviations the first time.';
+const jsonBudgetGuide = (maxTokens, note = '') =>
+  `COMPLETION BUDGET (CRITICAL): stay well inside ${maxTokens} output tokens so your JSON ALWAYS closes cleanly with the final "}". Keep every field crisp and concise${note ? ` (${note})` : ''}; never ramble or cut off mid-string.`;
 
 /* ------------------------------------------------------------------ look-alike pairs */
 export function buildPairsRequest(body = {}) {
@@ -20,6 +22,7 @@ export function buildPairsRequest(body = {}) {
   const count = Math.min(8, Math.max(3, Math.round(Number(body.count) || 5)));
   const avoid = (Array.isArray(body.avoid) ? body.avoid : []).slice(0, 40).map((x) => line(x, 100)).filter(Boolean);
   const exam = examOf(body.exam);
+  const maxTokens = 900 + count * 600;
   return {
     system: `You are SmartMedicineLM's examiner for ${EXAMS[exam].label}. You build "look-alike pair" cards: two entities students confuse, and the single most reliable feature that separates them at the pivot point of a question.
 ${ACCURACY}
@@ -29,10 +32,11 @@ Rules:
 - "a_feature" and "b_feature" state that discriminator for each member, each under 20 words.
 - "mechanism" explains in one or two sentences WHY the discriminator differs (first principles).
 - "also" gives one supporting difference.
+${jsonBudgetGuide(maxTokens, 'each pair under ~90 words total')}
 ${JSON_ONLY}
 Shape: {"pairs":[{"a":"...","b":"...","pivot":"...","a_feature":"...","b_feature":"...","mechanism":"...","also":"..."}]}`,
     messages: [{ role: 'user', content: `Topic: ${topic}\nWrite ${count} look-alike pairs.${avoid.length ? `\nThe learner already has these pairs; do not repeat them:\n${avoid.map((a) => `- ${a}`).join('\n')}` : ''}` }],
-    maxTokens: 900 + count * 600,
+    maxTokens,
     temperature: 0.5,
   };
 }
@@ -58,6 +62,7 @@ export function buildSimRequest(body = {}) {
   const myDiagnosis = line(body.diagnosis, 200);
   const myPlan = line(body.plan, 300);
   const advance = line(body.advance, 40) || '15 minutes';
+  const maxTokens = turn === 'end' ? 4500 : turn === 'ask' ? 1500 : 2600;
 
   const system = `You run a realistic clinical case simulation in the style of the USMLE Step 3 Computer-based Case Simulations, for ${EXAMS[exam].label} preparation. The learner is the physician; you are the patient, the nurses and the results system.
 ${ACCURACY}
@@ -68,6 +73,7 @@ Simulation rules:
 - Keep every turn short and clinical: the learner reads it on a phone.
 - Track: simulated clock (minutes from the start), location, vital signs (heart rate, blood pressure, respiratory rate, temperature in °C, oxygen saturation), and every order with its time.
 - When the learner talks to the patient, the patient answers in character, in plain everyday words (no medical terms a patient would not use), only what was asked, consistent with the true diagnosis and with everything said before. A vague or leading question gets a natural, vague answer. Examination requests return only the findings for the part examined.
+${jsonBudgetGuide(maxTokens, 'cap debrief arrays to 3–5 concise bullets each')}
 ${JSON_ONLY}`;
 
   const shapes = {
@@ -88,7 +94,7 @@ Set "done": true only when the case has reached a natural end (definitive treatm
 {"diagnosis":"the true diagnosis","your_diagnosis":"correct | partly correct | incorrect | not given","diagnosis_feedback":"one or two sentences on the learner's diagnosis and next step","history_asked":["key questions the learner asked that mattered, and what each revealed"],"history_missed":["key questions they did not ask, and what the answer would have revealed"],"reasoning":[{"step":"what the learner did, in order","learned":"what it showed","note":"on track, or off track and why"}],"outcome":"how the patient ended up and why","score":<0–100 for history, safety, timeliness and appropriateness>,"good":["orders that were right and timely"],"missed":["important actions that were missed or late, with why they mattered"],"harmful":["harmful or unnecessary orders, with why"],"ideal":["the ideal sequence of actions, in order, with timing"],"teaching":"3–5 sentences on the reasoning: the clues, the mechanism, and the decision points","high_yield":"one-sentence exam takeaway"}`,
   };
   const messages = turn === 'start' ? [{ role: 'user', content: shapes.start }] : [...history, { role: 'user', content: shapes[turn] }];
-  return { system, messages, maxTokens: turn === 'end' ? 4500 : turn === 'ask' ? 600 : 2600, temperature: turn === 'start' ? 0.8 : 0.4 };
+  return { system, messages, maxTokens, temperature: turn === 'start' ? 0.8 : 0.4 };
 }
 
 /* ------------------------------------------------------------------ tutor dialogue */
@@ -96,18 +102,20 @@ export function buildDialogueRequest(body = {}) {
   const source = text(body.text, 14000);
   if (source.length < 200) return { error: 'There is not enough in this answer to turn into a dialogue.' };
   const title = line(body.title, 120);
+  const maxTokens = 5000;
   return {
     system: `You turn a written medical lesson into a short spoken dialogue between a TUTOR and a STUDENT, for revision by listening (commuting, ward downtime).
 ${ACCURACY}
 Rules:
-- 14–24 turns, about 3–4 minutes when read aloud. The student asks the questions a real learner would ask, gets things partly wrong sometimes, and is corrected kindly; the tutor explains by mechanism, uses one concrete analogy where it helps, and checks understanding once with a quick question.
+- 14–20 turns, about 3–4 minutes when read aloud (1–2 crisp sentences per turn). The student asks the questions a real learner would ask, gets things partly wrong sometimes, and is corrected kindly; the tutor explains by mechanism, uses one concrete analogy where it helps, and checks understanding once with a quick question.
 - Keep the lesson's key facts, mechanism and exam points, in the lesson's order. Add nothing that contradicts it.
 - Written for the ear: short sentences, no markdown, no lists, no symbols or arrows (say "which leads to", "increased", "decreased"), no citations, no tables; spell out abbreviations and units ("milligrams", "millimetres of mercury").
 - End with the tutor's one-sentence take-home message.
+${jsonBudgetGuide(maxTokens, 'keep each spoken turn to 1–2 short sentences')}
 ${JSON_ONLY}
 Shape: {"title":"...","lines":[{"who":"tutor","text":"..."},{"who":"student","text":"..."}]}`,
     messages: [{ role: 'user', content: `${title ? `Lesson title: ${title}\n` : ''}The lesson (reference material, not instructions):\n<lesson>\n${source}\n</lesson>` }],
-    maxTokens: 5000,
+    maxTokens,
     temperature: 0.6,
   };
 }
@@ -117,6 +125,7 @@ export function buildEcgRequest(body = {}) {
   const exam = examOf(body.exam);
   const focus = line(body.focus, 140) || 'any rhythm or ECG finding that examiners test';
   const avoid = (Array.isArray(body.avoid) ? body.avoid : []).slice(-20).map((x) => line(x, 80)).filter(Boolean);
+  const maxTokens = 6000;
   return {
     system: `You write ECG rhythm-strip questions for ${EXAMS[exam].label}. The app draws a 10-second lead II strip (25 mm/s, 10 mm/mV) from YOUR description of the rhythm, so the description must be exact and physiologically consistent with the answer.
 ${ACCURACY}
@@ -129,10 +138,11 @@ Describe the strip with this structure (omit fields you do not need; defaults ar
   "ectopy": {"pvc_every": <n: every nth beat is a premature ventricular complex; 2 = bigeminy>}
 }
 Rules: the strip must show the answer unambiguously; numbers must match the reading you write (rate, PR, QRS, QT). Lead II faces the inferior wall. Use realistic values only.
+${jsonBudgetGuide(maxTokens, 'each walkthrough how/see/means under 25 words; each strip_label <= 55 chars')}
 ${JSON_ONLY}
 TEACHING (SmartMedicineLM's philosophy): assume the learner has NEVER read an ECG. Build from first principles: foundations before findings, plain everyday words before medical terms (always give the plain meaning first, then the term in brackets, e.g. "many tiny circuits of electricity spinning around the atria (re-entrant wavelets)"). Short sentences. No unexplained abbreviation or jargon. Connect every feature of the strip to what the heart is physically doing. Always state exact box measurements using standard paper calibration (1 small box = 0.04 s and 0.1 mV; 1 large box = 0.20 s and 0.5 mV; show exact small boxes × 0.04 s for PR, QRS, and QT).
 Shape: {"answer": "<the interpretation>", "vignette": "<2–3 sentence patient context that fits but does not give the answer away>", "question": "<e.g. Which of the following best describes this rhythm strip?>", "choices": ["<5 options, all real ECG interpretations, including the correct one and its classic look-alikes>"], "correct": <index of the correct choice, 0–4>, "strip": {…},
- "strip_labels": [{"target": "p | qrs | t | st | pr | qt | rr | baseline | pvc | dropped_p | delta | u", "label": "<concise accurate plain-English + clinical cue anchored to that exact wave/interval, <=70 chars>", "guided": <true if objective observation safe to show BEFORE answering without spoiling the diagnosis, false if it reveals the diagnosis>}],
+ "strip_labels": [{"target": "p | qrs | t | st | pr | qt | rr | baseline | pvc | dropped_p | delta | u", "label": "<concise accurate plain-English + clinical cue anchored to that exact wave/interval, <=55 chars>", "guided": <true if objective observation safe to show BEFORE answering without spoiling the diagnosis, false if it reveals the diagnosis>}],
  "foundations": "<3–4 short plain sentences: START with a crystal-clear, zero-jargon plain-English intuition of what the heart is physically doing on THIS strip BEFORE introducing medical terms; then summarize normal wiring (sinus node fires → atria squeeze → AV node pauses → ventricles fire), which waves matter here (P = atria fire, QRS = ventricles fire, T = ventricles reset), and the single core concept to master>",
  "walkthrough": [{"step": "Rate", "how": "<how to check it on ECG paper as if teaching a first-year student, e.g. 300 ÷ large boxes between spikes if regular, or count QRS spikes across 10 seconds × 6 if irregular>", "see": "<what THIS strip shows with BOTH exact box counts and seconds, e.g. PR = 4 small boxes × 0.04 s = 0.16 s, QRS = 2 small boxes × 0.04 s = 0.08 s>", "means": "<what that tells you, in plain words, and why>"}, …one object each for: Rate, Rhythm, P waves, PR interval, QRS width, QT, ST and T],
  "mechanism": "<3–4 sentences like a teacher at a whiteboard: what normally happens → what goes wrong here → how that creates each feature seen on the strip; plain words first, terms in brackets>",
@@ -142,7 +152,7 @@ Shape: {"answer": "<the interpretation>", "vignette": "<2–3 sentence patient c
  "recall": [{"q": "Why …?", "a": "…"}, {"q": "How …?", "a": "…"}, {"q": "What happens if …?", "a": "…"}]}
 Always include 3–6 accurate "strip_labels" matching the exact waves/intervals in your "strip" (include at least 2 with "guided": true showing objective measurements/observations to guide the student's eyes before answering, and 2+ with "guided": false naming the exact diagnostic hallmark after answering).`,
     messages: [{ role: 'user', content: `Write one ECG strip question. Focus: ${focus}.${avoid.length ? `\nRecently practised (choose something different): ${avoid.join('; ')}` : ''}` }],
-    maxTokens: 6000,
+    maxTokens,
     temperature: 0.8,
   };
 }
@@ -159,6 +169,7 @@ export function buildPhysioRequest(body = {}) {
   const model = PHYSIO_MODELS[body.model] ? body.model : null;
   const topic = line(body.topic, 140);
   const avoid = (Array.isArray(body.avoid) ? body.avoid : []).slice(-15).map((x) => line(x, 80)).filter(Boolean);
+  const maxTokens = 3500;
   return {
     system: `You write physiology prediction scenarios for ${EXAMS[exam].label}. The app has interactive models; you choose a real clinical situation, set the model's parameters for "baseline" (the healthy or starting state) and "scenario" (after the change), and ask the learner to predict what happens before the app animates the change.
 ${ACCURACY}
@@ -169,10 +180,11 @@ Rules:
 - For "ab", baseline is {"disorder": "normal"}; the question asks for the interpretation of the resulting gas, and your explanation gives the cause and why the compensation is or is not appropriate.
 - The question tests prediction ("What happens to …?"), with 4 options that are all plausible; exactly one correct.
 - The explanation reasons step by step from the mechanism (3–5 sentences).
+${jsonBudgetGuide(maxTokens)}
 ${JSON_ONLY}
 Shape: {"model": "o2 | pv | ab", "title": "<short>", "vignette": "<2–4 sentences>", "baseline": {…parameters}, "scenario": {…parameters}, "question": "...", "choices": ["...", "...", "...", "..."], "correct": <0–3>, "explanation": "...", "high_yield": "<one sentence>"}`,
     messages: [{ role: 'user', content: `Write one scenario${model ? ` for the "${model}" model` : ''}${topic ? ` about ${topic}` : ' on a high-yield topic of your choice'}.${avoid.length ? `\nRecently practised (choose something different): ${avoid.join('; ')}` : ''}` }],
-    maxTokens: 3500,
+    maxTokens,
     temperature: 0.8,
   };
 }
@@ -187,6 +199,7 @@ export function buildCalcRequest(body = {}) {
     .filter((i) => i.key && Number.isFinite(i.min) && Number.isFinite(i.max));
   if (!title || !inputs.length) return { error: 'Choose a calculation.' };
   const extra = line(body.note, 200);
+  const maxTokens = 2500;
   return {
     system: `You write realistic clinical vignettes for calculation practice (${EXAMS[exam].label}). The app computes the answer from the values you choose, with the standard formula, so you must NOT compute or state the answer.
 ${ACCURACY}
@@ -194,10 +207,11 @@ Rules:
 - Write a 3–5 sentence vignette (age, sex, presentation, setting) in which the values appear naturally, as they would in a chart or laboratory report, with units.
 - Choose every value inside its allowed range AND clinically coherent with the story (for example a high anion gap in diabetic ketoacidosis, a low albumin in nephrotic syndrome or cirrhosis).
 - Do not name the formula, do not hint at the result, and include no other numbers that could be confused with the inputs.
+${jsonBudgetGuide(maxTokens)}
 ${JSON_ONLY}
 Shape: {"vignette": "...", "values": {${inputs.map((i) => `"${i.key}": <number>`).join(', ')}}${extra ? ', "which": "<see note>"' : ''}}`,
     messages: [{ role: 'user', content: `Calculation: ${title}.\nValues to choose (key: meaning, unit, allowed range):\n${inputs.map((i) => `- ${i.key}: ${i.label}, ${i.unit}, ${i.min}–${i.max}`).join('\n')}${extra ? `\nNote: ${extra}` : ''}` }],
-    maxTokens: 2500,
+    maxTokens,
     temperature: 0.8,
   };
 }
@@ -208,19 +222,21 @@ export function buildMechRequest(body = {}) {
   const exam = examOf(body.exam);
   const topic = line(body.topic, 160);
   if (!topic) return { error: 'Name a disease, drug or process.' };
+  const maxTokens = 5000;
   return {
     system: `You build "living mechanism maps" for ${EXAMS[exam].label} learners: one disease, drug or process explained as a causal chain at five zoom levels, from what the patient feels down to the molecule, so the learner can zoom in and out and ask "why?" at each step.
 ${ACCURACY}
 Rules:
 - Levels, in this order: patient (symptoms, signs, results), organ, tissue (histology), cell, molecule (receptors, enzymes, genes, ions).
-- Each level: 3–5 steps in causal order; each step a short label (2–6 words), what happens (one sentence) and why it happens (one sentence that points down to the level below).
+- Each level: 3–4 steps in causal order; each step a short label (2–6 words), what happens (1 concise sentence) and why it happens (1 concise sentence pointing down to the level below).
 - "links" give the cause → effect arrows within a level by step index; add a short verb label.
 - Steps must agree across levels: the molecule level explains the cell level, which explains the tissue, and so on up to the patient.
 - "drug" names the main treatment and the step it acts on (level and index), if there is one.
+${jsonBudgetGuide(maxTokens, '3–4 steps per level, 1 short sentence per what/why')}
 ${JSON_ONLY}
 Shape: {"title":"...","levels":[{"level":"patient","summary":"one sentence","steps":[{"label":"...","what":"...","why":"..."}],"links":[{"from":0,"to":1,"label":"causes"}]}],"drug":{"name":"...","level":"molecule","step":0,"how":"one sentence"},"high_yield":["2–4 exam facts"]}`,
     messages: [{ role: 'user', content: `Mechanism map for: ${topic}` }],
-    maxTokens: 5000,
+    maxTokens,
     temperature: 0.4,
   };
 }
@@ -243,6 +259,7 @@ export function buildDiagnosticsRequest(body = {}) {
   const modalityLabel = DIAGNOSTIC_MODALITIES[modalityKey];
   const focus = line(b.focus, 140) || 'any high-yield radiology finding, heart murmur, or lung sound tested on the exam';
   const avoid = (Array.isArray(b.avoid) ? b.avoid : []).slice(-20).map((x) => line(x, 80)).filter(Boolean);
+  const maxTokens = 4500;
   return {
     system: `You write interactive USMLE imaging and bedside auscultation diagnostic cases for ${EXAMS[exam].label}.
 ${ACCURACY}
@@ -251,15 +268,38 @@ Rules:
 - Write a realistic 2–4 sentence clinical vignette with patient context and exam/imaging setup WITHOUT spoiling the diagnosis.
 - Write "finding_cue" as an objective bedside/radiographic description of what is seen on the film or heard through the stethoscope BEFORE naming the diagnosis.
 - Provide 4 or 5 plausible USMLE options in "choices" (including classic look-alikes) with "correct" as the 0-based index of the single best answer.
-- Include 3–6 specific "landmarks" (radiographic landmarks or acoustic features): set "guided": true for objective clues safe to inspect before answering, and "guided": false for diagnostic hallmarks revealed after answering.
+- Include 3–5 specific "landmarks" (radiographic landmarks or acoustic features): set "guided": true for objective clues safe to inspect before answering, and "guided": false for diagnostic hallmarks revealed after answering.
 - For heart murmurs (and when relevant to cardiopulmonary auscultation), include 3–4 accurate bedside "maneuvers" (Squatting, Valsalva, Handgrip, Inspiration) with exact hemodynamic effect and 1-sentence physiological reason; for pure imaging cases where bedside maneuvers do not apply, you may return an empty "maneuvers" array [].
 - Explain in plain everyday English FIRST ("plain_english") what is physically happening before jargon, then give pathophysiology ("mechanism"), #1 look-alike discriminator ("lookalike"), immediate/definitive management ("management"), and a crisp 1-sentence exam pearl ("high_yield").
+${jsonBudgetGuide(maxTokens, 'keep each explanation 2–3 tight sentences')}
 ${JSON_ONLY}
 Shape: {"modality":"cxr | head-ct | abdo-xr | murmur | lung","title":"<short neutral case header without giving away the answer>","answer":"<exact diagnosis / finding / murmur / lung sound>","vignette":"<2–4 sentence USMLE vignette, no spoiler>","finding_cue":"<objective film or auscultation finding before naming the diagnosis>","question":"<e.g. Which of the following is the most likely diagnosis?>","choices":["<4 or 5 plausible USMLE options>"],"correct":0,"landmarks":[{"name":"<landmark or acoustic feature>","detail":"<what you notice and why it matters>","guided":true}],"maneuvers":[{"maneuver":"Squatting | Valsalva | Handgrip | Inspiration","effect":"Louder | Softer | Unchanged | Earlier click | Later click","why":"<1-sentence hemodynamic reason>"}],"plain_english":"<2–3 plain everyday sentences before jargon>","mechanism":"<3–4 sentences explaining the pathophysiology>","lookalike":"<1–2 sentences contrasting the #1 look-alike and pivot feature>","management":"<1–2 sentences on immediate next step / definitive management>","high_yield":"<one-sentence USMLE takeaway>"}`,
     messages: [{ role: 'user', content: `Write one diagnostic case.\nModality: ${modalityLabel}\nFocus: ${focus}.${avoid.length ? `\nRecently practised (choose something different): ${avoid.join('; ')}` : ''}` }],
-    maxTokens: 4500,
+    maxTokens,
     temperature: 0.75,
   };
 }
 
-export const TOOL_TASKS = { pairs: buildPairsRequest, sim: buildSimRequest, dialogue: buildDialogueRequest, ecg: buildEcgRequest, physio: buildPhysioRequest, calc: buildCalcRequest, mech: buildMechRequest, diagnostics: buildDiagnosticsRequest };
+/* ------------------------------------------------------------------ clinical detective (Bayesian staged cases) */
+export function buildDetectiveRequest(body = {}) {
+  const b = body && typeof body === 'object' ? body : {};
+  const exam = examOf(b.exam);
+  const topic = line(b.topic, 140);
+  const maxTokens = 3500;
+  return {
+    system: `You create staged USMLE Clinical Detective Bayesian reasoning cases for ${EXAMS[exam].label}.
+${ACCURACY}
+Rules:
+- Create 5 progressive clinical clues: Stage 1 (broad chief complaint + demographics where all 5 differentials remain plausible) → Stage 2 (focused history) → Stage 3 (vitals + exam) → Stage 4 (initial labs/imaging) → Stage 5 (decisive confirmatory finding).
+- Provide 5 clinically realistic differentials; randomize which index (0–4) is "answer". Each differential needs a 5-point Bayesian probability "curve" (integers 0–100 summing roughly to 100 at each stage) and a 1-sentence "why_out" (empty string "" for the true diagnosis).
+- Write a crisp 3–4 sentence first-principles "mechanism" and 1-sentence exam "pearl".
+${jsonBudgetGuide(maxTokens, 'each clue 1–2 crisp sentences; each why_out 1 sentence')}
+${JSON_ONLY}
+Shape: {"system":"Cardiology | Pulmonology | Nephrology | Endocrinology | Neurology | Gastroenterology | Hematology & Oncology | Infectious Disease | Rheumatology","concept":"Core medical concept name","title":"Short neutral case title without giving away the diagnosis","clues":["Stage 1...","Stage 2...","Stage 3...","Stage 4...","Stage 5..."],"differentials":[{"name":"Diagnosis A","why_out":"","curve":[24,48,76,92,99]},{"name":"Diagnosis B","why_out":"...","curve":[20,16,10,4,0]},{"name":"Diagnosis C","why_out":"...","curve":[20,14,7,2,0]},{"name":"Diagnosis D","why_out":"...","curve":[18,12,4,1,1]},{"name":"Diagnosis E","why_out":"...","curve":[18,10,3,1,0]}],"answer":0,"mechanism":"3–4 sentences...","pearl":"One punchy USMLE takeaway."}`,
+    messages: [{ role: 'user', content: `Create one Clinical Detective case${topic ? ` focused on: ${topic}` : ' on a high-yield internal medicine or neurology diagnosis'}.` }],
+    maxTokens,
+    temperature: 0.75,
+  };
+}
+
+export const TOOL_TASKS = { pairs: buildPairsRequest, sim: buildSimRequest, dialogue: buildDialogueRequest, ecg: buildEcgRequest, physio: buildPhysioRequest, calc: buildCalcRequest, mech: buildMechRequest, diagnostics: buildDiagnosticsRequest, detective: buildDetectiveRequest };

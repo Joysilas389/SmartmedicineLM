@@ -19,7 +19,7 @@ import { recordEvidence, resolveConcept } from './knowledge-store.js';
 import { classifyCard } from './card-taxonomy.js';
 import { updateDueBadge } from './flashcards.js';
 import { composeAndSend } from './chat.js';
-import { parseJsonObject } from './ai-tasks.js';
+import { generateJson } from './ai-tasks.js';
 import { confetti, buzz } from './delight.js';
 
 const STATS_KEY = 'detective:stats';
@@ -767,56 +767,11 @@ async function generateAiCase(host, topic) {
   cd.aiTopic = topic;
   paint(host);
   try {
-    const prompt = `Create ONE high-yield USMLE Clinical Detective case${topic ? ` focused on: ${topic}` : ' on a classic high-yield internal medicine or neurology diagnosis'}.
-Output ONLY a single valid JSON object (no markdown fences, no commentary) with this exact shape:
-{
-  "system": "Cardiology | Pulmonology | Nephrology | Endocrinology | Neurology | Gastroenterology | Hematology & Oncology | Infectious Disease | Rheumatology",
-  "concept": "Core medical concept name",
-  "title": "Short intriguing neutral case title without giving away the diagnosis",
-  "clues": [
-    "Stage 1 (Chief Complaint & Demographics): 1-2 sentences, broad enough that all 5 differentials remain plausible",
-    "Stage 2 (Focused History): 1-2 sentences narrowing the differential",
-    "Stage 3 (Vitals & Physical Exam): realistic vitals + key exam findings",
-    "Stage 4 (Initial Labs / Imaging): initial diagnostic workup",
-    "Stage 5 (Decisive Finding): pathognomonic or confirmatory finding that seals the diagnosis"
-  ],
-  "differentials": [
-    {"name": "Diagnosis A", "why_out": "1 sentence explaining why ruled out (empty string for the true diagnosis)", "curve": [24, 48, 76, 92, 99]},
-    {"name": "Diagnosis B", "why_out": "1 sentence explaining why ruled out", "curve": [20, 16, 10, 4, 0]},
-    {"name": "Diagnosis C", "why_out": "1 sentence explaining why ruled out", "curve": [20, 14, 7, 2, 0]},
-    {"name": "Diagnosis D", "why_out": "1 sentence explaining why ruled out", "curve": [18, 12, 4, 1, 1]},
-    {"name": "Diagnosis E", "why_out": "1 sentence explaining why ruled out", "curve": [18, 10, 3, 1, 0]}
-  ],
-  "answer": 0,
-  "mechanism": "3-4 sentences explaining the first-principles pathophysiology linking the clues to the decisive finding.",
-  "pearl": "One punchy USMLE exam takeaway sentence."
-}
-Rules: Medically accurate, randomize which index (0-4) is "answer", ensure every distractor is clinically realistic, and ensure the 5 curves sum roughly to 100 at each stage.`;
-
-    const res = await fetch('/api/chat', {
-      method: 'POST',
-      headers: {
-        'content-type': 'application/json',
-        ...(state.settings.accessCode ? { 'x-access-code': state.settings.accessCode } : {}),
-      },
-      body: JSON.stringify({
-        messages: [{ role: 'user', content: prompt }],
-        controls: {
-          mode: 'standard',
-          depth: 'concise',
-          knowledgeMode: 'general',
-          exam: state.settings.exam || 'step1',
-          webMode: 'off',
-        },
-      }),
-    });
-    if (!res.ok) {
-      let msg = `AI request failed (${res.status}).`;
-      try { msg = (await res.json()).error || msg; } catch { /* ignore */ }
-      throw new Error(msg);
-    }
-    const raw = await res.text();
-    const parsed = parseJsonObject(raw);
+    const parsed = await generateJson(
+      'detective',
+      { topic, exam: state.settings.exam || 'step1' },
+      { accessCode: state.settings.accessCode },
+    );
     const validated = validateDetectiveCase(parsed);
     if (!validated) {
       throw new Error('Could not build a complete AI case (connect an AI provider in Settings, or try again).');

@@ -5,17 +5,69 @@
 
 import { state } from './state.js';
 
-/** The first JSON object in a model's reply (tolerates fences and text around it). */
+/**
+ * Extracts and parses a JSON object from a model reply (tolerates markdown fences, surrounding
+ * commentary with stray braces, trailing commas, and gracefully salvages complete items from
+ * truncated `pairs` or `lines` arrays if a response hit the ceiling).
+ */
 export function parseJsonObject(raw = '') {
-  const t = String(raw).replace(/\[\[SM:[A-Z]+\]\]/g, '').replace(/```(?:json)?/gi, '');
-  const a = t.indexOf('{');
-  const b = t.lastIndexOf('}');
-  if (a < 0 || b < a) return null;
-  try {
-    return JSON.parse(t.slice(a, b + 1));
-  } catch {
-    return null;
+  const cleaned = String(raw || '')
+    .replace(/\[\[SM:[A-Z]+\]\]/g, '')
+    .replace(/```(?:json)?/gi, '')
+    .trim();
+  const tryParse = (s) => {
+    try {
+      return JSON.parse(s);
+    } catch {
+      try {
+        // Strip trailing commas before } or ] and control chars inside whitespace
+        return JSON.parse(s.replace(/,\s*([}\]])/g, '$1'));
+      } catch {
+        return null;
+      }
+    }
+  };
+  // Scan for balanced top-level {...} candidates
+  for (let start = cleaned.indexOf('{'); start >= 0; start = cleaned.indexOf('{', start + 1)) {
+    let depth = 0;
+    let inStr = false;
+    let esc = false;
+    let closed = false;
+    for (let i = start; i < cleaned.length; i++) {
+      const ch = cleaned[i];
+      if (inStr) {
+        if (esc) esc = false;
+        else if (ch === '\\') esc = true;
+        else if (ch === '"') inStr = false;
+        continue;
+      }
+      if (ch === '"') inStr = true;
+      else if (ch === '{') depth++;
+      else if (ch === '}') {
+        depth--;
+        if (depth === 0) {
+          closed = true;
+          const parsed = tryParse(cleaned.slice(start, i + 1));
+          if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) return parsed;
+          break;
+        }
+      }
+    }
+    // If an outer JSON object was truncated mid-stream, salvage complete items from `pairs`/`lines`
+    // rather than advancing into an inner array element and returning an orphaned item.
+    if (!closed) {
+      const tail = cleaned.slice(start);
+      const arrKey = /"(pairs|lines)"\s*:\s*\[/.exec(tail);
+      if (arrKey) {
+        const lastObjEnd = tail.lastIndexOf('}');
+        if (lastObjEnd > arrKey.index) {
+          const salvaged = tryParse(`${tail.slice(0, lastObjEnd + 1)}]}`);
+          if (salvaged && typeof salvaged === 'object') return salvaged;
+        }
+      }
+    }
   }
+  return null;
 }
 
 const str = (v, max = 400) => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim().slice(0, max) : '');
@@ -171,7 +223,14 @@ export async function generateJson(task, body, { signal, accessCode } = {}) {
   const obj = parseJsonObject(raw);
   if (!obj) {
     const warn = raw.match(/⚠️ (.+)$/m);
-    throw new Error(warn ? warn[1] : /\[\[SM:(TRUNCATED|EMPTY)\]\]/.test(raw) ? 'This one was too long to finish even with extra room. Tap again for a fresh case.' : 'The model returned something unreadable. Tap again for a fresh case.');
+    const msg = warn
+      ? warn[1]
+      : /\[\[SM:REFUSED\]\]/.test(raw)
+        ? 'The model declined this topic. Try rephrasing it as a clinical study question.'
+        : /\[\[SM:(TRUNCATED|EMPTY)\]\]/.test(raw)
+          ? 'This one was too long to finish even with extra room. Tap again for a fresh case.'
+          : 'The model returned something unreadable. Tap again for a fresh case.';
+    throw new Error(msg);
   }
   return obj;
 }

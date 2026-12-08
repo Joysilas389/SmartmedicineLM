@@ -60,8 +60,8 @@ export function openFeedback(preset = {}) {
       <div class="fb-public mt-3">
         <div class="form-check"><input class="form-check-input" type="checkbox" id="fbPublic"><label class="form-check-label small" for="fbPublic">You may show this as a public review on the home page <span class="text-body-secondary">(first name and exam only, after we read it)</span></label></div>
         <div class="row g-2 mt-1" id="fbPublicFields" hidden>
-          <div class="col-6"><input class="form-control form-control-sm" id="fbName" maxlength="24" placeholder="First name" value="${escapeHtml((user.name || '').split(' ')[0])}"></div>
-          <div class="col-6"><select class="form-select form-select-sm" id="fbExam">${EXAMS.map(([k, l]) => `<option value="${k}"${k === exam ? ' selected' : ''}>${l}</option>`).join('')}</select></div>
+          <div class="col-12 col-sm-6"><input class="form-control form-control-sm" id="fbName" maxlength="24" placeholder="First name" value="${escapeHtml((user.name || '').split(' ')[0])}"></div>
+          <div class="col-12 col-sm-6"><select class="form-select form-select-sm" id="fbExam">${EXAMS.map(([k, l]) => `<option value="${k}"${k === exam ? ' selected' : ''}>${l}</option>`).join('')}</select></div>
         </div>
       </div>
       <div class="alert alert-danger py-2 small mt-3 mb-0" id="fbError" hidden></div>

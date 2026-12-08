@@ -193,24 +193,31 @@ export function createHuggingFaceProvider(env = {}) {
       signal,
     );
     const filter = createThoughtFilter();
-    return sseToText(res.body, (evt) => {
-      if (evt.error) return `\n\n⚠️ Model error: ${evt.error.message || evt.error || 'unknown error'}`;
-      const choice = evt.choices?.[0];
-      let text = filter.push(choice?.delta?.content || '');
-      const reason = choice?.finish_reason;
-      if (reason) {
-        text += filter.end();
-        if (reason === 'length') text += filter.wroteText ? TRUNCATION_MARK : EMPTY_MARK;
-        if (reason === 'content_filter') text += filter.wroteText ? `\n\n${REFUSAL_MARK}` : REFUSAL_MARK;
-      }
-      return text;
-    });
+    let ended = false;
+    return sseToText(
+      res.body,
+      (evt) => {
+        if (evt.error) return `\n\n⚠️ Model error: ${evt.error.message || evt.error || 'unknown error'}`;
+        const choice = evt.choices?.[0];
+        let text = filter.push(choice?.delta?.content || '');
+        const reason = choice?.finish_reason;
+        if (reason) {
+          ended = true;
+          text += filter.end();
+          if (reason === 'length' || reason === 'max_tokens') text += filter.wroteText ? TRUNCATION_MARK : EMPTY_MARK;
+          if (reason === 'content_filter') text += filter.wroteText ? `\n\n${REFUSAL_MARK}` : REFUSAL_MARK;
+        }
+        return text;
+      },
+      () => (ended ? '' : filter.end()),
+    );
   }
 
   return {
     id: 'huggingface',
     name: isMedGemma ? 'MedGemma (Hugging Face)' : 'Hugging Face',
     model,
+    maxOutput: outputCap,
     supportsVision,
     configured: Boolean(token),
     stream,

@@ -14,15 +14,16 @@ export const _resetBalanceCache = () => balanceCache.clear();
 
 export function createDeepSeekProvider(env) {
   const baseUrl = env.DEEPSEEK_BASE_URL || 'https://api.deepseek.com/v1';
+  const model = env.DEEPSEEK_MODEL || 'deepseek-chat';
   const p = createOpenAICompatibleProvider(env, {
     id: 'deepseek',
     name: 'DeepSeek',
     apiKey: env.DEEPSEEK_API_KEY,
     keyName: 'DEEPSEEK_API_KEY',
-    model: env.DEEPSEEK_MODEL || 'deepseek-chat',
+    model,
     baseUrl,
     vision: false,
-    maxOutput: 8000,
+    maxOutput: Number(env.DEEPSEEK_MAX_OUTPUT) || (/reasoner/i.test(model) ? 32000 : 8000),
     label: 'DeepSeek API',
   });
   // DeepSeek publishes the account balance, so the owner can see it running down.

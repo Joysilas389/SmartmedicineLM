@@ -46,13 +46,16 @@ export function createOpenAICompatibleProvider(env, opts = {}) {
       signal,
     );
     let wroteText = false;
+    let refused = false;
     return sseToText(res.body, (evt) => {
       if (evt.error) return `\n\n⚠️ Model error: ${evt.error.message || 'unknown error'}`;
       const choice = evt.choices?.[0];
       let text = choice?.delta?.content || '';
       if (text) wroteText = true;
-      if (choice?.finish_reason === 'length') text += wroteText ? TRUNCATION_MARK : EMPTY_MARK;
-      if (choice?.finish_reason === 'content_filter') text += wroteText ? `\n\n${REFUSAL_MARK}` : REFUSAL_MARK;
+      if (choice?.delta?.refusal) refused = true;
+      const reason = choice?.finish_reason;
+      if (reason === 'length' || reason === 'max_tokens' || reason === 'model_length') text += wroteText ? TRUNCATION_MARK : EMPTY_MARK;
+      if (reason === 'content_filter' || (reason && refused && !wroteText)) text += wroteText ? `\n\n${REFUSAL_MARK}` : REFUSAL_MARK;
       return text;
     });
   }
