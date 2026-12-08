@@ -8,7 +8,7 @@ import { escapeHtml } from './ui.js';
 import { validateMermaid } from './validators.js';
 import { repairSvgLayout, repairSvgContrast, classifyPinLabels } from './svg-layout.js';
 import { splitSentences, parseErrors, matchErrors, gradeSpot } from './spot-pure.js';
-import { HIGHLIGHT_RE, HIGHLIGHT_COLORS, extractSvg, namespaceSvgIds, SVG_PURIFY, isExternalRef, parseRecall, isReferenceText, stripCitationMarks, normalizeMotion, ILLUSTRATION_SPEEDS, normalizeRole, normalizeModeTone, normalizeSpeed } from './booklet-pure.js';
+import { HIGHLIGHT_RE, HIGHLIGHT_COLORS, extractSvg, namespaceSvgIds, SVG_PURIFY, isExternalRef, parseRecall, isReferenceText, stripCitationMarks, normalizeMotion, ILLUSTRATION_SPEEDS, normalizeRole, normalizeModeTone, normalizeSpeed, looksCutOffMidSentence, detectDisjointSideBySideModes } from './booklet-pure.js';
 import { loadMermaid } from './lazy-lib.js';
 
 let mermaidReady = false;
@@ -97,10 +97,11 @@ const SPECIAL_BLOCKS = ['mermaid', 'chain', 'flashcards', 'concepts', 'svg', 're
  * if the cut happened inside a code block, closes it (or drops a half-written
  * diagram/chain/deck, which cannot render) so the rest of the answer displays.
  */
-export function prepareText(raw = '') {
+export function prepareText(raw = '', { booklet = false, final = false } = {}) {
   let text = String(raw);
-  const truncated = TRUNC_RE.test(text) || text.includes('[[SM:TRUNCATED]]');
+  const explicitTrunc = TRUNC_RE.test(text) || text.includes('[[SM:TRUNCATED]]');
   text = text.replace(TRUNC_RE, '').replace(/\[\[SM:(TRUNCATED|EMPTY|REFUSED)\]\]/g, '');
+  const truncated = explicitTrunc || (final && looksCutOffMidSentence(text, { booklet }));
   let cutBlock = null;
   if (truncated) {
     const fences = [...text.matchAll(/^ {0,3}```([\w-]*)/gm)];
@@ -117,7 +118,7 @@ export function prepareText(raw = '') {
 }
 
 export async function renderMessage(el, raw, { final = false, sources = [], booklet = false, spot = false } = {}) {
-  const { text, truncated, cutBlock } = prepareText(raw);
+  const { text, truncated, cutBlock } = prepareText(raw, { booklet, final });
   const fallback = escapeHtml(text || '').replace(/\n/g, '<br>');
   if (window.marked && window.DOMPurify) {
     const html = window.marked.parse(text || '');
@@ -1128,7 +1129,39 @@ function attachIllustrationStudio(host, svg, caption, paper, studioMeta = {}) {
   const legendHost = host.querySelector('.illust-legend-card');
   let pinState = null;
   let activeModeId = modes.length >= 2 ? modes[0].id : null;
+  let sideBySide = false;
+  let modeBoxes = new Map();
+  const origViewBox = svg.getAttribute('viewBox') || '';
   const laidOutModes = new Set(activeModeId ? [activeModeId] : []);
+
+  const parseVb = (str) => {
+    const nums = String(str || '').trim().split(/[\s,]+/).map(Number);
+    return nums.length === 4 && nums.every(Number.isFinite) ? { x: nums[0], y: nums[1], w: nums[2], h: nums[3] } : null;
+  };
+
+  const measureGroupBox = (groups) => {
+    const inv = svg.getScreenCTM?.()?.inverse();
+    if (!inv) return null;
+    const toSvg = (x, y) => {
+      const pt = svg.createSVGPoint();
+      pt.x = x;
+      pt.y = y;
+      return pt.matrixTransform(inv);
+    };
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    for (const g of groups) {
+      const r = g.getBoundingClientRect();
+      if (!r.width && !r.height) continue;
+      const a = toSvg(r.left, r.top);
+      const b = toSvg(r.right, r.bottom);
+      minX = Math.min(minX, a.x, b.x);
+      minY = Math.min(minY, a.y, b.y);
+      maxX = Math.max(maxX, a.x, b.x);
+      maxY = Math.max(maxY, a.y, b.y);
+    }
+    if (!Number.isFinite(minX) || maxX <= minX || maxY <= minY) return null;
+    return { x: minX, y: minY, w: maxX - minX, h: maxY - minY };
+  };
 
   const refreshLegend = () => {
     if (!legendHost) return;
@@ -1157,15 +1190,84 @@ function attachIllustrationStudio(host, svg, caption, paper, studioMeta = {}) {
     }
   };
 
+  const configureSideBySideModes = () => {
+    if (modes.length < 2) return;
+    // Temporarily reveal all mode groups to measure true horizontal layout
+    for (const m of modes) for (const g of m.groups) g.classList.remove('svg-mode-hidden');
+    const measured = new Map();
+    for (const m of modes) {
+      const box = measureGroupBox(m.groups);
+      if (box) measured.set(m.id, box);
+    }
+    if (detectDisjointSideBySideModes([...measured.values()])) {
+      sideBySide = true;
+      modeBoxes = measured;
+      activeModeId = '__all__';
+      for (const m of modes) {
+        laidOutModes.add(m.id);
+        for (const g of m.groups) g.classList.remove('svg-mode-hidden', 'svg-mode-dimmed');
+      }
+      laidOutModes.add('__all__');
+      const pillsWrap = host.querySelector('.illust-mode-pills');
+      if (pillsWrap && !pillsWrap.querySelector('[data-illust-mode="__all__"]')) {
+        for (const btn of pillsWrap.querySelectorAll('[data-illust-mode]')) {
+          btn.classList.remove('active');
+          btn.setAttribute('aria-pressed', 'false');
+        }
+        const allBtn = document.createElement('button');
+        allBtn.type = 'button';
+        allBtn.className = 'illust-mode-btn tone-neutral active';
+        allBtn.dataset.illustMode = '__all__';
+        allBtn.setAttribute('aria-pressed', 'true');
+        allBtn.textContent = 'All panels';
+        pillsWrap.prepend(allBtn);
+      }
+      refreshTelemetry();
+      refreshLegend();
+    } else {
+      // Stacked single-stage modes: hide inactive modes before layout repair
+      for (const m of modes) {
+        const hide = m.id !== activeModeId;
+        for (const g of m.groups) g.classList.toggle('svg-mode-hidden', hide);
+      }
+    }
+  };
+  svg._beforeRepair = configureSideBySideModes;
+
   const switchMode = (nextId) => {
     if (!modes.length || nextId === activeModeId) return;
-    const target = modes.find((m) => m.id === nextId);
-    if (!target) return;
+    if (nextId !== '__all__' && !modes.some((m) => m.id === nextId)) return;
     exitPinTest();
-    activeModeId = target.id;
-    for (const m of modes) {
-      const hide = m.id !== activeModeId;
-      for (const g of m.groups) g.classList.toggle('svg-mode-hidden', hide);
+    activeModeId = nextId;
+    if (sideBySide) {
+      const baseVb = parseVb(origViewBox);
+      if (activeModeId === '__all__') {
+        for (const m of modes) for (const g of m.groups) g.classList.remove('svg-mode-hidden', 'svg-mode-dimmed');
+        if (origViewBox) svg.setAttribute('viewBox', origViewBox);
+      } else {
+        for (const m of modes) {
+          const dim = m.id !== activeModeId;
+          for (const g of m.groups) {
+            g.classList.remove('svg-mode-hidden');
+            g.classList.toggle('svg-mode-dimmed', dim);
+          }
+        }
+        const focus = modeBoxes.get(activeModeId);
+        if (focus && baseVb) {
+          const padX = 28;
+          const padY = 34;
+          const fx = Math.max(baseVb.x, focus.x - padX);
+          const fy = Math.max(baseVb.y, focus.y - padY);
+          const fw = Math.min(baseVb.x + baseVb.w - fx, focus.w + padX * 2);
+          const fh = Math.min(baseVb.y + baseVb.h - fy, focus.h + padY * 2);
+          if (fw > 80 && fh > 80) svg.setAttribute('viewBox', `${fx.toFixed(1)} ${fy.toFixed(1)} ${fw.toFixed(1)} ${fh.toFixed(1)}`);
+        }
+      }
+    } else {
+      for (const m of modes) {
+        const hide = m.id !== activeModeId;
+        for (const g of m.groups) g.classList.toggle('svg-mode-hidden', hide);
+      }
     }
     for (const btn of host.querySelectorAll('[data-illust-mode]')) {
       const on = btn.dataset.illustMode === activeModeId;
@@ -1174,7 +1276,7 @@ function attachIllustrationStudio(host, svg, caption, paper, studioMeta = {}) {
     }
     refreshTelemetry();
     refreshLegend();
-    const needsLayout = !laidOutModes.has(activeModeId);
+    const needsLayout = !sideBySide && !laidOutModes.has(activeModeId);
     laidOutModes.add(activeModeId);
     const runRefresh = () => {
       try {
@@ -1487,19 +1589,9 @@ function buildIllustration(src) {
   svg.removeAttribute('width');
   svg.removeAttribute('height');
   const caption = svg.querySelector('title')?.textContent.trim() || 'Illustration';
-  // Sketch-notes (handwritten labels) sit on a spiral notebook page, with a gentle pencil wobble.
   const sketch = /caveat/i.test(raw);
   const paper = sketch ? '#fffdf6' : '#fbf6ec';
-  if (sketch) {
-    host.classList.add('sketch');
-    const defs = document.createElementNS(SVG_NS, 'defs');
-    defs.innerHTML = `<filter id="${prefix}-pencil" x="-2%" y="-2%" width="104%" height="104%"><feTurbulence type="fractalNoise" baseFrequency="0.035" numOctaves="2" seed="7" result="n"/><feDisplacementMap in="SourceGraphic" in2="n" scale="1.8" xChannelSelector="R" yChannelSelector="G"/></filter>`;
-    const g = document.createElementNS(SVG_NS, 'g');
-    g.setAttribute('filter', `url(#${prefix}-pencil)`);
-    for (const child of [...svg.childNodes]) if (child.nodeName !== 'title' && child.nodeName !== 'defs') g.appendChild(child);
-    svg.appendChild(defs);
-    svg.appendChild(g);
-  }
+  if (sketch) host.classList.add('sketch');
   const hasMotion = prepareMotionIllustration(svg);
   const prefersReduced = typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   if (hasMotion) {
@@ -1728,6 +1820,11 @@ let repairObserver = null;
 function scheduleRepair(svg, paper) {
   svg._paper = paper;
   const finish = (target) => {
+    try {
+      target._beforeRepair?.();
+    } catch (err) {
+      console.warn('Illustration mode layout check failed', err);
+    }
     try {
       repairSvgLayout(target, { paper: target._paper });
     } catch (err) {

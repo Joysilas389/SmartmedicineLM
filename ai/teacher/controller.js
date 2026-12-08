@@ -126,6 +126,10 @@ export function lengthGuide(mode, maxTokens) {
   const words = Math.round((maxTokens * 0.6) / 50) * 50;
   if (mode === 'continue')
     return `LENGTH: about ${words} more words of room; close the answer within it.`;
+  if (mode === 'booklet') {
+    const proseWords = Math.max(600, Math.round((maxTokens * 0.32) / 50) * 50);
+    return `LENGTH & COMPLETION BUDGET (CRITICAL): this turn has a hard ceiling of ~${maxTokens} output tokens (~${proseWords} words of prose AFTER reserving room for the \`\`\`svg block). Plan every section tightly BEFORE writing so you ALWAYS finish every section cleanly through the closing \`\`\` of the Active recall check with comfortable margin to spare: keep the SVG compact (~3,500–6,000 chars), write crisp high-yield paragraphs (no filler or repetition), limit differentials to 3 tight bullets (2–3 sentences each), and keep therapy concise. NEVER trail off mid-sentence or run out of tokens before completing the recall check.`;
+  }
   return `LENGTH: you have room for about ${words} words in this reply (diagrams and code blocks count). Plan before writing: cover the essential teaching completely first, then the extras. If the full topic needs more than this, finish the current section cleanly and end with one line naming what is left (the learner can say "continue"); never stop mid-sentence or mid-diagram.`;
 }
 
@@ -359,11 +363,12 @@ function buildBookletRequest(body, controls, messages, last) {
   dynamicParts.push(sourceInstructions(knowledgeMode, sources, policy, web));
   const bookletDyn = bookletDynamicInstructions(booklet, { continuing });
   if (bookletDyn) dynamicParts.push(bookletDyn);
-  // About 7,200 output tokens per illustrated page (rich multi-state SVG + teaching); capped so one
-  // batch streams well within the serverless time limit (the Continue button picks up anything cut off).
-  const perPage = { quick: 5200, standard: 6800, deep: 7600, comprehensive: 8200 }[depth] || 6800;
+  const perPage = { quick: 5800, standard: 7800, deep: 8200, comprehensive: 8200 }[depth] || 7800;
   const n = continuing ? Math.max(1, questionsThisTurn(booklet)) : questionsThisTurn(booklet);
   const boost = Math.min(Math.max(Number(controls.budgetBoost) || 1, 1), 2);
+  const maxTokens = Math.min(24000, Math.round((n * perPage + 800) * boost));
+  const pace = lengthGuide(continuing ? 'continue' : 'booklet', maxTokens);
+  if (pace) dynamicParts.push(pace);
   const systemStatic = staticParts.join('\n\n');
   const systemDynamic = dynamicParts.join('\n\n');
   return {
@@ -371,7 +376,7 @@ function buildBookletRequest(body, controls, messages, last) {
     systemStatic,
     systemDynamic,
     messages,
-    maxTokens: Math.min(24000, Math.round((n * perPage + 800) * boost)),
+    maxTokens,
     temperature: clamp(Number(controls.temperature ?? 0.4), 0, 1),
     mode: 'booklet',
     depth,

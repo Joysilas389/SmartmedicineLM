@@ -11,6 +11,9 @@ import {
   normalizeSpeed,
   namespaceSvgIds,
   isExternalRef,
+  looksCutOffMidSentence,
+  detectDisjointSideBySideModes,
+  formatPastedQuestionDisplay,
 } from '../frontend/js/booklet-pure.js';
 import {
   parseCssColor,
@@ -20,6 +23,7 @@ import {
   pickReadableInk,
   ensureReadableColor,
   repairSvgContrast,
+  isTextContainerBox,
 } from '../frontend/js/svg-layout.js';
 import { CHAT_VISUAL_SVG } from '../ai/teacher/modules.js';
 import { bookletStaticInstructions } from '../ai/teacher/booklet.js';
@@ -273,4 +277,61 @@ test('Wave 3 regression guards: transparent/mid-gray WCAG contrast, namespaceSvg
   assert.match(chatSrc, /document\.addEventListener\(\s*['"]illust:enhance['"]/);
   assert.match(renderSrc, /el\.closest\(\s*['"]defs,\s*marker,\s*\.svg-pin-layer,\s*\.svg-mode-hidden['"]\s*\)/);
 });
+
+test('Mobile responsiveness, silent mid-sentence cutoff recovery, side-by-side panel unhide, panel collision unlock, and pasted choice formatting', () => {
+  // 1. Silent mid-sentence cutoff detection (exact real-world TAP1 cutoff + unclosed fences + incomplete booklet)
+  const tap1Cut = `## Question 1 · Bare lymphocyte syndrome type I · TAP1\n\n### Clinical vignette\nA 5-year-old girl presents with chronic cough and recurrent sinopulmonary infections.\n\n### First-principles mechanism\nTAP1 transports cytosolic peptides into the endoplasmic reticulum.\n\n- Severe combined immunodeficiency (SCID) — low/absent T and B cell counts: the vignette's normal total B and T cell counts argue against SCID; SCID also presents in infancy with opportunistic and fungal infections, not an otherwise well`;
+  assert.equal(looksCutOffMidSentence(tap1Cut, { booklet: true }), true, 'detects mid-sentence booklet cutoff');
+  assert.equal(looksCutOffMidSentence(tap1Cut, { booklet: false }), true, 'detects mid-sentence standard cutoff');
+  assert.equal(looksCutOffMidSentence(`${'A'.repeat(240)}\n\`\`\`svg\n<svg viewBox="0 0 800 600">`, { booklet: false }), true, 'detects unclosed code fence');
+  assert.equal(looksCutOffMidSentence(`${tap1Cut} child.\n\n### Active recall check\n\`\`\`recall\nQ: Why?\nA: Because TAP1 loads MHC I.\n\`\`\``, { booklet: true }), false, 'complete booklet page is not flagged');
+  assert.equal(looksCutOffMidSentence('Short answer without period', { booklet: false }), false, 'short replies are never flagged');
+  assert.equal(looksCutOffMidSentence(`${'A'.repeat(250)}\n\n*Stopped.*`, { booklet: false }), false, 'user-stopped messages are never flagged');
+
+  // 2. Disjoint side-by-side data-mode panels vs stacked single-stage modes
+  assert.equal(
+    detectDisjointSideBySideModes([
+      { x: 50, y: 100, w: 320, h: 400 },
+      { x: 420, y: 100, w: 320, h: 400 },
+    ]),
+    true,
+    'side-by-side panels detected so Panel 2 is never hidden blank',
+  );
+  assert.equal(
+    detectDisjointSideBySideModes([
+      { x: 60, y: 100, w: 680, h: 400 },
+      { x: 80, y: 100, w: 640, h: 400 },
+    ]),
+    false,
+    'overlapping single-stage modes stay swappable in place',
+  );
+
+  // 3. Large panel cards / anatomical compartments must NOT lock free labels out of collision repair
+  const bounds = { x: 0, y: 0, w: 800, h: 640 };
+  assert.equal(isTextContainerBox({ x: 40, y: 90, w: 330, h: 460 }, bounds, 0), false, 'large panel card is not a text box');
+  assert.equal(isTextContainerBox({ x: 80, y: 200, w: 240, h: 120 }, bounds, 2), false, 'compartment enclosing shapes is not a text box');
+  assert.equal(isTextContainerBox({ x: 40, y: 500, w: 210, h: 100 }, bounds, 0), true, 'compact text comparison box stays a container');
+
+  // 4. Glued UWorld/NBME multiple-choice formatting (preserves "on B cells")
+  const pastedTap1 =
+    'Which of the following processes is most likely to be impaired by this mutation?\n    AB cell differentiation into plasma cellsBCytotoxic T cell activation by MHC class I moleculesCDestruction of phagocytized organismsDMHC class II molecule expression on B cellsEMigration and extravasation of neutrophils';
+  const formatted = formatPastedQuestionDisplay(pastedTap1);
+  assert.match(formatted, /\n\nA\. B cell differentiation into plasma cells\nB\. Cytotoxic T cell activation by MHC class I molecules\nC\. Destruction of phagocytized organisms\nD\. MHC class II molecule expression on B cells\nE\. Migration and extravasation of neutrophils$/);
+  assert.equal(formatPastedQuestionDisplay('Explain TAP1 transporter mechanism in MHC class I.'), 'Explain TAP1 transporter mechanism in MHC class I.');
+
+  // 5. Booklet pacing budget + single-stage data-mode art direction + mobile toolbar pill CSS
+  const bk = buildTeachingRequest({
+    controls: { mode: 'booklet', depth: 'standard', knowledgeMode: 'general', booklet: { total: 1 } },
+    messages: [{ role: 'user', content: 'TAP1 deficiency bare lymphocyte syndrome' }],
+  });
+  assert.match(bk.system, /LENGTH & COMPLETION BUDGET/);
+  assert.match(bk.system, /ONE FULL-WIDTH STAGE FOR INTERACTIVE MODES/);
+  assert.ok(bk.maxTokens >= 8000 && bk.maxTokens <= 9000, `standard booklet budget ${bk.maxTokens} should be 8000..9000`);
+
+  const css = read('frontend/css/booklet.css');
+  assert.match(css, /\.illust-actions\s*\{[^}]*flex-wrap:\s*wrap/);
+  assert.match(css, /\.illust-tool\s*\{[^}]*height:\s*auto[\s\S]*?white-space:\s*nowrap/);
+  assert.match(css, /\.svg-mode-dimmed/);
+});
+
 

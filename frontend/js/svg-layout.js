@@ -915,6 +915,20 @@ export function repairSvgContrast(svg, { paper = '#fbf6ec', minRatio = 4.5, dark
   return fixed;
 }
 
+/**
+ * Distinguishes small text-callout / comparison boxes from large panel cards or anatomical
+ * compartments (such as a cell, cytosol, or ER lumen). Large panels and rects enclosing drawn
+ * shapes must NEVER lock free labels as `inBox: true`, otherwise collision repair is skipped.
+ */
+export function isTextContainerBox(box, bounds, containedShapeCount = 0) {
+  if (!box || !bounds || !bounds.w || !bounds.h) return false;
+  if (containedShapeCount > 0) return false;
+  if (box.w < 70 || box.h < 30) return false;
+  if (box.w >= bounds.w * 0.85 || box.h > 180) return false;
+  if (box.w * box.h >= bounds.w * bounds.h * 0.16) return false;
+  return true;
+}
+
 /** Runs every repair on an illustration that is on screen. Safe to call more than once (use { force: true } when revealing a new data-mode). */
 export function repairSvgLayout(svg, { paper = '#fffdf6', force = false } = {}) {
   if (!svg?.isConnected) return;
@@ -927,17 +941,32 @@ export function repairSvgLayout(svg, { paper = '#fffdf6', force = false } = {}) 
   const textBoxes = new Map(texts.map((t) => [t, userBox(svg, t)]));
   const highlights = pairHighlighters(svg, texts, bounds);
   const strips = new Set(highlights.map((h) => h.r));
+  const drawnShapes = [...svg.querySelectorAll('circle, ellipse, polygon, path, line, polyline')]
+    .filter((el) => !isHiddenSvgNode(el))
+    .map((el) => ({ el, b: userBox(svg, el) }))
+    .filter(({ b }) => b && (b.w >= 6 || b.h >= 6));
+  const countContainedShapes = (rb) => {
+    let n = 0;
+    for (const { b } of drawnShapes) {
+      const cx = b.x + b.w / 2;
+      const cy = b.y + b.h / 2;
+      if (cx > rb.x + 2 && cx < rb.x + rb.w - 2 && cy > rb.y + 2 && cy < rb.y + rb.h - 2) {
+        if (++n >= 1) return n;
+      }
+    }
+    return n;
+  };
   const boxes = [...svg.querySelectorAll('rect')]
     .filter((r) => !strips.has(r) && !isHiddenSvgNode(r)) // a highlighter strip is not a box a label must fit inside
     .map((r) => ({ el: r, b: userBox(svg, r), isPill: false }))
-    .filter(({ el, b }) => b && b.w >= 70 && b.h >= 34 && b.w < bounds.w * 0.9 && el.getAttribute('fill') !== 'none');
+    .filter(({ el, b }) => b && el.getAttribute('fill') !== 'none' && el.getAttribute('fill') !== 'transparent' && isTextContainerBox(b, bounds, countContainedShapes(b)));
   const boxEls = new Set(boxes.map((x) => x.el));
   // Detect compact rounded pills (subtitle/tag pills) and numbered circular badges containing text.
   const pills = [
     ...[...svg.querySelectorAll('rect')]
       .filter((r) => !strips.has(r) && !boxEls.has(r) && !isHiddenSvgNode(r))
       .map((r) => ({ el: r, b: userBox(svg, r), isPill: true }))
-      .filter(({ el, b }) => b && b.w >= 24 && b.h >= 16 && b.w < bounds.w * 0.9 && b.h <= 46 && el.getAttribute('fill') !== 'none' && el.getAttribute('fill') !== 'transparent'),
+      .filter(({ el, b }) => b && b.w >= 24 && b.h >= 16 && b.w < bounds.w * 0.9 && b.h <= 46 && el.getAttribute('fill') !== 'none' && el.getAttribute('fill') !== 'transparent' && countContainedShapes(b) === 0),
     ...[...svg.querySelectorAll('circle, ellipse')]
       .filter((c) => !isHiddenSvgNode(c))
       .map((c) => ({ el: c, b: userBox(svg, c), isPill: true }))

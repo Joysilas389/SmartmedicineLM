@@ -160,3 +160,105 @@ export const isReferenceText = (t = '') =>
   /(https?:\/\/|www\.|\bdoi\b|\bPMC\d|\bPMID\b|\.(?:com|org|gov|net)\b)/i.test(t) || /^\s*(sources?|references?|citations?)\s*[:\-]/i.test(t);
 /** Removes [W#]/[S#] markers from the drawing source (labels stay, markers go). */
 export const stripCitationMarks = (svgSource = '') => String(svgSource).replace(CITE_MARK, '');
+
+/* ------------------------------ silent truncation, side-by-side modes & pasted choices ------------------------------ */
+
+const DANGLING_END_RE =
+  /(?:[,;:(—–-]$|\b(?:a|an|the|and|or|but|for|nor|so|yet|of|in|on|at|to|by|with|from|into|onto|upon|over|under|between|through|during|without|within|because|while|whereas|although|though|however|not|very|more|most|less|than|that|which|who|whom|whose|this|these|those|is|are|was|were|be|been|being|has|have|had|can|could|may|might|must|shall|should|will|would|otherwise\s+well|such\s+as|due\s+to|leads?\s+to|results?\s+in))$/i;
+
+/**
+ * Detects when an assistant answer was silently cut off mid-sentence or mid-page (for example an
+ * Edge stream drop or saved truncated response that lacks an explicit [[SM:TRUNCATED]] marker).
+ */
+export function looksCutOffMidSentence(raw = '', { booklet = false } = {}) {
+  const cleaned = String(raw || '')
+    .replace(/\[\[SM:(?:TRUNCATED|EMPTY|REFUSED)\]\]/g, '')
+    .trim();
+  if (cleaned.length < 220) return false;
+  if (/\*Stopped(?:\s+before a response arrived)?\.\*$/i.test(cleaned)) return false;
+
+  // 1. Unclosed fenced code block (svg, chain, recall, flashcards, etc.)
+  const fences = cleaned.match(/^ {0,3}```/gm);
+  if (fences && fences.length % 2 === 1) return true;
+
+  // 2. Booklet page started a structured vignette/mechanism but never reached Active recall check
+  if (booklet && /^###\s+(?:Clinical vignette|First-principles mechanism)/im.test(cleaned)) {
+    const hasRecall = /^###\s+Active recall check/im.test(cleaned) || /```recall\b/i.test(cleaned);
+    const endsWithBridge = /> \[!BRIDGE\]/i.test(cleaned.slice(-400));
+    if (!hasRecall && !endsWithBridge) return true;
+  }
+
+  // 3. Abrupt mid-sentence ending on the last non-empty prose line
+  const lines = cleaned
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean);
+  const lastRaw = lines[lines.length - 1] || '';
+  if (!lastRaw || /^```|^#{1,6}\s|^[-*_]{3,}$|^\|.*\|$/.test(lastRaw)) return false;
+  const last = lastRaw.replace(/^(?:>\s*)+/, '').replace(/^[-*+]\s+/, '').replace(/^\d+[.)]\s+/, '').trim();
+  if (last.length < 24) return false;
+  if (/[.!?…"”’)\]`:]$/.test(last) || /(?:\*\*|\*|==)$/.test(last)) return false;
+  if (DANGLING_END_RE.test(last)) return true;
+  if (last.length >= 90 && /[.!?]\s+\S/.test(last)) return true;
+  return false;
+}
+
+/**
+ * Returns true when 2+ <g data-mode="..."> groups occupy disjoint horizontal side-by-side panels
+ * (horizontal overlap < 20% of the narrower box) rather than sharing the same stage.
+ */
+export function detectDisjointSideBySideModes(modeBoxes = []) {
+  const valid = (Array.isArray(modeBoxes) ? modeBoxes : []).filter(
+    (b) => b && Number.isFinite(b.x) && Number.isFinite(b.w) && b.w > 20 && Number.isFinite(b.h) && b.h > 20,
+  );
+  if (valid.length < 2) return false;
+  for (let i = 0; i < valid.length; i++) {
+    for (let j = i + 1; j < valid.length; j++) {
+      const a = valid[i];
+      const b = valid[j];
+      const overlapX = Math.max(0, Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x));
+      const minW = Math.min(a.w, b.w);
+      if (overlapX >= minW * 0.2) return false;
+    }
+  }
+  return true;
+}
+
+/**
+ * Formats pasted UWorld/NBME multiple-choice questions whose option letters were glued onto the
+ * previous choice without line breaks (e.g. "AB cell...BCytotoxic...CDestruction...DMHC...").
+ * Non-destructive display helper; leaves normal text untouched unless A..D appear sequentially.
+ */
+export function formatPastedQuestionDisplay(raw = '') {
+  const text = String(raw || '');
+  if (text.length < 60) return text;
+  // Find where glued choice A starts (after ? or newline + optional spaces, followed immediately by an uppercase letter)
+  const startMatch = /(?:^|[?\n])\s*(A)(?=[A-Z][a-zA-Z0-9\s-]{2,})/.exec(text);
+  if (!startMatch) return text;
+  const aIdx = startMatch.index + startMatch[0].length - 1;
+  const tail = text.slice(aIdx);
+  // Look for strictly sequential glued boundaries B, C, D (and optional E, F) preceded by lowercase/digit/paren
+  const letters = ['B', 'C', 'D', 'E', 'F'];
+  const splits = [{ letter: 'A', idx: 0 }];
+  let cursor = 4;
+  for (const letter of letters) {
+    const re = new RegExp(`(?<=[a-z0-9)])${letter}(?=[A-Z][a-zA-Z0-9\\s-]{2,})`, 'g');
+    re.lastIndex = cursor;
+    const m = re.exec(tail);
+    if (!m) break;
+    splits.push({ letter, idx: m.index });
+    cursor = m.index + 4;
+  }
+  if (splits.length < 4) return text; // Require at least A..D to avoid false positives
+
+  const stem = text.slice(0, aIdx).trimEnd();
+  const formattedChoices = splits
+    .map((s, i) => {
+      const end = i + 1 < splits.length ? splits[i + 1].idx : tail.length;
+      const body = tail.slice(s.idx + 1, end).trim();
+      return `${s.letter}. ${body}`;
+    })
+    .join('\n');
+  return stem ? `${stem}\n\n${formattedChoices}` : formattedChoices;
+}
+

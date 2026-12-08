@@ -190,16 +190,21 @@ body { counter-reset: smfigure; }
 }
 .illust-actions {
   display: inline-flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 4px;
+  gap: 6px;
   margin-left: auto;
+  max-width: 100%;
 }
 .illust-tool {
   display: inline-flex;
+  flex: 0 0 auto;
   align-items: center;
+  justify-content: center;
   gap: 5px;
-  height: 30px;
-  padding: 0 11px;
+  height: auto;
+  min-height: 32px;
+  padding: 6px 12px;
   border-radius: 999px;
   border: 1px solid rgba(74, 63, 143, .26);
   background: rgba(255, 255, 255, .82);
@@ -207,7 +212,10 @@ body { counter-reset: smfigure; }
   font-family: var(--sm-font-ui, inherit);
   font-size: .78rem;
   font-weight: 600;
-  line-height: 1;
+  line-height: 1.2;
+  white-space: nowrap;
+  word-break: normal;
+  overflow-wrap: normal;
   cursor: pointer;
   transition: background .16s ease, border-color .16s ease, color .16s ease, box-shadow .16s ease, transform .14s ease;
 }
@@ -499,11 +507,13 @@ body { counter-reset: smfigure; }
   }
 }
 @media (max-width: 575.98px) {
-  .diagram.sketch .diagram-body { padding-left: 34px; }
+  .diagram.sketch .diagram-body { padding: 10px; border-radius: 12px; }
+  .diagram.sketch .diagram-body::before { display: none; }
   .diagram.netter .diagram-body { overflow-x: hidden; padding: 10px; }
   .diagram.netter svg { width: 100%; min-width: 0; max-width: 100%; height: auto; }
-  .diagram.netter .diagram-bar.illust-bar { padding: 7px 8px 7px 11px; }
-  .illust-tool { height: 32px; padding: 0 10px; font-size: .76rem; }
+  .diagram.netter .diagram-bar.illust-bar { padding: 8px 10px; gap: 8px; }
+  .illust-actions { margin-left: 0; width: 100%; justify-content: flex-start; gap: 6px; }
+  .illust-tool { height: auto; min-height: 32px; padding: 6px 11px; font-size: .76rem; white-space: nowrap; }
   .illust-pin-tip { display: none; }
 }
 
@@ -894,6 +904,11 @@ button.story-node:hover, button.story-node:focus-visible { border-color: var(--s
 #diagramFull svg .svg-mode-hidden {
   display: none !important;
 }
+.diagram.netter svg .svg-mode-dimmed,
+#diagramFull svg .svg-mode-dimmed {
+  opacity: .28;
+  transition: opacity .22s ease;
+}
 
 .diagram.netter.illust-spotlight-moving svg [data-role="static"],
 #diagramFull.illust-spotlight-moving svg [data-role="static"] {
@@ -962,7 +977,8 @@ button.story-node:hover, button.story-node:focus-visible { border-color: var(--s
   white-space: normal;
   overflow: visible;
   text-overflow: clip;
-  overflow-wrap: anywhere;
+  word-break: normal;
+  overflow-wrap: break-word;
   cursor: pointer;
   transition: background .16s ease, border-color .16s ease, color .16s ease, box-shadow .16s ease;
 }
@@ -1338,6 +1354,12 @@ button.story-node:hover, button.story-node:focus-visible { border-color: var(--s
   .illust-legend-card {
     padding: 8px 10px;
   }
+  .illust-actions {
+    margin-left: 0;
+    width: 100%;
+    justify-content: flex-start;
+    gap: 6px;
+  }
   .illust-legend-groups {
     grid-template-columns: 1fr;
   }
@@ -1345,11 +1367,22 @@ button.story-node:hover, button.story-node:focus-visible { border-color: var(--s
   .illust-metric-chip,
   .illust-legend-item,
   .illust-legend-label,
-  .illust-spotlight-btn,
-  .illust-enhance-btn {
+  .illust-spotlight-btn {
     white-space: normal;
     overflow: visible;
     text-overflow: clip;
+    word-break: normal;
+    overflow-wrap: break-word;
+  }
+  .illust-tool,
+  .illust-enhance-btn {
+    flex: 0 0 auto;
+    height: auto;
+    min-height: 32px;
+    padding: 6px 11px;
+    white-space: nowrap;
+    word-break: normal;
+    overflow-wrap: normal;
   }
 }
 

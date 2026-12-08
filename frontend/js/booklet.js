@@ -44,8 +44,8 @@ function ensureModal() {
       </div>
       <label class="form-label small" for="bkStyle">Illustration style</label>
       <select class="form-select form-select-sm mb-3" id="bkStyle">
-        <option value="sketch" selected>Visual sketch-note (coloured pencil on a notebook page)</option>
-        <option value="netter">Shaded medical illustration (Netter style)</option></select>
+        <option value="netter" selected>Clinical atlas — crisp modern vector (recommended)</option>
+        <option value="sketch">Visual sketch-note (coloured pencil)</option></select>
       <div class="small text-body-secondary mb-2">Questions are written a batch at a time; tap <b>Next</b> for the following batch. Each page uses about as much AI credit as a full lesson.</div>
       <div id="bkOpts">${BOOKLET_OPTION_LABELS.map(
         ([k, label, hint]) => `<label class="bk-opt"><input class="form-check-input mt-1" type="checkbox" data-opt="${k}" checked><span>${label}<small>${hint}</small></span></label>`,

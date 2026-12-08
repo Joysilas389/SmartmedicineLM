@@ -16,7 +16,7 @@ import { imageForModel, classifyFile } from './ingestion.js';
 import { uploadFiles } from './library.js';
 import { addCards } from './flashcards.js';
 import { openBookletSetup, bookletOpening, bookletBarHtml, printPages, buildStoryMap } from './booklet.js';
-import { questionHeadings, questionsDone, nextRange } from './booklet-pure.js';
+import { questionHeadings, questionsDone, nextRange, looksCutOffMidSentence, formatPastedQuestionDisplay } from './booklet-pure.js';
 import { continuationBase, stitch } from './continue-text.js';
 import { openDialogue } from './dialogue.js';
 
@@ -137,7 +137,7 @@ export function initChat() {
     if (state.streaming) return;
     const cap = (e.detail?.caption || 'the illustration above').trim();
     composeAndSend(
-      `Redraw and enhance the interactive SVG visual for "${cap}" with deeper anatomical and cellular microdetail, interactive data-mode state toggles (such as Normal vs Pathology or Drug) with live data-metric/data-value readouts, explicit data-role="moving|static" and data-legend tags, and a crisp high-contrast zero-overlap layout.`,
+      `Redraw and enhance the interactive SVG visual for "${cap}" as a crisp modern vector Clinical Atlas plate (clean sans-serif typography, never wobbly cursive): use ONE generous full-width stage (x 24–776) with interactive data-mode state toggles (such as Normal vs Pathology or Drug) occupying that same full-width stage (never empty side-by-side cards), 5–8 short pill-backed callout labels cleanly stacked in the left/right margins with zero overlap, live data-metric/data-value readouts, and explicit data-role="moving|static" + data-legend tags.`,
       { newChat: false }
     );
   });
@@ -1045,7 +1045,7 @@ async function runAssistant(chat, userMsg, images, pinned) {
 
   if (aiMsg.mode === 'booklet') aiMsg.bookletTurn = userMsg.bookletTurn || true;
   await finishAnswer({ chat, node, aiMsg, text, sources, inputChars: JSON.stringify(payload.messages).length });
-  autoContinue(node, text, 0);
+  autoContinue(node, text, 0, { booklet: aiMsg.mode === 'booklet' });
 }
 
 /*
@@ -1055,9 +1055,10 @@ async function runAssistant(chat, userMsg, images, pinned) {
  */
 const AUTO_ROUNDS = 2;
 let userStopped = false;
-function autoContinue(node, text, round) {
+function autoContinue(node, text, round, { booklet = false } = {}) {
   if (userStopped || round >= AUTO_ROUNDS || state.settings.autoContinue === false) return;
-  if (!/\[\[SM:TRUNCATED\]\]/.test(text || '') || !node?.isConnected) return;
+  const isCut = /\[\[SM:TRUNCATED\]\]/.test(text || '') || looksCutOffMidSentence(text, { booklet });
+  if (!isCut || !node?.isConnected) return;
   node.dataset.autoRound = String(round + 1);
   const note = node.querySelector('.truncated-note');
   if (note) note.innerHTML = '<span class="spinner-border spinner-border-sm me-2"></span>Continuing the answer…';
@@ -1237,7 +1238,7 @@ async function continueInPlace(node, { auto = 0 } = {}) {
   msg.content = stitch(base, added);
   await finishAnswer({ chat, node, aiMsg: msg, text: msg.content, sources, inputChars: JSON.stringify(payload.messages).length, outChars: added.length, addCost: true });
   if (failed) toast(`The answer stopped early: ${failed}`, 'warning', 5000);
-  else autoContinue(node, msg.content, auto);
+  else autoContinue(node, msg.content, auto, { booklet });
 }
 
 function stop() {
@@ -1260,7 +1261,7 @@ async function appendMessage(m, { streaming = false } = {}) {
     const imgs = (m.images || []).map(safeImageSrc).filter(Boolean);
     el.innerHTML = `${imgs.length ? `<div class="msg-images">${imgs.map((src) => `<img src="${escapeHtml(src)}" alt="Attached image">`).join('')}</div>` : ''}
       <div class="bubble"></div>${m.context ? `<div class="msg-context"><i class="bi bi-pin-angle me-1"></i>${escapeHtml(m.context)}</div>` : ''}`;
-    el.querySelector('.bubble').textContent = m.content;
+    el.querySelector('.bubble').textContent = formatPastedQuestionDisplay(m.content);
   } else {
     el.innerHTML = `<div class="msg-head"><span class="brand-mark">${BRAND_SVG}</span>SmartMedicineLM<span class="mode-tag d-none"></span></div>
       <div class="msg-prereq"></div>
