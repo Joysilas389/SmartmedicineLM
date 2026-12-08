@@ -27,7 +27,16 @@ import {
 } from '../frontend/js/svg-layout.js';
 import { CHAT_VISUAL_SVG } from '../ai/teacher/modules.js';
 import { bookletStaticInstructions } from '../ai/teacher/booklet.js';
-import { buildTeachingRequest, maxTokensFor } from '../ai/teacher/controller.js';
+import { buildTeachingRequest, maxTokensFor, lengthGuide } from '../ai/teacher/controller.js';
+import { hasUnclosedJson } from '../api/generate.js';
+import { parseJsonObject } from '../frontend/js/ai-tasks.js';
+import { extractQuestionObjects } from '../frontend/js/question-parse.js';
+import { TOOL_TASKS } from '../ai/tasks/tools.js';
+import { buildQuestionRequest } from '../ai/tasks/questions.js';
+import { lessonForDialogue } from '../frontend/js/dialogue-pure.js';
+import { createAnthropicProvider } from '../ai/providers/anthropic.js';
+import { createDeepSeekProvider } from '../ai/providers/deepseek.js';
+import { createHuggingFaceProvider } from '../ai/providers/huggingface.js';
 
 const read = (p) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
 
@@ -332,6 +341,84 @@ test('Mobile responsiveness, silent mid-sentence cutoff recovery, side-by-side p
   assert.match(css, /\.illust-actions\s*\{[^}]*flex-wrap:\s*wrap/);
   assert.match(css, /\.illust-tool\s*\{[^}]*height:\s*auto[\s\S]*?white-space:\s*nowrap/);
   assert.match(css, /\.svg-mode-dimmed/);
+});
+
+test('Full-app generative & cutoff audit: provider maxOutput caps, JSON budget pacing, silent truncation recovery, and Explain Sheet / Detective hardening', () => {
+  // 1. Provider maxOutput ceilings are exposed accurately so api/chat.js & api/generate.js can warn models before cutoff
+  assert.equal(createAnthropicProvider({ ANTHROPIC_API_KEY: 'k' }).maxOutput, 16000);
+  assert.equal(createDeepSeekProvider({ DEEPSEEK_API_KEY: 'k', DEEPSEEK_MODEL: 'deepseek-chat' }).maxOutput, 8000);
+  assert.equal(createDeepSeekProvider({ DEEPSEEK_API_KEY: 'k', DEEPSEEK_MODEL: 'deepseek-reasoner' }).maxOutput, 32000);
+  assert.equal(createHuggingFaceProvider({ HF_TOKEN: 'k' }).maxOutput, 4096);
+
+  // 2. hasUnclosedJson detects silent mid-JSON cutoffs without false positives on complete objects
+  assert.equal(hasUnclosedJson('{"pairs":[{"a":"Mucor","b":"Aspergillus"}'), true);
+  assert.equal(hasUnclosedJson('{"title":"STEMI","note":"unterminated string'), true);
+  assert.equal(hasUnclosedJson('{"pairs":[{"a":"Mucor","b":"Aspergillus"}]}'), false);
+
+  // 3. parseJsonObject handles trailing commas, trailing commentary braces, and truncated pairs/lines salvage
+  assert.deepEqual(parseJsonObject('{"a":1,"b":[2,3,],}'), { a: 1, b: [2, 3] });
+  assert.deepEqual(parseJsonObject('Result: {"ok":true}\nNote: see {reference}'), { ok: true });
+  const salvagedPairs = parseJsonObject('{"pairs":[{"a":"Mucor","b":"Aspergillus","a_feature":"non-septate","b_feature":"septate"},{"a":"Candida","b":"Cryptococc');
+  assert.equal(salvagedPairs?.pairs?.length, 1);
+  assert.equal(salvagedPairs.pairs[0].a, 'Mucor');
+
+  // 4. extractQuestionObjects strips [[SM:TRUNCATED]] sentinels & trailing commas cleanly
+  const salvagedQ = extractQuestionObjects('{"questions":[{"stem":"Valid stem over forty characters long for parsing test.","options":[],}, {"stem":"cut off[[SM:TRUNCATED]]');
+  assert.equal(salvagedQ.length, 1);
+
+  // 5. All 9 TOOL_TASKS (including detective) + question generator carry explicit JSON output-budget pacing
+  const det = TOOL_TASKS.detective({ topic: 'Diabetic ketoacidosis' });
+  assert.ok(!det.error && det.maxTokens >= 2400);
+  assert.match(det.system, /COMPLETION BUDGET/);
+  const qReq = buildQuestionRequest({ topics: [{ name: 'Nephrotic syndrome' }], count: 4 });
+  assert.match(qReq.system, /Output budget: ~/);
+
+  // 6. lengthGuide reserves SVG room & paces spoterror; looksCutOffMidSentence catches missing ```errors & dangling bare headings
+  assert.match(lengthGuide('standard', 4500, { hasSvg: true }), /reserving room for ONE compact ```svg/);
+  assert.match(lengthGuide('spoterror', 4000), /```errors JSON block/);
+  const spotBuilt = buildTeachingRequest({ controls: { mode: 'spoterror', budgetBoost: 2 }, messages: [{ role: 'user', content: 'Atrial fibrillation' }] });
+  assert.ok(spotBuilt.maxTokens >= 7000, `spoterror budgetBoost should raise maxTokens, got ${spotBuilt.maxTokens}`);
+  assert.equal(looksCutOffMidSentence(`${'A'.repeat(240)} Complete sentence.`, { mode: 'spoterror' }), true, 'spoterror without ```errors is flagged');
+  assert.equal(looksCutOffMidSentence(`${'A'.repeat(240)} Complete sentence.\n\n### Next section`, { booklet: false }), true, 'dangling bare heading at EOF is flagged');
+
+  // 7. Dialogue strips websources; render.js checks font-family for Caveat; explain-sheet & clue-detective hardened
+  assert.doesNotMatch(lessonForDialogue('Fact [W1]\n```websources\n[{"title":"NEJM"}]\n```'), /NEJM|websources/);
+  assert.match(read('frontend/js/render.js'), /\/font-family\\s\*=\\s\*\["'\]\[\^"'\]\*caveat\/i\.test\(raw\)/);
+  assert.match(read('frontend/js/clue-detective.js'), /generateJson\(\s*'detective'/);
+  const xsSrc = read('frontend/js/explain-sheet.js');
+  assert.match(xsSrc, /mode:\s*'standard'/);
+  assert.match(xsSrc, /dataset\.action === 'continue'/);
+  assert.match(xsSrc, /handleDiagramAction/);
+  assert.match(read('api/chat.js'), /OUTPUT CEILING \(HARD LIMIT\)/);
+});
+
+test('Full-app mobile responsiveness & button/badge overflow guards across app.css, booklet.css, landing.css, and nav.css', () => {
+  const appCss = read('frontend/css/app.css');
+  const bookletCss = read('frontend/css/booklet.css');
+  const landingCss = read('frontend/css/landing.css');
+  const navCss = read('frontend/css/nav.css');
+
+  // .prose uses break-word (never anywhere) + explicit button/badge protection
+  assert.match(appCss, /\.prose\s*\{[^}]*overflow-wrap:\s*break-word;\s*word-break:\s*normal/);
+  assert.match(appCss, /\.prose\s+button,\s*\.prose\s+\.btn,/);
+  // Bounded composer dropup, wrapping message/viewer/test toolbars, non-fixed pill heights, dark .xs-quote, scrollable .gps-sheet
+  assert.match(appCss, /\.composer-menu\s*\{[^}]*max-height:\s*min\(65dvh,\s*480px\);[^}]*overflow-y:\s*auto/);
+  assert.match(appCss, /\.msg-actions\s*\{[^}]*flex-wrap:\s*wrap/);
+  assert.match(appCss, /\.viewer-controls\s*\{[^}]*flex-wrap:\s*wrap/);
+  assert.match(appCss, /\.q-top\s*\{[^}]*flex-wrap:\s*wrap/);
+  assert.match(appCss, /\.btn-tool\s*\{[^}]*min-height:\s*34px;\s*height:\s*auto/);
+  assert.match(appCss, /\[data-bs-theme="dark"\]\s*\.xs-quote\s*\{/);
+  assert.match(appCss, /\.gps-sheet\s*\{[^}]*max-height:\s*75dvh;\s*overflow-y:\s*auto/);
+  assert.match(appCss, /\.seg\.practice-tabs\s*\{[^}]*display:\s*flex/);
+  // booklet.css: explicit flex on .practice-tabs, wrapped pin/sim bars, zero overflow-wrap:anywhere on chips/legends
+  assert.match(bookletCss, /\.practice-tabs\s*\{[^}]*display:\s*flex/);
+  assert.match(bookletCss, /\.illust-pin-ctrls\s*\{[^}]*flex-wrap:\s*wrap/);
+  assert.match(bookletCss, /\.sim-head\s*\{[^}]*flex-wrap:\s*wrap/);
+  assert.doesNotMatch(bookletCss, /\.illust-metric-chip\s*\{[^}]*overflow-wrap:\s*anywhere/);
+  assert.doesNotMatch(bookletCss, /\.illust-legend-item\s*\{[^}]*overflow-wrap:\s*anywhere/);
+  // landing.css & nav.css polish
+  assert.match(landingCss, /\.mon-status\s+span\s*\{[^}]*text-overflow:\s*ellipsis/);
+  assert.match(navCss, /\.support-card\s*\{[^}]*flex-wrap:\s*wrap/);
 });
 
 

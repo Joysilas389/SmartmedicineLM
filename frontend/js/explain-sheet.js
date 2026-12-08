@@ -5,9 +5,11 @@
  * same question into a full conversation.
  */
 import { state } from './state.js';
-import { $, escapeHtml } from './ui.js';
-import { renderMessage } from './render.js';
+import { $, escapeHtml, toast } from './ui.js';
+import { renderMessage, handleDiagramAction } from './render.js';
 import { pageText } from './retrieval.js';
+import { looksCutOffMidSentence } from './booklet-pure.js';
+import { continuationBase, stitch } from './continue-text.js';
 
 let sheet = null;
 let ac = null;
@@ -18,6 +20,17 @@ const cacheKeyFor = ({ text, docId, page, ask }, s) =>
   `${docId || ''}|${page || ''}|${String(ask || text || '').replace(/\s+/g, ' ').trim().toLowerCase()}|${s.exam || 'step1'}|${s.level || 'auto'}|${s.knowledgeMode || 'hybrid'}`;
 
 const prompt = (text) => `Explain this from first principles, as if I'm meeting it for the first time: "${text.replace(/\s+/g, ' ').trim()}". Start with what the words mean, then the mechanism, then why it matters for the exam.`;
+
+function isEmptyOrRefused(raw = '') {
+  const body = String(raw || '')
+    .replace(/```websources[\s\S]*?```/gi, '')
+    .replace(/\[\[SM:[A-Z]+\]\]/g, '')
+    .trim();
+  return {
+    empty: !body || /\[\[SM:EMPTY\]\]/.test(raw) && !body,
+    refused: /\[\[SM:REFUSED\]\]/.test(raw),
+  };
+}
 
 function ensure() {
   if (sheet) return sheet;
@@ -33,6 +46,27 @@ function ensure() {
       <button type="button" class="btn btn-sm btn-outline-secondary" data-xs="quiz"><i class="bi bi-ui-checks me-1"></i>Quiz me on this</button></div>`;
   document.body.appendChild(sheet);
   sheet.addEventListener('click', async (e) => {
+    const diagBtn = e.target.closest('[data-diagram]');
+    if (diagBtn) {
+      handleDiagramAction(diagBtn);
+      return;
+    }
+    const actBtn = e.target.closest('[data-action]');
+    if (actBtn?.dataset.action === 'continue') {
+      sheet._continue?.();
+      return;
+    }
+    if (actBtn?.dataset.action === 'save-cards') {
+      const deck = actBtn.closest('.fc-deck, .recall-box');
+      if (deck?._cards?.length) {
+        const { addCards } = await import('./flashcards.js');
+        const n = await addCards(deck._cards, { topic: sheet._ctx?.text?.slice(0, 60) || '', source: 'lesson' });
+        actBtn.disabled = true;
+        actBtn.textContent = n ? `Added ${n}` : 'In deck';
+        toast(n ? `Added ${n} card${n === 1 ? '' : 's'} to your deck.` : 'Already in your deck.', n ? 'success' : 'dark', 2500);
+      }
+      return;
+    }
     const a = e.target.closest('[data-xs]')?.dataset.xs;
     if (!a) return;
     if (a === 'close') return closeExplain();
@@ -44,6 +78,8 @@ function ensure() {
     if (a === 'chat') composeAndSend(sheet._ctx?.ask || prompt(text), opts);
     if (a === 'quiz') composeAndSend(`Write 2 USMLE-style questions that test this: "${text}". Give each as a clinical vignette with options A–E and hold the answers until I reply.`, opts);
   });
+  // Close the overlay before letting Enhance visual send to Chat so the user sees it live
+  sheet.addEventListener('illust:enhance', () => closeExplain());
   document.addEventListener('keydown', (e) => e.key === 'Escape' && !sheet.hidden && closeExplain());
   return sheet;
 }
@@ -63,6 +99,7 @@ export function closeExplain() {
 export async function openExplain({ text, docId = null, page = null, ask = null, title = 'Explain', cached = null, onDone = null, present = null, actions = [] }) {
   const el = ensure();
   el._ctx = { text, docId, page, ask };
+  el._continue = null;
   const s = state.settings;
   const key = cacheKeyFor({ text, docId, page, ask }, s);
   if (!cached && explainCache.has(key)) cached = explainCache.get(key);
@@ -109,16 +146,16 @@ export async function openExplain({ text, docId = null, page = null, ask = null,
     const t = await pageText(docId, page).catch(() => '');
     if (t) sources = [{ tag: 'S1', docName: doc.title, page, section: '', text: t.slice(0, 6000) }];
   }
-  let out = '';
-  try {
+
+  // Never inherit spoterror/booklet/recall from the main Chat composer; keep Explain Sheet clean & fast.
+  const basePolicy = { ...(s.policy || {}), flashcards: false, mermaid_diagrams: false };
+  const userContent = ask || prompt(text);
+
+  const streamRequest = async (messages, controls, onProgress) => {
     const res = await fetch('/api/chat', {
       method: 'POST',
       headers: { 'content-type': 'application/json', ...(s.accessCode ? { 'x-access-code': s.accessCode } : {}) },
-      body: JSON.stringify({
-        messages: [{ role: 'user', content: ask || prompt(text) }],
-        sources,
-        controls: { mode: s.mode, depth: 'standard', knowledgeMode: s.knowledgeMode, webMode: 'off', exam: s.exam || 'step1', level: s.level || 'auto', temperature: s.temperature, policy: s.policy },
-      }),
+      body: JSON.stringify({ messages, sources, controls }),
       signal,
     });
     if (!res.ok) {
@@ -130,24 +167,88 @@ export async function openExplain({ text, docId = null, page = null, ask = null,
     }
     const reader = res.body.getReader();
     const dec = new TextDecoder();
+    let buf = '';
     let t = 0;
     for (;;) {
-      const { value, done } = await reader.read();
-      if (done) break;
-      out += dec.decode(value, { stream: true });
+      const { value, done: end } = await reader.read();
+      if (end) break;
+      buf += dec.decode(value, { stream: true });
       if (Date.now() - t > 90) {
         t = Date.now();
-        await renderMessage(body, out, { sources });
+        await onProgress(buf);
       }
     }
-    out += dec.decode();
-    if (out.trim() && !/\[\[SM:(TRUNCATED|EMPTY|REFUSED)\]\]/.test(out)) {
-      if (explainCache.size >= MAX_CACHE) explainCache.delete(explainCache.keys().next().value);
-      explainCache.set(key, out);
+    buf += dec.decode();
+    return buf;
+  };
+
+  let out = '';
+  const baseControls = {
+    mode: 'standard',
+    depth: 'standard',
+    knowledgeMode: s.knowledgeMode,
+    webMode: 'off',
+    exam: s.exam || 'step1',
+    level: s.level || 'auto',
+    temperature: s.temperature,
+    policy: basePolicy,
+  };
+
+  const finalize = async (rawText) => {
+    out = rawText;
+    const { empty, refused } = isEmptyOrRefused(out);
+    if (refused && empty) {
+      body.innerHTML = '<div class="msg-error small">The model declined to answer this selection. Try rephrasing in Chat.</div>';
+      return;
     }
-    await renderMessage(body, out, { final: true, sources });
-    await done(out, body);
-    onDone?.(out);
+    if (empty) {
+      body.innerHTML = '<div class="msg-error small">The model ran out of room before writing an explanation. Tap Continue in chat for a full breakdown.</div>';
+      return;
+    }
+    const cleanedOut = out.replace(/\n*\[\[SM:REFUSED\]\]/g, '\n\n> [!NOTE]\n> The model stopped here.');
+    const { truncated } = await renderMessage(body, cleanedOut, { final: true, sources });
+    const cut = truncated || /\[\[SM:TRUNCATED\]\]/.test(out) || looksCutOffMidSentence(cleanedOut);
+    if (!cut && !refused) {
+      if (explainCache.size >= MAX_CACHE) explainCache.delete(explainCache.keys().next().value);
+      explainCache.set(key, cleanedOut);
+      await done(cleanedOut, body);
+      onDone?.(cleanedOut);
+    } else {
+      finished = cleanedOut;
+      if (present) await present(cleanedOut, body);
+      foot.querySelectorAll('[data-extra]').forEach((b) => (b.disabled = false));
+    }
+  };
+
+  el._continue = async () => {
+    try {
+      const { base } = continuationBase(out);
+      const shown = base.length > 14000 ? `[…earlier part omitted…]\n${base.slice(-14000)}` : base;
+      const added = await streamRequest(
+        [
+          { role: 'user', content: userContent },
+          { role: 'assistant', content: shown },
+          { role: 'user', content: 'Continue' },
+        ],
+        { ...baseControls, mode: 'continue' },
+        (part) => renderMessage(body, stitch(base, part), { sources }),
+      );
+      if (added.replace(/\[\[SM:[A-Z]+\]\]/g, '').trim()) {
+        await finalize(stitch(base, added));
+      }
+    } catch (err) {
+      if (err.name !== 'AbortError') toast(err.message || 'Could not continue explanation.', 'warning', 3500);
+    }
+  };
+
+  try {
+    for (let attempt = 1; attempt <= 2; attempt++) {
+      const controls = attempt === 1 ? baseControls : { ...baseControls, budgetBoost: 2.5 };
+      out = await streamRequest([{ role: 'user', content: userContent }], controls, (part) => renderMessage(body, part, { sources }));
+      if (!isEmptyOrRefused(out).empty || attempt === 2) break;
+      body.innerHTML = '<div class="small text-body-secondary"><span class="spinner-border spinner-border-sm me-2"></span>Retrying with a larger explanation budget…</div>';
+    }
+    await finalize(out);
   } catch (err) {
     if (err.name === 'AbortError') return;
     body.innerHTML = `<div class="msg-error small">${escapeHtml(err.message || 'Something went wrong.')}</div>`;

@@ -170,7 +170,7 @@ const DANGLING_END_RE =
  * Detects when an assistant answer was silently cut off mid-sentence or mid-page (for example an
  * Edge stream drop or saved truncated response that lacks an explicit [[SM:TRUNCATED]] marker).
  */
-export function looksCutOffMidSentence(raw = '', { booklet = false } = {}) {
+export function looksCutOffMidSentence(raw = '', { booklet = false, mode = '' } = {}) {
   const cleaned = String(raw || '')
     .replace(/\[\[SM:(?:TRUNCATED|EMPTY|REFUSED)\]\]/g, '')
     .trim();
@@ -188,13 +188,18 @@ export function looksCutOffMidSentence(raw = '', { booklet = false } = {}) {
     if (!hasRecall && !endsWithBridge) return true;
   }
 
-  // 3. Abrupt mid-sentence ending on the last non-empty prose line
+  // 2b. Spot-the-error answer ended before emitting its required ```errors block
+  if (mode === 'spoterror' && !/```errors\b[\s\S]*?```/i.test(cleaned)) return true;
+
+  // 3. Abrupt mid-sentence ending or bare dangling heading on the last non-empty line
   const lines = cleaned
     .split(/\r?\n/)
     .map((l) => l.trim())
     .filter(Boolean);
   const lastRaw = lines[lines.length - 1] || '';
-  if (!lastRaw || /^```|^#{1,6}\s|^[-*_]{3,}$|^\|.*\|$/.test(lastRaw)) return false;
+  if (!lastRaw) return false;
+  if (/^#{2,6}\s+\S/.test(lastRaw)) return true; // ended right after writing a section heading with zero body
+  if (/^```|^[-*_]{3,}$|^\|.*\|$/.test(lastRaw)) return false;
   const last = lastRaw.replace(/^(?:>\s*)+/, '').replace(/^[-*+]\s+/, '').replace(/^\d+[.)]\s+/, '').trim();
   if (last.length < 24) return false;
   if (/[.!?…"”’)\]`:]$/.test(last) || /(?:\*\*|\*|==)$/.test(last)) return false;

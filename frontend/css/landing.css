@@ -201,7 +201,13 @@
   transform: translateY(-1px);
   box-shadow: 0 14px 28px -12px color-mix(in srgb, var(--sm-hema) 90%, transparent);
 }
-@media (max-width: 420px) { .ld-cta-sm { display: none; } }
+@media (max-width: 420px) {
+  .ld-cta-sm { display: none; }
+  .ld-head { gap: 8px; padding-left: 12px; padding-right: 12px; }
+  .ld-brand { gap: 6px; font-size: .94rem; min-width: 0; }
+  .ld-head-actions { gap: 5px; }
+  .ld-support { padding: 6px 7px; }
+}
 
 /* ---- hero, on subtle ECG graph paper ---- */
 .ld { position: relative; overflow-x: clip; }
@@ -1349,6 +1355,7 @@
 /* ---- reviews: the pulse carousel ---- */
 .rv { position: relative; outline: none; user-select: none; }
 .rv-stage { position: relative; height: 290px; perspective: 1400px; transform-style: preserve-3d; touch-action: pan-y; cursor: grab; }
+@media (max-width: 480px) { .rv-stage { height: 340px; } }
 .rv.dragging .rv-stage { cursor: grabbing; }
 .rv-card {
   position: absolute;
@@ -1543,7 +1550,7 @@
 
 /* monitor rhythm status line */
 .mon-status { position: relative; grid-column: 1 / -1; display: flex; align-items: center; height: 28px; padding: 0 12px; background: #0b1620; border-bottom: 1px solid rgba(255, 255, 255, .06); font: 700 11.5px system-ui, sans-serif; letter-spacing: .02em; overflow: hidden; }
-.mon-status span { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; transition: opacity .35s ease, transform .35s ease, visibility 0s linear .35s; }
+.mon-status span { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; transition: opacity .35s ease, transform .35s ease, visibility 0s linear .35s; }
 .ms-nsr { color: #39e58c; }
 .ms-af { color: #ff9cb0; position: absolute; opacity: 0; visibility: hidden; transform: translateY(8px); }
 .mon.af .ms-nsr { opacity: 0; visibility: hidden; transform: translateY(-8px); }

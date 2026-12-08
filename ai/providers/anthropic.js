@@ -1,9 +1,9 @@
 import { ProviderError, sseToText, streamToString, postWithFallback, isAbortError, TRUNCATION_MARK, EMPTY_MARK, REFUSAL_MARK } from './base.js';
 import { domainsFrom } from '../teacher/web.js';
 
-/** Organisations where web search is switched off answer 400; remember and stop asking. */
-let webUnavailable = false;
-export const _resetWeb = () => (webUnavailable = false);
+/** Organisations where web search is switched off answer 400; pause asking for 10 min. */
+let webUnavailableUntil = 0;
+export const _resetWeb = () => (webUnavailableUntil = 0);
 
 function formatSystem(system, systemStatic, systemDynamic) {
   if (Array.isArray(system)) return system;
@@ -20,6 +20,7 @@ export function createAnthropicProvider(env) {
   const apiKey = env.ANTHROPIC_API_KEY;
   const model = env.ANTHROPIC_MODEL || 'claude-sonnet-5';
   const baseUrl = (env.ANTHROPIC_BASE_URL || 'https://api.anthropic.com').replace(/\/$/, '');
+  const maxOutput = Number(env.ANTHROPIC_MAX_OUTPUT) || 16000;
 
   const toAnthropic = (messages) =>
     messages.map((m) => {
@@ -44,13 +45,13 @@ export function createAnthropicProvider(env) {
     const formattedSystem = formatSystem(system, systemStatic, systemDynamic);
     const body = { model, ...(formattedSystem ? { system: formattedSystem } : {}), max_tokens: maxTokens, temperature, stream: true, messages: toAnthropic(messages) };
     let res;
-    if (web && !webUnavailable) {
+    if (web && Date.now() >= webUnavailableUntil) {
       try {
         res = await postWithFallback(`${baseUrl}/v1/messages`, headers, { ...body, tools: [webTool()] }, 'Anthropic', signal);
       } catch (err) {
         if (isAbortError(err, signal)) throw err;
-        // Web search disabled for the organisation (or the model): answer without it.
-        if (err.status !== 402 && /web.?search|server.?tool|\btools?\b/i.test(err.message)) webUnavailable = true;
+        // Web search disabled for the organisation (or the model): answer without it for 10 min.
+        if (err.status !== 402 && /web.?search|server.?tool|\btools?\b/i.test(err.message)) webUnavailableUntil = Date.now() + 10 * 60 * 1000;
         else throw err;
       }
     }
@@ -73,7 +74,7 @@ export function createAnthropicProvider(env) {
       return webIndex.get(url);
     };
     const listBlock = () => {
-      if (listSent || !webList.length) return '';
+      if (listSent || !webList.length || !wroteText) return '';
       listSent = true;
       return `\n\n\`\`\`websources\n${JSON.stringify(webList)}\n\`\`\``;
     };
@@ -97,8 +98,8 @@ export function createAnthropicProvider(env) {
       if (evt.type === 'message_delta') {
         const reason = evt.delta?.stop_reason;
         // Out of room: partway through (Continue makes sense) or before writing anything (retry with more room).
-        if (reason === 'max_tokens' || reason === 'model_context_window_exceeded' || reason === 'pause_turn') return listBlock() + (wroteText ? TRUNCATION_MARK : EMPTY_MARK);
-        if (reason === 'refusal') return listBlock() + (wroteText ? `\n\n${REFUSAL_MARK}` : REFUSAL_MARK);
+        if (reason === 'max_tokens' || reason === 'model_context_window_exceeded' || reason === 'pause_turn') return wroteText ? listBlock() + TRUNCATION_MARK : EMPTY_MARK;
+        if (reason === 'refusal') return wroteText ? `${listBlock()}\n\n${REFUSAL_MARK}` : REFUSAL_MARK;
         return listBlock();
       }
       if (evt.type === 'message_stop') return listBlock();
@@ -111,6 +112,7 @@ export function createAnthropicProvider(env) {
     id: 'anthropic',
     name: 'Anthropic',
     model,
+    maxOutput,
     supportsVision: true,
     // Claude's server-side web search (switch off with WEB_SEARCH=off)
     supportsWeb: String(env.WEB_SEARCH || '').toLowerCase() !== 'off',

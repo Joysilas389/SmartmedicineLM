@@ -27,7 +27,7 @@ export const isCreditError = (status, detail = '') =>
 const encoder = new TextEncoder();
 
 /** Turns an upstream Server-Sent-Events body into a plain UTF-8 text stream. */
-export function sseToText(body, extract) {
+export function sseToText(body, extract, onFlush = null) {
   const decoder = new TextDecoder();
   let buffer = '';
   const handleLine = (line, controller) => {
@@ -54,6 +54,8 @@ export function sseToText(body, extract) {
       },
       flush(controller) {
         if (buffer) handleLine(buffer, controller);
+        const tail = typeof onFlush === 'function' ? onFlush() : '';
+        if (tail) controller.enqueue(encoder.encode(tail));
       },
     })
   );

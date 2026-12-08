@@ -120,7 +120,7 @@
 [data-bs-theme="dark"] .fb-tag.ok { background: #1e2a44; color: #9db8f2; }
 
 /* ---- monthly support card on Today ---- */
-.support-card { display: flex; gap: 14px; margin-top: 18px; padding: 16px; border-radius: 18px; border: 1px solid color-mix(in srgb, var(--sm-eosin) 30%, var(--sm-rule));
+.support-card { display: flex; flex-wrap: wrap; gap: 14px; margin-top: 18px; padding: 16px; border-radius: 18px; border: 1px solid color-mix(in srgb, var(--sm-eosin) 30%, var(--sm-rule));
   background: linear-gradient(135deg, color-mix(in srgb, var(--sm-eosin) 8%, var(--sm-paper)), var(--sm-paper)); animation: sc-in .5s cubic-bezier(.2, .8, .2, 1) both; transition: opacity .3s ease, transform .3s ease; }
 .support-card.leaving { opacity: 0; transform: translateY(8px); }
 .support-card-heart { font-size: 1.6rem; color: var(--sm-eosin); animation: sc-beat 1.6s ease-in-out infinite; }

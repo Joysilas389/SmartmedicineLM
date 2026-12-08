@@ -800,8 +800,8 @@ function renderQuizTab() {
   const head = `${modeBar}
     <p class="small text-body-secondary">SmartMedicineLM writes a fresh USMLE clinical case, draws its exact 10-second strip on standard ECG paper, and accurately labels every key wave and interval to guide your reading.</p>
     <div class="ecg-topics">${AI_TOPICS.map((t) => `<button type="button" class="btn btn-sm ${s.focus === t ? 'btn-primary' : 'btn-outline-secondary'}" data-topic="${escapeHtml(t)}" ${s.busy ? 'disabled' : ''}>${escapeHtml(t)}</button>`).join('')}</div>
-    <div class="input-group input-group-sm my-2"><input class="form-control" id="ecgFocus" placeholder="Or type any rhythm or topic, e.g. torsades, Wellens, digoxin toxicity" value="${AI_TOPICS.includes(s.focus) ? '' : escapeHtml(s.focus)}">
-      <button class="btn btn-primary" id="ecgGo" ${s.busy ? 'disabled' : ''}>${s.busy ? '<span class="spinner-border spinner-border-sm me-1"></span>Writing…' : '<i class="bi bi-stars me-1"></i>New AI Case Strip'}</button></div>
+    <div class="d-flex flex-wrap gap-2 my-2"><input class="form-control form-control-sm flex-grow-1 min-w-0" id="ecgFocus" placeholder="Or type any rhythm or topic, e.g. torsades, Wellens, digoxin toxicity" value="${AI_TOPICS.includes(s.focus) ? '' : escapeHtml(s.focus)}">
+      <button class="btn btn-primary btn-sm flex-shrink-0" id="ecgGo" ${s.busy ? 'disabled' : ''}>${s.busy ? '<span class="spinner-border spinner-border-sm me-1"></span>Writing…' : '<i class="bi bi-stars me-1"></i>New AI Case Strip'}</button></div>
     ${s.done ? `<div class="small text-body-secondary mb-2">${s.right}/${s.done} right this AI session</div>` : ''}`;
 
   if (!it) {

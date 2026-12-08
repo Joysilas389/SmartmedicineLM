@@ -11,7 +11,12 @@ const SEC_MM = 25; // paper speed
 const MV_MM = 10; // gain
 const H_MM = 32; // strip height
 const PX_S = SEC_MM * MM; // drawing units per second
-const textW = (t, size) => t.length * size * 0.52 + 6;
+const textW = (t, size) => t.length * size * 0.6 + 8;
+const shortLab = (t = '', max = 58) => {
+  const s = String(t || '').trim();
+  return s.length > max ? `${s.slice(0, max - 1).trimEnd()}…` : s;
+};
+let arrowSeq = 0;
 
 /** Greedy rows: each label takes the first row where it does not touch another. */
 function stack(items, gap = 10) {
@@ -35,22 +40,24 @@ export function stripSvg(samples, ann = null, { animate = false } = {}) {
   const H = H_MM * MM;
   const FS = 13;
   const ptrs = (ann?.pointers || []).map((p) => {
+    const label = shortLab(p.label, 58);
     const x = p.t * PX_S;
-    const w = textW(p.label, FS);
+    const w = textW(label, FS);
     const x1 = Math.min(Math.max(4, x - w / 2), W - 4 - w);
-    return { ...p, x, x1, x2: x1 + w, w };
+    return { ...p, label, x, x1, x2: x1 + w, w };
   });
   const spans = (ann?.spans || []).map((sp) => {
+    const label = shortLab(sp.label, 58);
     const a = sp.t1 * PX_S;
     const b = sp.t2 * PX_S;
-    const w = textW(sp.label, FS - 1);
+    const w = textW(label, FS - 1);
     const cx = (a + b) / 2;
     const x1 = Math.min(Math.max(4, Math.min(a, cx - w / 2)), W - 4 - Math.max(b - a, w));
-    return { ...sp, a, b, x1, x2: Math.max(b, x1 + w), w, lx: Math.min(Math.max(cx, 4 + w / 2), W - 4 - w / 2) };
+    return { ...sp, label, a, b, x1, x2: Math.max(b, x1 + w), w, lx: Math.min(Math.max(cx, 4 + w / 2), W - 4 - w / 2) };
   });
   const topRows = stack([...ptrs].sort((p, q) => p.x - q.x));
   const botRows = stack([...spans].sort((p, q) => p.a - q.a), 14);
-  const TOP = ann ? 14 + topRows * 22 + 16 : 0;
+  const TOP = ann ? 20 + topRows * 22 + 16 : 0;
   const BOT = ann ? 10 + botRows * 30 : 0;
   const base = TOP + H * 0.6;
   const yOf = (mv) => Math.max(TOP + 2, Math.min(TOP + H - 2, base - mv * MV_MM * MM));
@@ -67,14 +74,15 @@ export function stripSvg(samples, ann = null, { animate = false } = {}) {
 
   let marks = '';
   if (ann) {
-    marks += `<defs><marker id="egArrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0,0 L10,5 L0,10 z" class="eg-ah"/></marker></defs>`;
+    const arrowId = `egArrow-${++arrowSeq}`;
+    marks += `<defs><marker id="${arrowId}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0,0 L10,5 L0,10 z" class="eg-ah"/></marker></defs>`;
     let k = 0;
     const delay = () => (animate ? ` style="animation-delay:${(0.35 + 0.45 * k++).toFixed(2)}s"` : '');
     for (const p of ptrs) {
-      const ly = 14 + p.row * 22;
+      const ly = 20 + p.row * 22;
       const ty = yOf(p.mv);
-      const d = delay();
-      marks += `<g class="eg-mark"${d}><line x1="${p.x.toFixed(1)}" y1="${ly + 5}" x2="${p.x.toFixed(1)}" y2="${(ty - 5).toFixed(1)}" class="eg-lead-line" marker-end="url(#egArrow)"/><circle cx="${p.x.toFixed(1)}" cy="${ty.toFixed(1)}" r="5" class="eg-ring"/><text x="${(p.x1 + p.w / 2).toFixed(1)}" y="${ly}" text-anchor="middle" class="eg-ann">${escapeHtml(p.label)}</text></g>`;
+      const dly = delay();
+      marks += `<g class="eg-mark"${dly}><line x1="${p.x.toFixed(1)}" y1="${ly + 5}" x2="${p.x.toFixed(1)}" y2="${(ty - 5).toFixed(1)}" class="eg-lead-line" marker-end="url(#${arrowId})"/><circle cx="${p.x.toFixed(1)}" cy="${ty.toFixed(1)}" r="5" class="eg-ring"/><text x="${(p.x1 + p.w / 2).toFixed(1)}" y="${ly}" text-anchor="middle" class="eg-ann">${escapeHtml(p.label)}</text></g>`;
     }
     for (const sp of spans) {
       const y = TOP + H + 12 + sp.row * 30;
@@ -106,14 +114,15 @@ export function normalBeatSvg() {
   for (let i = Math.round(t0 * HZ); i <= Math.round(t1 * HZ); i++) d += `${d ? 'L' : 'M'}${X(i / HZ).toFixed(1)} ${Y(r.samples[i]).toFixed(1)}`;
   const pT = r.p.find((x) => x < b.t0 && x > b.t0 - 0.4);
   const tT = b.t0 + b.qt - 0.1;
+  const arrowId = `nbArrow-${++arrowSeq}`;
   const lab = (x, y, ty, text, sub) =>
-    `<line x1="${x}" y1="${y + 22}" x2="${x}" y2="${ty - 6}" class="eg-lead-line" marker-end="url(#nbArrow)"/><text x="${x}" y="${y}" text-anchor="middle" class="nb-t">${text}</text><text x="${x}" y="${y + 17}" text-anchor="middle" class="nb-s">${sub}</text>`;
+    `<line x1="${x}" y1="${y + 22}" x2="${x}" y2="${ty - 6}" class="eg-lead-line" marker-end="url(#${arrowId})"/><text x="${x}" y="${y}" text-anchor="middle" class="nb-t">${text}</text><text x="${x}" y="${y + 17}" text-anchor="middle" class="nb-s">${sub}</text>`;
   const span = (a, z, y, text) => `<path d="M${a} ${y - 5} v10 M${a} ${y} H${z} M${z} ${y - 5} v10" class="eg-span"/><text x="${(a + z) / 2}" y="${y + 16}" text-anchor="middle" class="nb-s">${text}</text>`;
   return `<svg viewBox="0 0 ${W} ${H}" class="nb-svg" role="img" aria-label="One normal heartbeat, labelled">
-    <defs><marker id="nbArrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0,0 L10,5 L0,10 z" class="eg-ah"/></marker></defs>
-    <rect x="0" y="40" width="${W}" height="196" class="eg-paper"/>
+    <defs><marker id="${arrowId}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0,0 L10,5 L0,10 z" class="eg-ah"/></marker></defs>
+    <rect x="0" y="0" width="${W}" height="${H}" rx="10" class="eg-paper"/>
     <path d="${d}" class="eg-trace"/>
-    ${lab(X(b.t0 + 0.038), 14, Y(1.1) + 2, 'QRS', 'the main pumping chambers (ventricles) fire')}
+    ${lab(X(b.t0 + 0.038), 18, Y(1.1) + 2, 'QRS', 'the main pumping chambers (ventricles) fire')}
     ${lab(X(pT), 74, Y(0.15), 'P wave', 'top chambers (atria) fire')}
     ${lab(X(tT), 74, Y(0.3), 'T wave', 'ventricles reset')}
     ${span(X(pT - 0.05), X(b.t0), 256, 'PR: pause in the AV node')}

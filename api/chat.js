@@ -130,14 +130,22 @@ export default async function handler(req) {
     // Web evidence: only when the provider can search; otherwise the answer proceeds as before.
     const web = Boolean(teaching.web && provider.supportsWeb);
     if (web) headers['x-web-search'] = '1';
-    const systemDynamic = web ? (dynamicExtra ? `${dynamicExtra}\n\n${teaching.webInstructions}` : teaching.webInstructions) : dynamicExtra;
+    const providerCap = Number(provider.maxOutput) || 0;
+    const effectiveMax = providerCap > 0 ? Math.min(teaching.maxTokens, providerCap) : teaching.maxTokens;
+    const capNote =
+      providerCap > 0 && providerCap < teaching.maxTokens
+        ? `OUTPUT CEILING (HARD LIMIT): this model stops at ${effectiveMax} tokens (~${Math.max(400, Math.round((effectiveMax * 0.45) / 50) * 50)} words including diagrams). Keep each section concise so you finish cleanly on a complete sentence and closing block inside ${effectiveMax} tokens — never cut off mid-sentence.`
+        : '';
+    const extraParts = [dynamicExtra, web ? teaching.webInstructions : '', capNote].filter(Boolean);
+    const systemDynamic = extraParts.join('\n\n');
+    const systemParts = [teaching.system, web ? teaching.webInstructions : '', capNote].filter(Boolean);
     const stream = await provider.stream({
-      system: web ? `${teaching.system}\n\n${teaching.webInstructions}` : teaching.system,
+      system: systemParts.join('\n\n'),
       systemStatic: teaching.systemStatic,
       systemDynamic,
       web,
       messages: teaching.messages,
-      maxTokens: teaching.maxTokens,
+      maxTokens: effectiveMax,
       temperature: teaching.temperature,
       signal: ac.signal,
       meta: { mode: teaching.mode, depth: teaching.depth, sourceCount: teaching.sources.length },

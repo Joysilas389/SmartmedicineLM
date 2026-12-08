@@ -16,8 +16,9 @@ const EXAM_ITEMS = {
   step3: `Target exam: USMLE Step 3. Test independent practice: management over time (the vignette may describe the course after an initial intervention and ask what to do now), disposition (admit, ICU, discharge), monitoring and follow-up, prevention, screening and vaccination, ethics and communication (consent, capacity, confidentiality, disclosure, surrogates), patient safety, and applied biostatistics and epidemiology (you may describe a small study or give a 2 × 2 table in words and ask for sensitivity, NNT, the type of bias, and so on). Follow mainstream current US practice.`,
 };
 
-function systemPrompt(exam) {
+function systemPrompt(exam, count, maxTokens) {
   const e = EXAMS[exam];
+  const perItem = Math.max(600, Math.floor((maxTokens - 500) / Math.max(1, count)));
   return `You are SmartMedicineLM's examiner: a senior ${e.label} item writer and medical educator.
 You write single-best-answer clinical vignettes that test reasoning, never blind keyword matching or trivia.
 ${EXAM_ITEMS[exam]}
@@ -62,7 +63,8 @@ Output ONLY valid JSON (no markdown fences, no commentary) of this shape:
  "flashcard": {"q": "question that requires reconstruction${exam === 'step1' ? '' : ' or a management decision'}", "a": "concise answer with the reason"},
  "sources": ["S1"]
 }]}
-Strict JSON: double quotes, no trailing commas, no comments.`;
+Strict JSON: double quotes, no trailing commas, no comments.
+Output budget: ~${maxTokens} tokens total (~${perItem} tokens per question for ${count} item${count === 1 ? '' : 's'}). Pace explanations crisply (1–2 tight sentences for each wrong option) so ALL ${count} question${count === 1 ? '' : 's'} finish cleanly and close with ]} — never run out of space mid-object.`;
 }
 
 function cleanList(list, max, len = 80) {
@@ -122,12 +124,13 @@ export function buildQuestionRequest(body = {}) {
   }
   if (avoid.length) lines.push(`Do not repeat these questions the learner has already seen (stems begin):\n${avoid.map((a) => `- ${a}`).join('\n')}`);
 
+  // Each item carries five explained options, decoded clues, a mechanism, a synthesis,
+  // contrasts, therapy, three recall questions and a flashcard: leave generous headroom.
+  const maxTokens = Math.min(32000, 1500 + count * 3400);
   return {
-    system: systemPrompt(exam),
+    system: systemPrompt(exam, count, maxTokens),
     messages: [{ role: 'user', content: lines.join('\n') }],
-    // Each item carries five explained options, decoded clues, a mechanism, a synthesis,
-    // contrasts, therapy, three recall questions and a flashcard: leave generous headroom.
-    maxTokens: Math.min(32000, 1500 + count * 3400),
+    maxTokens,
     temperature: 0.7,
     count,
     exam,

@@ -3,7 +3,7 @@
 /** The lesson text worth speaking: drawings, machine blocks and markup removed. */
 export function lessonForDialogue(md = '') {
   return String(md)
-    .replace(/```(svg|mermaid|concepts|errors)[\s\S]*?```/g, '')
+    .replace(/```(svg|mermaid|concepts|errors|websources)[\s\S]*?```/g, '')
     .replace(/```[\w-]*\n?/g, '')
     .replace(/\[\[SM:[A-Z]+\]\]/g, '')
     .replace(/> \[![A-Z]+\]\s*/g, '')

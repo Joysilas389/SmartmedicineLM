@@ -97,11 +97,11 @@ const SPECIAL_BLOCKS = ['mermaid', 'chain', 'flashcards', 'concepts', 'svg', 're
  * if the cut happened inside a code block, closes it (or drops a half-written
  * diagram/chain/deck, which cannot render) so the rest of the answer displays.
  */
-export function prepareText(raw = '', { booklet = false, final = false } = {}) {
+export function prepareText(raw = '', { booklet = false, final = false, mode = '' } = {}) {
   let text = String(raw);
   const explicitTrunc = TRUNC_RE.test(text) || text.includes('[[SM:TRUNCATED]]');
   text = text.replace(TRUNC_RE, '').replace(/\[\[SM:(TRUNCATED|EMPTY|REFUSED)\]\]/g, '');
-  const truncated = explicitTrunc || (final && looksCutOffMidSentence(text, { booklet }));
+  const truncated = explicitTrunc || (final && looksCutOffMidSentence(text, { booklet, mode }));
   let cutBlock = null;
   if (truncated) {
     const fences = [...text.matchAll(/^ {0,3}```([\w-]*)/gm)];
@@ -118,7 +118,7 @@ export function prepareText(raw = '', { booklet = false, final = false } = {}) {
 }
 
 export async function renderMessage(el, raw, { final = false, sources = [], booklet = false, spot = false } = {}) {
-  const { text, truncated, cutBlock } = prepareText(raw, { booklet, final });
+  const { text, truncated, cutBlock } = prepareText(raw, { booklet, final, mode: spot ? 'spoterror' : '' });
   const fallback = escapeHtml(text || '').replace(/\n/g, '<br>');
   if (window.marked && window.DOMPurify) {
     const html = window.marked.parse(text || '');
@@ -1589,7 +1589,7 @@ function buildIllustration(src) {
   svg.removeAttribute('width');
   svg.removeAttribute('height');
   const caption = svg.querySelector('title')?.textContent.trim() || 'Illustration';
-  const sketch = /caveat/i.test(raw);
+  const sketch = /font-family\s*=\s*["'][^"']*caveat/i.test(raw);
   const paper = sketch ? '#fffdf6' : '#fbf6ec';
   if (sketch) host.classList.add('sketch');
   const hasMotion = prepareMotionIllustration(svg);

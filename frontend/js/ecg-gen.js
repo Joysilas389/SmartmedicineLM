@@ -506,16 +506,19 @@ export function annotateWithAiLabels(r, aiLabels = [], { mode = 'full' } = {}) {
   const spans = [...base.spans];
 
   for (const item of cleanAi) {
-    const anchor = resolveEcgAnchor(r, item.target);
+    let anchor = resolveEcgAnchor(r, item.target);
+    if (!anchor && item.target === 'p' && (r.spec?.atrial?.kind === 'flutter' || r.spec?.atrial?.kind === 'fibrillation')) {
+      anchor = resolveEcgAnchor(r, 'baseline');
+    }
     if (!anchor) continue;
     if (anchor.kind === 'span') {
-      const nearIdx = spans.findIndex((s) => Math.abs(s.t1 - anchor.t1) < 0.15 && Math.abs(s.t2 - anchor.t2) < 0.15);
-      if (nearIdx >= 0) spans[nearIdx] = { ...spans[nearIdx], label: item.label };
-      else spans.push({ t1: anchor.t1, t2: anchor.t2, label: item.label });
+      const nearIdx = spans.findIndex((s) => (s._target && s._target === item.target) || (Math.abs(s.t1 - anchor.t1) < 0.08 && Math.abs(s.t2 - anchor.t2) < 0.08));
+      if (nearIdx >= 0) spans[nearIdx] = { ...spans[nearIdx], label: item.label, _target: item.target };
+      else spans.push({ t1: anchor.t1, t2: anchor.t2, label: item.label, _target: item.target });
     } else {
-      const nearIdx = pointers.findIndex((p, idx) => idx > 0 && Math.abs(p.t - anchor.t) < 0.18);
-      if (nearIdx >= 0) pointers[nearIdx] = { ...pointers[nearIdx], label: item.label };
-      else pointers.push({ t: anchor.t, mv: anchor.mv, label: item.label });
+      const nearIdx = pointers.findIndex((p, idx) => idx > 0 && ((p._target && p._target === item.target) || (!p._target && Math.abs(p.t - anchor.t) < 0.06)));
+      if (nearIdx >= 0) pointers[nearIdx] = { ...pointers[nearIdx], label: item.label, _target: item.target };
+      else pointers.push({ t: anchor.t, mv: anchor.mv, label: item.label, _target: item.target });
     }
   }
   return { pointers, spans, count: base.count, aiEnhanced: true };
