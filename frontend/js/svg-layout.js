@@ -331,6 +331,157 @@ export function ensureReadableColor(fgColor, bgColor, { minRatio = 4.5, darkInk 
   return { fill, changed: true, ratioBefore, ratioAfter: contrastRatio(fill, bg) };
 }
 
+/* ------------------ Pure pointer & callout-pill geometry (Node-importable) ------------------ */
+
+const PATH_TOKEN_RE = /([a-zA-Z])|(-?\d*\.?\d+(?:e[-+]?\d+)?)/gi;
+const PATH_ARITY = { M: 2, L: 2, H: 1, V: 1, C: 6, S: 4, Q: 4, T: 2, A: 7, Z: 0 };
+
+/**
+ * Walks any SVG path `d` string (including H, V, A, and lowercase relative commands)
+ * and returns its start point `a`, end point `b`, and whether every command is a simple
+ * absolute M/L/C/Q/S/T command. Returns null for closed paths (Z/z) or degenerate paths.
+ */
+export function parsePathEndpoints(d = '') {
+  const src = String(d || '').trim();
+  if (!src) return null;
+  const tokens = [...src.matchAll(PATH_TOKEN_RE)];
+  if (!tokens.length) return null;
+
+  let cmd = '';
+  let cx = 0;
+  let cy = 0;
+  let sx = 0;
+  let sy = 0;
+  let start = null;
+  let moved = false;
+  let simpleAbsolute = true;
+  const nums = [];
+
+  const flush = () => {
+    if (!cmd) return;
+    const upper = cmd.toUpperCase();
+    const rel = cmd !== upper;
+    if (rel || !'MLCQST'.includes(upper)) simpleAbsolute = false;
+    const arity = PATH_ARITY[upper];
+    if (arity === undefined) {
+      nums.length = 0;
+      return;
+    }
+    if (upper === 'Z') {
+      cx = sx;
+      cy = sy;
+      nums.length = 0;
+      return;
+    }
+    let idx = 0;
+    let firstPair = true;
+    while (idx + arity <= nums.length) {
+      const effective = upper === 'M' && !firstPair ? 'L' : upper;
+      firstPair = false;
+      if (effective === 'M' || effective === 'L' || effective === 'T') {
+        const x = nums[idx];
+        const y = nums[idx + 1];
+        cx = rel ? cx + x : x;
+        cy = rel ? cy + y : y;
+        if (effective === 'M') {
+          sx = cx;
+          sy = cy;
+          if (!start) start = { x: cx, y: cy };
+        } else {
+          moved = true;
+        }
+      } else if (effective === 'H') {
+        cx = rel ? cx + nums[idx] : nums[idx];
+        moved = true;
+      } else if (effective === 'V') {
+        cy = rel ? cy + nums[idx] : nums[idx];
+        moved = true;
+      } else if (effective === 'C') {
+        cx = rel ? cx + nums[idx + 4] : nums[idx + 4];
+        cy = rel ? cy + nums[idx + 5] : nums[idx + 5];
+        moved = true;
+      } else if (effective === 'S' || effective === 'Q') {
+        cx = rel ? cx + nums[idx + 2] : nums[idx + 2];
+        cy = rel ? cy + nums[idx + 3] : nums[idx + 3];
+        moved = true;
+      } else if (effective === 'A') {
+        cx = rel ? cx + nums[idx + 5] : nums[idx + 5];
+        cy = rel ? cy + nums[idx + 6] : nums[idx + 6];
+        moved = true;
+      }
+      idx += arity;
+    }
+    nums.length = 0;
+  };
+
+  for (const m of tokens) {
+    if (m[1]) {
+      flush();
+      cmd = m[1];
+      if (cmd === 'Z' || cmd === 'z') return null; // closed shape, not an open leader/arrow
+    } else if (m[2] !== undefined) {
+      nums.push(parseFloat(m[2]));
+    }
+  }
+  flush();
+
+  if (!start || !moved) return null;
+  return { a: start, b: { x: cx, y: cy }, simpleAbsolute };
+}
+
+/**
+ * Decides which end ('a' or 'b') of a leader/arrow is the pointer tip (on the anatomical
+ * structure) vs the label anchor. Arrowhead markers take priority, then label proximity,
+ * then distance to the target structure's geometry centroid.
+ */
+export function pickPointerEnd(L, { targetCenter = null, hasEndMarker = false, hasStartMarker = false, labelBoxes = [] } = {}) {
+  if (hasEndMarker && !hasStartMarker) return 'b';
+  if (hasStartMarker && !hasEndMarker) return 'a';
+  if (labelBoxes.length) {
+    const aNear = labelBoxes.some((lb) => near(L.a, lb, 16));
+    const bNear = labelBoxes.some((lb) => near(L.b, lb, 16));
+    if (aNear && !bNear) return 'b';
+    if (bNear && !aNear) return 'a';
+  }
+  if (targetCenter) {
+    const da = Math.hypot(L.a.x - targetCenter.x, L.a.y - targetCenter.y);
+    const db = Math.hypot(L.b.x - targetCenter.x, L.b.y - targetCenter.y);
+    return da > db ? 'b' : 'a';
+  }
+  return 'b';
+}
+
+/**
+ * Identifies compact margin callout pills (rounded <rect> holding 1–2 label lines outside
+ * the top title band) that should move as a rigid pill+text unit during overlap resolution,
+ * rather than staying locked in place and colliding with neighbors or anatomy.
+ */
+export function isMovableCalloutPill(pillBox, bounds, textCount = 1) {
+  if (!pillBox || !bounds || !bounds.w || !bounds.h) return false;
+  if (textCount < 1 || textCount > 2) return false;
+  if (pillBox.y < bounds.y + Math.min(82, bounds.h * 0.13)) return false; // top title/subtitle band stays fixed
+  if (pillBox.w > Math.min(250, bounds.w * 0.36)) return false;
+  if (pillBox.h < 16 || pillBox.h > 72) return false;
+  return true;
+}
+
+/** Bounding-box union of a non-empty array of { x, y, w, h } boxes. */
+export function unionBoxes(boxes = []) {
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  for (const b of boxes) {
+    if (!b) continue;
+    if (b.x < minX) minX = b.x;
+    if (b.y < minY) minY = b.y;
+    if (b.x + b.w > maxX) maxX = b.x + b.w;
+    if (b.y + b.h > maxY) maxY = b.y + b.h;
+  }
+  if (!Number.isFinite(minX)) return null;
+  return { x: minX, y: minY, w: maxX - minX, h: maxY - minY };
+}
+
 /* ------------------------------ browser part ------------------------------ */
 
 function userBox(svg, el) {
@@ -396,23 +547,17 @@ function leaders(svg) {
   return out;
 }
 
-const NUM = /-?\d*\.?\d+(?:e-?\d+)?/gi;
+const NUM = /-?\d*\.?\d+(?:e[-+]?\d+)?/gi;
 function leaderEnds(el) {
   if (el.nodeName === 'line') {
     const g = (k) => parseFloat(el.getAttribute(k)) || 0;
-    return { a: { x: g('x1'), y: g('y1') }, b: { x: g('x2'), y: g('y2') } };
+    return { a: { x: g('x1'), y: g('y1') }, b: { x: g('x2'), y: g('y2') }, simpleAbsolute: true };
   }
   if (el.nodeName === 'polyline') {
     const n = (el.getAttribute('points') || '').match(NUM)?.map(Number) || [];
-    return n.length >= 4 ? { a: { x: n[0], y: n[1] }, b: { x: n[n.length - 2], y: n[n.length - 1] } } : null;
+    return n.length >= 4 ? { a: { x: n[0], y: n[1] }, b: { x: n[n.length - 2], y: n[n.length - 1] }, simpleAbsolute: true } : null;
   }
-  const d = el.getAttribute('d') || '';
-  // Only absolute move/line/curve commands have their last pair as the true end point;
-  // relative (lower-case), H/V, arc and closed paths are left alone.
-  const cmds = d.replace(/\d[eE]-?\d/g, '0').match(/[a-zA-Z]/g) || [];
-  if (!cmds.length || cmds.some((c) => !'MLCQST'.includes(c))) return null;
-  const n = d.match(NUM)?.map(Number) || [];
-  return n.length >= 4 ? { a: { x: n[0], y: n[1] }, b: { x: n[n.length - 2], y: n[n.length - 1] } } : null;
+  return parsePathEndpoints(el.getAttribute('d') || '');
 }
 
 /** Writes a new position for one end ('a' = start, 'b' = end) of a leader, in canvas units. */
@@ -424,21 +569,75 @@ function setEnd(svg, L, which, pt) {
   if (el.nodeName === 'line') {
     el.setAttribute(which === 'a' ? 'x1' : 'x2', fx);
     el.setAttribute(which === 'a' ? 'y1' : 'y2', fy);
+  } else if (el.nodeName === 'polyline') {
+    const src = el.getAttribute('points') || '';
+    const nums = [...src.matchAll(NUM)].map((m) => parseFloat(m[0]));
+    if (nums.length >= 4) {
+      if (which === 'a') {
+        const oldY = nums[1];
+        nums[0] = p.x;
+        nums[1] = p.y;
+        // Keep horizontal elbow segments crisp when the label end shifts vertically.
+        if (nums.length >= 6 && Math.abs(nums[3] - oldY) <= 2) nums[3] = p.y;
+      } else {
+        nums[nums.length - 2] = p.x;
+        nums[nums.length - 1] = p.y;
+      }
+      const pairs = [];
+      for (let i = 0; i + 1 < nums.length; i += 2) pairs.push(`${nums[i].toFixed(1)},${nums[i + 1].toFixed(1)}`);
+      el.setAttribute('points', pairs.join(' '));
+    }
   } else {
-    const attr = el.nodeName === 'polyline' ? 'points' : 'd';
-    const src = el.getAttribute(attr) || '';
-    const nums = [...src.matchAll(NUM)];
-    const [ix, iy] = which === 'a' ? [0, 1] : [nums.length - 2, nums.length - 1];
-    const parts = [];
-    let last = 0;
-    nums.forEach((m, i) => {
-      parts.push(src.slice(last, m.index), i === ix ? fx : i === iy ? fy : m[0]);
-      last = m.index + m[0].length;
-    });
-    parts.push(src.slice(last));
-    el.setAttribute(attr, parts.join(''));
+    const src = el.getAttribute('d') || '';
+    const parsed = parsePathEndpoints(src);
+    if (!parsed || !parsed.simpleAbsolute) {
+      // Relative or H/V/A path: rewrite cleanly into an absolute straight leader between the two endpoints.
+      const other = toLocal(svg, el, (which === 'a' ? L.b : L.a).x, (which === 'a' ? L.b : L.a).y);
+      const aPt = which === 'a' ? p : other;
+      const bPt = which === 'b' ? p : other;
+      el.setAttribute('d', `M ${aPt.x.toFixed(1)} ${aPt.y.toFixed(1)} L ${bPt.x.toFixed(1)} ${bPt.y.toFixed(1)}`);
+    } else {
+      const nums = [...src.matchAll(NUM)];
+      const [ix, iy] = which === 'a' ? [0, 1] : [nums.length - 2, nums.length - 1];
+      const oldX = parseFloat(nums[ix]?.[0] || '0');
+      const oldY = parseFloat(nums[iy]?.[0] || '0');
+      const ddx = p.x - oldX;
+      const ddy = p.y - oldY;
+      // Gently shift the adjacent Bézier control point (for C/Q) so curves stay smooth without hooks.
+      let adjX = -1;
+      let adjY = -1;
+      if (which === 'b' && nums.length >= 6 && /[CQ]\s*-?\d/.test(src)) {
+        adjX = nums.length - 4;
+        adjY = nums.length - 3;
+      }
+      const parts = [];
+      let last = 0;
+      nums.forEach((m, i) => {
+        let rep = m[0];
+        if (i === ix) rep = fx;
+        else if (i === iy) rep = fy;
+        else if (i === adjX) rep = (parseFloat(m[0]) + ddx * 0.45).toFixed(1);
+        else if (i === adjY) rep = (parseFloat(m[0]) + ddy * 0.45).toFixed(1);
+        parts.push(src.slice(last, m.index), rep);
+        last = m.index + m[0].length;
+      });
+      parts.push(src.slice(last));
+      el.setAttribute('d', parts.join(''));
+    }
   }
   L[which] = pt;
+}
+
+/** Geometry-only bounding box of a target element or <g> (ignores nested <text> so centroids stay on the anatomy). */
+function targetGeometryBox(svg, target) {
+  if (!target) return null;
+  const shapes = target.matches('rect, circle, ellipse, polygon, path, polyline, line')
+    ? [target]
+    : [...target.querySelectorAll('rect, circle, ellipse, polygon, path, polyline, line')].filter(
+        (sh) => !sh.closest('marker, defs, .svg-mode-hidden, .svg-pin-layer'),
+      );
+  const boxes = shapes.map((sh) => userBox(svg, sh)).filter(Boolean);
+  return unionBoxes(boxes) || userBox(svg, target);
 }
 
 /**
@@ -454,18 +653,20 @@ function dragLeaders(svg, oldBox, dx, dy) {
     const da = near(L.a, oldBox) ? Math.hypot(L.a.x - (oldBox.x + oldBox.w / 2), L.a.y - (oldBox.y + oldBox.h / 2)) : Infinity;
     const db = near(L.b, oldBox) ? Math.hypot(L.b.x - (oldBox.x + oldBox.w / 2), L.b.y - (oldBox.y + oldBox.h / 2)) : Infinity;
     if (da === Infinity && db === Infinity) continue;
-    let which = da <= db ? 'a' : 'b';
+    const hasEndMarker = Boolean(L.el.getAttribute('marker-end') || L.el.closest('[marker-end]')?.getAttribute('marker-end'));
+    const hasStartMarker = Boolean(L.el.getAttribute('marker-start') || L.el.closest('[marker-start]')?.getAttribute('marker-start'));
     const targetId = L.el.getAttribute('data-for') || L.el.closest('[data-for]')?.getAttribute('data-for');
+    let targetCenter = null;
     if (targetId && byId.has(targetId)) {
-      const tb = userBox(svg, byId.get(targetId));
-      if (tb) {
-        const tc = { x: tb.x + tb.w / 2, y: tb.y + tb.h / 2 };
-        const ta = Math.hypot(L.a.x - tc.x, L.a.y - tc.y);
-        const tbDist = Math.hypot(L.b.x - tc.x, L.b.y - tc.y);
-        const labelEnd = ta >= tbDist ? 'a' : 'b';
-        if ((labelEnd === 'a' && da === Infinity) || (labelEnd === 'b' && db === Infinity)) continue;
-        which = labelEnd;
-      }
+      const tb = targetGeometryBox(svg, byId.get(targetId));
+      if (tb) targetCenter = { x: tb.x + tb.w / 2, y: tb.y + tb.h / 2 };
+    }
+    let which = da <= db ? 'a' : 'b';
+    if (hasEndMarker !== hasStartMarker || targetCenter) {
+      const ptrEnd = pickPointerEnd(L, { targetCenter, hasEndMarker, hasStartMarker });
+      const labelEnd = ptrEnd === 'a' ? 'b' : 'a';
+      if ((labelEnd === 'a' && da === Infinity) || (labelEnd === 'b' && db === Infinity)) continue;
+      which = labelEnd;
     }
     const other = which === 'a' ? L.b : L.a;
     setEnd(svg, L, which, attachPoint(newBox, other));
@@ -502,22 +703,59 @@ export function marchToTarget(tip, dir, isOn, { maxAhead = 45, maxBack = 14, ste
 }
 
 /**
- * Arrow tips land exactly on the structure they point at: a tip that stops short of it is
- * extended to touch it, and one that runs deep into it is pulled back to its edge. Tips near
- * a label (an arrow pointing at text) and tips with nothing in line ahead are left alone.
+ * Straight-ahead march first, then narrow-cone search (±12°, ±24°) so an arrow aimed slightly
+ * off-center of a small receptor, vesicle, or valve leaflet still lands crisply on its edge.
  */
-function snapArrowTips(svg, labelBoxes, attached = new Set()) {
+export function marchConeToTarget(tip, dir, isOn, { maxAhead = 64, maxConeAhead = 48, maxBack = 14, step = 1 } = {}) {
+  const direct = marchToTarget(tip, dir, isOn, { maxAhead, maxBack, step });
+  if (direct || isOn(tip)) return direct;
+  const len = Math.hypot(dir.x, dir.y) || 1;
+  const ux = dir.x / len;
+  const uy = dir.y / len;
+  let best = null;
+  for (const deg of [12, -12, 24, -24]) {
+    const rad = (deg * Math.PI) / 180;
+    const cos = Math.cos(rad);
+    const sin = Math.sin(rad);
+    const rx = ux * cos - uy * sin;
+    const ry = ux * sin + uy * cos;
+    for (let t = step; t <= maxConeAhead; t += step) {
+      const pt = { x: tip.x + rx * t, y: tip.y + ry * t };
+      if (isOn(pt)) {
+        if (!best || t < best.t) best = { t, pt };
+        break;
+      }
+    }
+  }
+  return best ? best.pt : null;
+}
+
+function collectTargetShapes(svg, leaderEls, maxFraction = 0.6) {
   const vb = svg.viewBox.baseVal;
   const canvas = vb.width * vb.height;
-  const shapes = [...svg.querySelectorAll('rect, circle, ellipse, polygon, path')].filter((el) => {
-    if (el.closest('marker, defs, .svg-mode-hidden, .svg-pin-layer') || typeof el.isPointInFill !== 'function') return false;
+  return [...svg.querySelectorAll('rect, circle, ellipse, polygon, path')].filter((el) => {
+    if (leaderEls.has(el) || el.closest('marker, defs, .svg-mode-hidden, .svg-pin-layer') || typeof el.isPointInFill !== 'function') return false;
     const f = el.getAttribute('fill') ?? el.closest('[fill]')?.getAttribute('fill');
-    if (!f || f === 'none' || f === 'transparent') return false;
+    const st = el.getAttribute('stroke') ?? el.closest('[stroke]')?.getAttribute('stroke');
+    const hasFill = Boolean(f && f !== 'none' && f !== 'transparent');
+    const hasStroke = Boolean(st && st !== 'none' && st !== 'transparent' && (parseFloat(el.getAttribute('stroke-width') || '1') || 1) >= 1);
+    if (!hasFill && !hasStroke) return false;
     const b = userBox(svg, el);
-    return b && b.w * b.h < canvas * 0.6;
+    return b && (b.w >= 4 || b.h >= 4) && b.w * b.h < canvas * maxFraction;
   });
+}
+
+/**
+ * Arrow tips land exactly on the structure they point at: a tip that stops short of it is
+ * extended (straight ahead or within a narrow cone) to touch it, and one that runs into it is
+ * pulled back to its edge. Tips near a label (an arrow pointing at text) are left alone.
+ */
+function snapArrowTips(svg, labelBoxes, attached = new Set()) {
+  const allLeaders = leaders(svg);
+  const leaderEls = new Set(allLeaders.map((L) => L.el));
+  const shapes = collectTargetShapes(svg, leaderEls, 0.6);
   const boxes = new Map(shapes.map((el) => [el, userBox(svg, el)]));
-  for (const L of leaders(svg)) {
+  for (const L of allLeaders) {
     const el = L.el;
     if (attached.has(el)) continue;
     const endMarker = el.getAttribute('marker-end') || el.closest('[marker-end]')?.getAttribute('marker-end');
@@ -538,7 +776,7 @@ function snapArrowTips(svg, labelBoxes, attached = new Set()) {
         .filter((sh) => onShape(svg, sh, boxes.get(sh), tip))
         .sort((p, q) => boxes.get(p).w * boxes.get(p).h - boxes.get(q).w * boxes.get(q).h)[0];
       const test = under ? (pt) => onShape(svg, under, boxes.get(under), pt) : isOn;
-      const fixed = marchToTarget(tip, { x: tip.x - from.x, y: tip.y - from.y }, test);
+      const fixed = marchConeToTarget(tip, { x: tip.x - from.x, y: tip.y - from.y }, test);
       if (fixed && Math.hypot(fixed.x - tip.x, fixed.y - tip.y) >= 1.5) setEnd(svg, L, which, fixed);
     }
   }
@@ -548,18 +786,19 @@ function snapArrowTips(svg, labelBoxes, attached = new Set()) {
  * Exact pointing: a label line or arrow that names its structure (data-for="tumour", with
  * id="tumour" on the shape or group) is attached to that structure: its pointing end moves to
  * the nearest point of the structure on the way from the label, wherever the model left it.
- * Any tiny pinpoint dot sitting on the old tip moves with it. Returns the lines it attached.
+ * Any tiny pinpoint dot sitting on the old tip or tagged with data-for="<id>" moves with it.
  */
-function attachToTargets(svg) {
+function attachToTargets(svg, labelBoxes = []) {
   const done = new Set();
   const pinDots = [...svg.querySelectorAll('circle')]
     .filter((c) => !c.closest('marker, defs, .svg-mode-hidden, .svg-pin-layer') && (parseFloat(c.getAttribute('r')) || 0) <= 6)
-    .map((c) => ({ c, b: userBox(svg, c) }))
+    .map((c) => ({ c, forId: c.getAttribute('data-for') || '', b: userBox(svg, c) }))
     .filter((d) => d.b);
-  const movePinDot = (oldTip, newTip) => {
+  const movePinDot = (oldTip, newTip, targetId) => {
     for (const d of pinDots) {
       const dc = { x: d.b.x + d.b.w / 2, y: d.b.y + d.b.h / 2 };
-      if (Math.hypot(dc.x - oldTip.x, dc.y - oldTip.y) <= 8) {
+      const matchById = Boolean(targetId && d.forId && d.forId === targetId);
+      if (matchById || Math.hypot(dc.x - oldTip.x, dc.y - oldTip.y) <= 12) {
         const p = toLocal(svg, d.c, newTip.x, newTip.y);
         d.c.setAttribute('cx', p.x.toFixed(1));
         d.c.setAttribute('cy', p.y.toFixed(1));
@@ -572,31 +811,32 @@ function attachToTargets(svg) {
     if (!id) continue;
     const target = [...svg.querySelectorAll('[id]')].find((n) => n.id === id && !n.closest('marker, defs, .svg-mode-hidden, .svg-pin-layer'));
     if (!target) continue;
-    const parts = (target.matches('rect, circle, ellipse, polygon, path, polyline, line') ? [target] : [...target.querySelectorAll('rect, circle, ellipse, polygon, path')])
-      .filter((sh) => typeof sh.isPointInFill === 'function')
+    const parts = (target.matches('rect, circle, ellipse, polygon, path, polyline, line') ? [target] : [...target.querySelectorAll('rect, circle, ellipse, polygon, path, polyline, line')])
+      .filter((sh) => !sh.closest('marker, defs, .svg-mode-hidden, .svg-pin-layer') && typeof sh.isPointInFill === 'function')
       .map((sh) => ({ sh, b: userBox(svg, sh) }))
       .filter((p) => p.b);
     if (!parts.length) continue;
-    const tb = userBox(svg, target) || parts[0].b;
+    // Use geometry-only union box so any nested <text> inside <g id="..."> never skews the target centroid.
+    const tb = unionBoxes(parts.map((p) => p.b)) || parts[0].b;
     const c = { x: tb.x + tb.w / 2, y: tb.y + tb.h / 2 };
-    // the label end is the one farther from the structure; the other end is the one that points
-    const da = Math.hypot(L.a.x - c.x, L.a.y - c.y);
-    const db = Math.hypot(L.b.x - c.x, L.b.y - c.y);
-    const which = da > db ? 'b' : 'a';
+    const hasEndMarker = Boolean(L.el.getAttribute('marker-end') || L.el.closest('[marker-end]')?.getAttribute('marker-end'));
+    const hasStartMarker = Boolean(L.el.getAttribute('marker-start') || L.el.closest('[marker-start]')?.getAttribute('marker-start'));
+    const which = pickPointerEnd(L, { targetCenter: c, hasEndMarker, hasStartMarker, labelBoxes });
     const oldTip = { ...L[which] };
     const from = which === 'b' ? L.a : L.b;
     const on = (pt) => parts.some((p) => onShape(svg, p.sh, p.b, pt));
     if (on(oldTip) && !on(from)) {
+      movePinDot(oldTip, oldTip, id);
       done.add(L.el);
       continue; // already on its structure
     }
     const dist = Math.hypot(c.x - from.x, c.y - from.y);
-    const hit = marchToTarget(from, { x: c.x - from.x, y: c.y - from.y }, on, { maxAhead: dist + 4, step: 1 });
+    const hit = marchToTarget(from, { x: c.x - from.x, y: c.y - from.y }, on, { maxAhead: dist + 8, step: 1 });
     const nextTip = hit
       ? { x: hit.x + (c.x - from.x) * (1.5 / (dist || 1)), y: hit.y + (c.y - from.y) * (1.5 / (dist || 1)) }
       : c;
     setEnd(svg, L, which, nextTip);
-    movePinDot(oldTip, nextTip);
+    movePinDot(oldTip, nextTip, id);
     done.add(L.el);
   }
   return done;
@@ -608,31 +848,26 @@ function attachToTargets(svg) {
  */
 function snapLabelLines(svg, labelBoxes, attached = new Set()) {
   const vb = svg.viewBox.baseVal;
-  const canvas = vb.width * vb.height;
-  const reach = Math.max(vb.width, vb.height) * 0.12;
-  const shapes = [...svg.querySelectorAll('rect, circle, ellipse, polygon, path')].filter((el) => {
-    if (el.closest('marker, defs, .svg-mode-hidden, .svg-pin-layer') || typeof el.isPointInFill !== 'function') return false;
-    const f = el.getAttribute('fill') ?? el.closest('[fill]')?.getAttribute('fill');
-    if (!f || f === 'none' || f === 'transparent') return false;
-    const b = userBox(svg, el);
-    return b && b.w * b.h < canvas * 0.25; // panels and backgrounds are never the target
-  });
+  const reach = Math.max(vb.width, vb.height) * 0.14;
+  const allLeaders = leaders(svg);
+  const leaderEls = new Set(allLeaders.map((L) => L.el));
+  const shapes = collectTargetShapes(svg, leaderEls, 0.25); // panels and backgrounds are never the target
   const boxes = new Map(shapes.map((el) => [el, userBox(svg, el)]));
-  for (const L of leaders(svg)) {
+  for (const L of allLeaders) {
     const el = L.el;
     if (attached.has(el) || el.getAttribute('marker-end') || el.getAttribute('marker-start') || el.closest('[marker-end], [marker-start]')) continue;
-    const aLabel = labelBoxes.some((lb) => near(L.a, lb, 12));
-    const bLabel = labelBoxes.some((lb) => near(L.b, lb, 12));
+    const aLabel = labelBoxes.some((lb) => near(L.a, lb, 14));
+    const bLabel = labelBoxes.some((lb) => near(L.b, lb, 14));
     if (aLabel === bLabel) continue; // a label line has a label at exactly one end
     const which = aLabel ? 'b' : 'a';
     const tip = L[which];
     const from = which === 'b' ? L.a : L.b;
-    const area = (sh) => boxes.get(sh).w * boxes.get(sh).h;
-    const under = shapes.filter((sh) => onShape(svg, sh, boxes.get(sh), tip)).sort((p, q) => area(p) - area(q))[0];
+    const shapeArea = (sh) => boxes.get(sh).w * boxes.get(sh).h;
+    const under = shapes.filter((sh) => onShape(svg, sh, boxes.get(sh), tip)).sort((p, q) => shapeArea(p) - shapeArea(q))[0];
     const ahead = { x: tip.x - from.x, y: tip.y - from.y };
     const len = Math.hypot(ahead.x, ahead.y) || 1;
     if (!under) {
-      const hit = marchToTarget(tip, ahead, (pt) => shapes.some((sh) => onShape(svg, sh, boxes.get(sh), pt)), { maxAhead: reach, step: 2 });
+      const hit = marchConeToTarget(tip, ahead, (pt) => shapes.some((sh) => onShape(svg, sh, boxes.get(sh), pt)), { maxAhead: reach, maxConeAhead: reach * 0.85, step: 2 });
       if (hit) {
         setEnd(svg, L, which, hit);
         continue;
@@ -642,7 +877,7 @@ function snapLabelLines(svg, labelBoxes, attached = new Set()) {
     // structure sits close by: the label is meant for the small one.
     let best = null;
     for (const sh of shapes) {
-      if (sh === under || (under && area(sh) > area(under) / 5)) continue;
+      if (sh === under || (under && shapeArea(sh) > shapeArea(under) / 5)) continue;
       const b = boxes.get(sh);
       const cx = Math.max(b.x, Math.min(tip.x, b.x + b.w));
       const cy = Math.max(b.y, Math.min(tip.y, b.y + b.h));
@@ -654,6 +889,26 @@ function snapLabelLines(svg, labelBoxes, attached = new Set()) {
     const c = { x: best.b.x + best.b.w / 2, y: best.b.y + best.b.h / 2 };
     const p = marchToTarget(tip, { x: c.x - tip.x, y: c.y - tip.y }, (pt) => onShape(svg, best.sh, best.b, pt), { maxAhead: Math.hypot(c.x - tip.x, c.y - tip.y) + 2, step: 1.5 });
     if (p && len > 4) setEnd(svg, L, which, p);
+  }
+}
+
+/**
+ * Ensures no leader line's label anchor sits inside its own label pill or text box (striking
+ * through the letters). Pulls any intruding anchor back to 3px outside the label outline.
+ */
+function reattachLabelEnds(svg, labelBoxes) {
+  if (!labelBoxes.length) return;
+  for (const L of leaders(svg)) {
+    const hasEndMarker = Boolean(L.el.getAttribute('marker-end') || L.el.closest('[marker-end]')?.getAttribute('marker-end'));
+    const hasStartMarker = Boolean(L.el.getAttribute('marker-start') || L.el.closest('[marker-start]')?.getAttribute('marker-start'));
+    const ptrEnd = pickPointerEnd(L, { hasEndMarker, hasStartMarker, labelBoxes });
+    const labelEnd = ptrEnd === 'a' ? 'b' : 'a';
+    const anchor = L[labelEnd];
+    const tip = L[ptrEnd];
+    const host = labelBoxes.find((lb) => anchor.x >= lb.x && anchor.x <= lb.x + lb.w && anchor.y >= lb.y && anchor.y <= lb.y + lb.h);
+    if (host) {
+      setEnd(svg, L, labelEnd, attachPoint(host, tip, 3));
+    }
   }
 }
 
@@ -1036,99 +1291,124 @@ export function repairSvgLayout(svg, { paper = '#fffdf6', force = false } = {}) 
     }
   }
 
-  // 2. labels outside the canvas come back in
-  for (const it of items) {
-    if (it.inBox || it.locked) continue;
-    const { dx, dy } = clampShift(it.box, bounds);
-    if (dx || dy) {
-      translate(svg, it.t, dx, dy);
-      dragLeaders(svg, it.box, dx, dy);
-      it.box = { ...it.box, x: it.box.x + dx, y: it.box.y + dy };
-    }
+  // 1d. Identify movable callout pills (compact margin <rect> pills holding 1–2 label lines) so they
+  // move rigidly with their text during overlap/anatomy-escape repair instead of staying locked on top of neighbors.
+  const calloutUnits = [];
+  const calloutPillEls = new Set();
+  for (const host of containers) {
+    if (host.el.nodeName.toLowerCase() !== 'rect') continue;
+    const members = byHost.get(host.el);
+    if (!members?.length || members.some((m) => m.locked)) continue;
+    const hb = userBox(svg, host.el) || host.b;
+    if (!isMovableCalloutPill(hb, bounds, members.length)) continue;
+    const unit = { kind: 'pill', el: host.el, members, box: { ...hb }, movable: true };
+    calloutUnits.push(unit);
+    calloutPillEls.add(host.el);
+    for (const m of members) m.calloutUnit = unit;
   }
 
-  // 2b. free labels overlapping pills/badges or cutting across shapes move clear with leader re-attachment
+  const moveUnit = (unit, dx, dy) => {
+    if (!dx && !dy) return;
+    const oldBox = { ...unit.box };
+    if (unit.kind === 'pill') {
+      translate(svg, unit.el, dx, dy);
+      for (const m of unit.members) {
+        translate(svg, m.t, dx, dy);
+        m.box = { ...m.box, x: m.box.x + dx, y: m.box.y + dy };
+      }
+    } else if (unit.kind === 'free') {
+      translate(svg, unit.it.t, dx, dy);
+      unit.it.box = { ...unit.it.box, x: unit.it.box.x + dx, y: unit.it.box.y + dy };
+    }
+    dragLeaders(svg, oldBox, dx, dy);
+    unit.box = { ...unit.box, x: unit.box.x + dx, y: unit.box.y + dy };
+  };
+
+  const fixedPills = pills.filter((p) => !calloutPillEls.has(p.el));
+  const fixedPillBoxes = fixedPills.map((p) => p.b);
+  const movableUnits = [
+    ...calloutUnits,
+    ...items.filter((it) => !it.inBox && !it.locked && !it.calloutUnit).map((it) => ({ kind: 'free', it, box: { ...it.box }, movable: true })),
+  ];
+  const fixedUnits = [
+    ...items.filter((it) => (it.inBox || it.locked) && !it.calloutUnit).map((it) => ({ kind: 'fixed', it, box: { ...it.box }, movable: false })),
+    ...fixedPillBoxes.map((b) => ({ kind: 'fixedPill', box: { ...b }, movable: false })),
+  ];
+  const allUnits = [...movableUnits, ...fixedUnits];
+
+  // 2. labels and callout pills outside the canvas come back in
+  for (const u of movableUnits) {
+    const { dx, dy } = clampShift(u.box, bounds);
+    if (dx || dy) moveUnit(u, dx, dy);
+  }
+
+  // 2b. movable callout pills & free labels overlapping fixed badges or cutting across anatomy move clear
   const allLeaders = leaders(svg);
   const hasLeader = (box) => allLeaders.some((L) => near(L.a, box, 24) || near(L.b, box, 24));
   const shapes = [...svg.querySelectorAll('rect, circle, ellipse, polygon, path')]
     .filter((el) => {
+      if (calloutPillEls.has(el) || strips.has(el) || isHiddenSvgNode(el)) return false;
       const f = el.getAttribute('fill') ?? el.closest('[fill]')?.getAttribute('fill');
-      return f && f !== 'none' && f !== 'transparent' && !isHiddenSvgNode(el) && !strips.has(el) && Number(el.getAttribute('fill-opacity') ?? el.getAttribute('opacity') ?? 1) > 0.15;
+      return f && f !== 'none' && f !== 'transparent' && Number(el.getAttribute('fill-opacity') ?? el.getAttribute('opacity') ?? 1) > 0.15;
     })
     .map((el) => ({ el, b: userBox(svg, el) }))
     .filter(({ b }) => b && area(b) >= 500 && b.w < bounds.w * 0.95 && b.h < bounds.h * 0.95);
-  const pillBoxes = pills.map((p) => p.b);
 
-  const escapeFreeLabel = (it) => {
-    const others = [...items.filter((o) => o !== it).map((o) => o.box), ...pillBoxes];
-    const hitPill = pills.find(({ b }) => overlaps(it.box, b, 2));
+  const escapeMovableUnit = (u) => {
+    const others = allUnits.filter((o) => o !== u).map((o) => o.box);
+    const hitPill = fixedPills.find(({ b }) => overlaps(u.box, b, 2));
     if (hitPill) {
-      const move = escapeShape(it.box, hitPill.b, {
+      const move = escapeShape(u.box, hitPill.b, {
         labels: others.filter((o) => o !== hitPill.b),
         shapes: shapes.map((sh) => sh.b),
         bounds,
         allowInside: false,
       });
-      if (move) {
-        translate(svg, it.t, move.dx, move.dy);
-        dragLeaders(svg, it.box, move.dx, move.dy);
-        it.box = { ...it.box, x: it.box.x + move.dx, y: it.box.y + move.dy };
-      }
+      if (move) moveUnit(u, move.dx, move.dy);
     }
-    const leaderAttached = hasLeader(it.box);
+    const leaderAttached = u.kind === 'pill' || hasLeader(u.box);
     const hitShape = shapes.find(({ el, b }) =>
-      crosses(it.box, b) || (leaderAttached && el.nodeName !== 'rect' && area(b) < bounds.w * bounds.h * 0.35 && overlaps(it.box, b, 1)),
+      crosses(u.box, b) || (leaderAttached && el.nodeName !== 'rect' && area(b) < bounds.w * bounds.h * 0.35 && overlaps(u.box, b, 1)),
     );
     if (hitShape) {
-      const move = escapeShape(it.box, hitShape.b, {
+      const move = escapeShape(u.box, hitShape.b, {
         labels: others,
         shapes: shapes.filter((sh) => sh !== hitShape).map((sh) => sh.b),
         bounds,
         allowInside: !leaderAttached,
       });
-      if (move) {
-        translate(svg, it.t, move.dx, move.dy);
-        dragLeaders(svg, it.box, move.dx, move.dy);
-        it.box = { ...it.box, x: it.box.x + move.dx, y: it.box.y + move.dy };
-      }
+      if (move) moveUnit(u, move.dx, move.dy);
     }
   };
 
-  for (const it of items) if (!it.inBox && !it.locked) escapeFreeLabel(it);
+  for (const u of movableUnits) escapeMovableUnit(u);
 
-  // 3. colliding labels move apart (keeping pills/badges, boxed text, and already-laid-out shared labels fixed)
-  const collisionInputs = [
-    ...items.map((it) => ({ ...it.box, movable: !it.inBox && !it.locked })),
-    ...pillBoxes.map((b) => ({ ...b, movable: false })),
-  ];
-  const shifts = resolveCollisions(collisionInputs, bounds, 4);
-  const shiftedItems = [];
-  items.forEach((it, i) => {
-    if (!shifts[i]) return;
-    const oldBox = { ...it.box };
-    translate(svg, it.t, 0, shifts[i]);
-    dragLeaders(svg, oldBox, 0, shifts[i]);
-    it.box = { ...it.box, y: it.box.y + shifts[i] };
-    shiftedItems.push(it);
+  // 3. colliding callout pills & free labels move apart cleanly (6px breathing room prevents halo touch)
+  const collisionInputs = allUnits.map((u) => ({ ...u.box, movable: u.movable }));
+  const shifts = resolveCollisions(collisionInputs, bounds, 6);
+  const shiftedUnits = [];
+  allUnits.forEach((u, i) => {
+    if (!u.movable || !shifts[i]) return;
+    moveUnit(u, 0, shifts[i]);
+    shiftedUnits.push(u);
   });
 
-  // 3a. post-shift verification: if a shifted label landed on a shape outline or pill, nudge it clear
-  for (const it of shiftedItems) {
-    if (it.inBox || it.locked) continue;
-    escapeFreeLabel(it);
-    const { dx, dy } = clampShift(it.box, bounds);
-    if (dx || dy) {
-      const oldBox = { ...it.box };
-      translate(svg, it.t, dx, dy);
-      dragLeaders(svg, oldBox, dx, dy);
-      it.box = { ...it.box, x: it.box.x + dx, y: it.box.y + dy };
-    }
+  // 3a. post-shift verification: if a shifted label/pill landed on a shape outline or badge, nudge it clear
+  for (const u of shiftedUnits) {
+    escapeMovableUnit(u);
+    const { dx, dy } = clampShift(u.box, bounds);
+    if (dx || dy) moveUnit(u, dx, dy);
   }
 
-  // 3b. arrow tips land exactly on what they point at
-  const attached = attachToTargets(svg);
-  snapArrowTips(svg, items.map((it) => userBox(svg, it.t) || it.box), attached);
-  snapLabelLines(svg, items.map((it) => userBox(svg, it.t) || it.box), attached);
+  // 3b. arrow tips land exactly on what they point at, and label ends stay cleanly outside label outlines
+  const allLabelBoxes = [
+    ...calloutUnits.map((u) => userBox(svg, u.el) || u.box),
+    ...items.filter((it) => !it.calloutUnit).map((it) => userBox(svg, it.t) || it.box),
+  ];
+  const attached = attachToTargets(svg, allLabelBoxes);
+  snapArrowTips(svg, allLabelBoxes, attached);
+  snapLabelLines(svg, allLabelBoxes, attached);
+  reattachLabelEnds(svg, allLabelBoxes);
 
   // 3c. highlighter strips follow their words
   placeHighlighters(svg, highlights);

@@ -24,6 +24,11 @@ import {
   ensureReadableColor,
   repairSvgContrast,
   isTextContainerBox,
+  parsePathEndpoints,
+  pickPointerEnd,
+  isMovableCalloutPill,
+  unionBoxes,
+  marchConeToTarget,
 } from '../frontend/js/svg-layout.js';
 import { CHAT_VISUAL_SVG } from '../ai/teacher/modules.js';
 import { bookletStaticInstructions } from '../ai/teacher/booklet.js';
@@ -422,5 +427,67 @@ test('Full-app mobile responsiveness & button/badge overflow guards across app.c
   assert.match(landingCss, /\.mon-status\s+span\s*\{[^}]*text-overflow:\s*ellipsis/);
   assert.match(navCss, /\.support-card\s*\{[^}]*flex-wrap:\s*wrap/);
 });
+
+test('Medical illustration precision: relative/H/V path endpoints, pointer-end disambiguation, movable callout pills, cone snapping, and 3-column monotonic prompt rules', () => {
+  // 1. parsePathEndpoints handles absolute, H/V, relative lowercase, and rejects closed shapes
+  const rel = parsePathEndpoints('M 194 220 h 40 l 60 35');
+  assert.deepEqual(rel.a, { x: 194, y: 220 });
+  assert.deepEqual(rel.b, { x: 294, y: 255 });
+  assert.equal(rel.simpleAbsolute, false);
+
+  const absCurve = parsePathEndpoints('M 194 180 Q 250 180 310 210');
+  assert.deepEqual(absCurve.a, { x: 194, y: 180 });
+  assert.deepEqual(absCurve.b, { x: 310, y: 210 });
+  assert.equal(absCurve.simpleAbsolute, true);
+
+  const hv = parsePathEndpoints('M 606 300 H 540 V 260');
+  assert.deepEqual(hv.a, { x: 606, y: 300 });
+  assert.deepEqual(hv.b, { x: 540, y: 260 });
+  assert.equal(hv.simpleAbsolute, false);
+
+  assert.equal(parsePathEndpoints('M 10 10 L 50 10 L 50 50 Z'), null, 'closed shapes are not leaders');
+
+  // 2. pickPointerEnd prioritizes arrowhead markers, then label proximity, then target centroid
+  const leader = { a: { x: 194, y: 220 }, b: { x: 320, y: 240 } };
+  assert.equal(pickPointerEnd(leader, { hasEndMarker: true, targetCenter: { x: 190, y: 220 } }), 'b');
+  assert.equal(pickPointerEnd(leader, { hasStartMarker: true, targetCenter: { x: 320, y: 240 } }), 'a');
+  assert.equal(
+    pickPointerEnd(leader, { labelBoxes: [{ x: 20, y: 204, w: 174, h: 32 }] }),
+    'b',
+    'end away from label box is the pointer tip',
+  );
+
+  // 3. isMovableCalloutPill separates compact margin callout pills from fixed title/subtitle banners
+  const bounds = { x: 0, y: 0, w: 800, h: 640 };
+  assert.equal(isMovableCalloutPill({ x: 18, y: 180, w: 174, h: 34 }, bounds, 1), true, 'left margin pill moves with text');
+  assert.equal(isMovableCalloutPill({ x: 606, y: 310, w: 170, h: 52 }, bounds, 2), true, 'two-line right margin pill moves with text');
+  assert.equal(isMovableCalloutPill({ x: 240, y: 42, w: 320, h: 28 }, bounds, 1), false, 'top title-band subtitle pill stays fixed');
+  assert.equal(isMovableCalloutPill({ x: 100, y: 500, w: 360, h: 40 }, bounds, 1), false, 'wide banner stays fixed');
+  assert.equal(isMovableCalloutPill({ x: 40, y: 480, w: 200, h: 60 }, bounds, 3), false, 'multi-line comparison card stays fixed');
+
+  // 4. unionBoxes computes geometry-only union accurately
+  assert.deepEqual(
+    unionBoxes([
+      { x: 300, y: 200, w: 40, h: 30 },
+      { x: 320, y: 215, w: 50, h: 45 },
+    ]),
+    { x: 300, y: 200, w: 70, h: 60 },
+  );
+
+  // 5. marchConeToTarget snaps slightly off-axis arrows (~12° off) onto small targets
+  const smallTarget = (pt) => Math.hypot(pt.x - 130, pt.y - 106) <= 5;
+  const snapped = marchConeToTarget({ x: 100, y: 100 }, { x: 1, y: 0 }, smallTarget);
+  assert.ok(snapped, 'cone search finds target ~11° off axis');
+  assert.ok(smallTarget(snapped), 'snapped point lands on the target');
+  assert.equal(marchConeToTarget({ x: 100, y: 100 }, { x: 1, y: 0 }, () => false), null);
+
+  // 6. Prompts enforce 3-column monotonic-Y layout, coordinate-derived pointers, and layered Bézier craft
+  assert.match(CHAT_VISUAL_SVG, /MONOTONIC Y-ORDER/);
+  assert.match(CHAT_VISUAL_SVG, /COORDINATE-DERIVED EXACT POINTERS/);
+  const bk = bookletStaticInstructions({ style: 'netter' });
+  assert.match(bk, /exact same vertical y-order as their targets/);
+  assert.match(bk, /never put the text label inside that id/);
+});
+
 
 
