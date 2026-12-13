@@ -389,7 +389,9 @@ test('Full-app generative & cutoff audit: provider maxOutput caps, JSON budget p
   assert.match(xsSrc, /mode:\s*'standard'/);
   assert.match(xsSrc, /dataset\.action === 'continue'/);
   assert.match(xsSrc, /handleDiagramAction/);
-  assert.match(read('api/chat.js'), /OUTPUT CEILING \(HARD LIMIT\)/);
+  assert.match(read('api/chat.js'), /applyProviderCap/);
+  assert.match(read('api/chat.js'), /streamWithContinuation/);
+  assert.match(read('api/_continue.js'), /OUTPUT CEILING \(HARD LIMIT\)/);
 });
 
 test('Full-app mobile responsiveness & button/badge overflow guards across app.css, booklet.css, landing.css, and nav.css', () => {
