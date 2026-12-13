@@ -6,6 +6,7 @@ import { spendOne } from './_limits.js';
 import { getDb, dbConfigured } from './_db.js';
 import { matchImprovements, improvementsInstructions } from './_improve.js';
 import { isAbortError } from '../ai/providers/base.js';
+import { applyProviderCap, canServerContinue, streamWithContinuation } from './_continue.js';
 
 /* Owner-approved improvements (tools/improve), cached per server instance for 5 minutes. */
 let approved = { at: 0, items: [] };
@@ -28,35 +29,6 @@ export const _resetApproved = () => (approved = { at: 0, items: [] });
 export const config = { runtime: 'edge' };
 
 const MAX_BODY_BYTES = 4_000_000;
-
-function abortOnCancel(upstream, ac, reqSignal, onReqAbort) {
-  const reader = upstream.getReader();
-  return new ReadableStream({
-    async pull(controller) {
-      try {
-        const { value, done } = await reader.read();
-        if (done) {
-          reqSignal?.removeEventListener('abort', onReqAbort);
-          controller.close();
-        } else {
-          controller.enqueue(value);
-        }
-      } catch (err) {
-        reqSignal?.removeEventListener('abort', onReqAbort);
-        if (ac.signal.aborted) {
-          try { controller.close(); } catch { /* already closed */ }
-        } else {
-          controller.error(err);
-        }
-      }
-    },
-    cancel() {
-      reqSignal?.removeEventListener('abort', onReqAbort);
-      ac.abort();
-      return reader.cancel().catch(() => {});
-    },
-  });
-}
 
 export default async function handler(req) {
   if (req.method !== 'POST') return json({ error: 'Use POST.' }, 405);
@@ -130,12 +102,8 @@ export default async function handler(req) {
     // Web evidence: only when the provider can search; otherwise the answer proceeds as before.
     const web = Boolean(teaching.web && provider.supportsWeb);
     if (web) headers['x-web-search'] = '1';
-    const providerCap = Number(provider.maxOutput) || 0;
-    const effectiveMax = providerCap > 0 ? Math.min(teaching.maxTokens, providerCap) : teaching.maxTokens;
-    const capNote =
-      providerCap > 0 && providerCap < teaching.maxTokens
-        ? `OUTPUT CEILING (HARD LIMIT): this model stops at ${effectiveMax} tokens (~${Math.max(400, Math.round((effectiveMax * 0.45) / 50) * 50)} words including diagrams). Keep each section concise so you finish cleanly on a complete sentence and closing block inside ${effectiveMax} tokens — never cut off mid-sentence.`
-        : '';
+    if (canServerContinue(teaching.mode, body?.controls)) headers['x-server-continue'] = '1';
+    const { effectiveMax, capNote } = applyProviderCap(teaching.maxTokens, provider.maxOutput);
     const extraParts = [dynamicExtra, web ? teaching.webInstructions : '', capNote].filter(Boolean);
     const systemDynamic = extraParts.join('\n\n');
     const systemParts = [teaching.system, web ? teaching.webInstructions : '', capNote].filter(Boolean);
@@ -150,7 +118,16 @@ export default async function handler(req) {
       signal: ac.signal,
       meta: { mode: teaching.mode, depth: teaching.depth, sourceCount: teaching.sources.length },
     });
-    return new Response(abortOnCancel(stream, ac, req.signal, onReqAbort), {
+    const outStream = streamWithContinuation({
+      initialStream: stream,
+      provider,
+      originalBody: body,
+      teaching,
+      signal: ac.signal,
+      onCleanup: () => req.signal?.removeEventListener('abort', onReqAbort),
+      onCancel: () => ac.abort(),
+    });
+    return new Response(outStream, {
       headers: { ...headers, 'x-provider': provider.servedBy || provider.id },
     });
   } catch (err) {

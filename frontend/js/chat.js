@@ -920,6 +920,7 @@ async function runAssistant(chat, userMsg, images, pinned) {
       imageEval,
       explainBack: Boolean(userMsg.explainBack),
       rotation: s.rotation || 'none',
+      autoContinue: s.autoContinue !== false,
     },
   };
   lastRequest = { chat, userMsg, images, pinned };
@@ -928,6 +929,7 @@ async function runAssistant(chat, userMsg, images, pinned) {
   state.streaming = ac;
   setSending(true);
   let text = '';
+  let serverContinued = false;
   let renderTimer = null;
   const paint = async (final) => {
     const stick = nearBottom();
@@ -960,6 +962,7 @@ async function runAssistant(chat, userMsg, images, pinned) {
       aiMsg.mode = res.headers.get('x-teaching-mode') || '';
       aiMsg.provider = res.headers.get('x-provider') || '';
       aiMsg.web = res.headers.get('x-web-search') === '1' || undefined;
+      serverContinued = res.headers.get('x-server-continue') === '1';
       if (aiMsg.web) body.innerHTML = '<p class="text-body-secondary small"><span class="spinner-border spinner-border-sm me-2"></span>Checking reputable medical sources…</p>';
       aiMsg.depth = res.headers.get('x-teaching-depth') || '';
       if (res.headers.get('x-source-locked')) sources = [];
@@ -1046,7 +1049,9 @@ async function runAssistant(chat, userMsg, images, pinned) {
 
   if (aiMsg.mode === 'booklet') aiMsg.bookletTurn = userMsg.bookletTurn || true;
   await finishAnswer({ chat, node, aiMsg, text, sources, inputChars: JSON.stringify(payload.messages).length });
-  autoContinue(node, text, 0, { booklet: aiMsg.mode === 'booklet', mode: aiMsg.mode || '' });
+  const hasOpenFence = Boolean(continuationBase(text).openLang);
+  const startRound = serverContinued && !hasOpenFence ? Math.max(0, AUTO_ROUNDS - 1) : 0;
+  autoContinue(node, text, startRound, { booklet: aiMsg.mode === 'booklet', mode: aiMsg.mode || '' });
 }
 
 /*
@@ -1178,6 +1183,7 @@ async function continueInPlace(node, { auto = 0 } = {}) {
       temperature: s.temperature,
       policy: s.policy,
       rotation: s.rotation || 'none',
+      autoContinue: s.autoContinue !== false,
     },
   };
 
