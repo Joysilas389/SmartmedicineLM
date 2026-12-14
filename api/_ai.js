@@ -8,7 +8,7 @@ import { getProvider, resolveProvider, providerById, SWITCHABLE } from '../ai/pr
 import { isCreditError } from '../ai/providers/base.js';
 import { getDb, dbConfigured, ensureSchema } from './_db.js';
 
-const TTL = 60 * 1000;
+const TTL = 180 * 1000;
 let cache = { at: 0, choice: null, down: new Set() };
 const okSeen = new Map(); // provider → last time a success was written (throttled)
 
@@ -34,14 +34,21 @@ export const FAST_TASKS = new Set(['calc', 'pairs', 'dialogue']);
 async function load(db) {
   if (Date.now() - cache.at < TTL) return cache;
   try {
-    await ensureSchema(db);
-    const [[setting], health] = await Promise.all([
-      db.query(`SELECT value FROM app_settings WHERE key = 'ai'`),
-      db.query(`SELECT provider, last_ok, last_error_at, credit_out FROM ai_health`),
+    const [settingRows, health] = await Promise.race([
+      (async () => {
+        await ensureSchema(db);
+        return Promise.all([
+          db.query(`SELECT value FROM app_settings WHERE key = 'ai'`),
+          db.query(`SELECT provider, last_ok, last_error_at, credit_out FROM ai_health`),
+        ]);
+      })(),
+      new Promise((_, rej) => setTimeout(() => rej(new Error('ai settings timeout')), 1000)),
     ]);
+    const [setting] = settingRows;
     cache = { at: Date.now(), choice: setting?.value || null, down: downFrom(health) };
   } catch {
-    cache = { at: Date.now(), choice: null, down: new Set() }; // database asleep: environment defaults
+    // Database waking up or slow: fall back to previous choice / env defaults immediately, retry in 15s.
+    cache = { at: Date.now() - TTL + 15000, choice: cache.choice, down: cache.down };
   }
   return cache;
 }

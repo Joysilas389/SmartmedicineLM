@@ -168,3 +168,65 @@ test('Token economy v2: pathway & curve medscene templates, compressed CHAT_VISU
   assert.match(apiSrc, /teaching\.depth === 'quick'/);
 });
 
+test('Sub-5s TTFT guards: first-byte timeout fails over stalled providers, retries web:false on stall, and caps client pre-fetch', async () => {
+  const { withFirstByteTimeout } = await import('../ai/providers/base.js');
+  const { withChain } = await import('../ai/providers/index.js');
+
+  // Fast stream passes through intact
+  const fastStream = new ReadableStream({
+    start(c) {
+      c.enqueue(new TextEncoder().encode('Hello '));
+      c.enqueue(new TextEncoder().encode('world'));
+      c.close();
+    },
+  });
+  const wrapped = await withFirstByteTimeout(fastStream, 200, null, 'Fast');
+  assert.equal(await new Response(wrapped).text(), 'Hello world');
+
+  // Silently stalled stream rejects with TTFT_TIMEOUT
+  const stalledStream = () => new ReadableStream({ start() {} });
+  await assert.rejects(withFirstByteTimeout(stalledStream(), 30, null, 'Stalled'), { code: 'TTFT_TIMEOUT' });
+
+  // withChain fails over immediately when primary stalls before first token
+  const primary = { id: 'deepseek', name: 'DeepSeek', model: 'm1', configured: true, supportsVision: false, stream: async () => stalledStream() };
+  const backup = {
+    id: 'anthropic',
+    name: 'Anthropic',
+    model: 'm2',
+    configured: true,
+    supportsVision: true,
+    stream: async () => new ReadableStream({ start(c) { c.enqueue(new TextEncoder().encode('fast backup')); c.close(); } }),
+  };
+  const chain = withChain([primary, backup], { firstByteTimeoutMs: 30 });
+  const out = await new Response(await chain.stream({ messages: [{ role: 'user', content: 'hi' }] })).text();
+  assert.equal(out, 'fast backup');
+  assert.equal(chain.servedBy, 'anthropic');
+
+  // withChain retries web:false on same provider when web:true stalls before first token
+  const webCalls = [];
+  const webProvider = {
+    id: 'anthropic',
+    name: 'Anthropic',
+    model: 'm2',
+    configured: true,
+    supportsWeb: true,
+    supportsVision: true,
+    stream: async (args) => {
+      webCalls.push(Boolean(args.web));
+      if (args.web) return stalledStream();
+      return new ReadableStream({ start(c) { c.enqueue(new TextEncoder().encode('no-web answer')); c.close(); } });
+    },
+  };
+  const webChain = withChain([webProvider], { firstByteTimeoutMs: 30, onResult() {} });
+  const webOut = await new Response(await webChain.stream({ messages: [{ role: 'user', content: 'hi' }], web: true })).text();
+  assert.equal(webOut, 'no-web answer');
+  assert.deepEqual(webCalls, [true, false]);
+
+  // Client pre-fetch caps & non-blocking vectorSearch
+  assert.match(read('frontend/js/embeddings.js'), /status\.state !== 'ready' \|\| indexing/);
+  const chatSrc = read('frontend/js/chat.js');
+  assert.match(chatSrc, /FIRST_BYTE_TIMEOUT_MS/);
+  assert.match(chatSrc, /raceTimeout/);
+});
+
+

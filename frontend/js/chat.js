@@ -867,9 +867,14 @@ async function runAssistant(chat, userMsg, images, pinned) {
   const aiMsg = { id: uid('msg'), chatId: chat.id, role: 'assistant', content: '', sources: [], createdAt: Date.now() };
   const node = await appendMessage(aiMsg, { streaming: true });
   const body = node.querySelector('.prose');
+  const typingStatus = (msg) => `<div class="typing-status"><span class="stream-cursor" aria-hidden="true"></span><span>${escapeHtml(msg)}</span></div>`;
+  body.innerHTML = typingStatus('Thinking…');
   scrollToBottom(true);
 
-  // ---- parallel pre-fetch (retrieval + history + prerequisites + reports + memory echoes) ----
+  const raceTimeout = (promise, ms, fallbackVal) =>
+    Promise.race([promise, new Promise((resolve) => setTimeout(() => resolve(fallbackVal), ms))]);
+
+  // ---- parallel pre-fetch (strictly time-bounded so /api/chat fires in <1.2s) ----
   let sources = [];
   let errCode = null;
   let netFail = false;
@@ -882,35 +887,43 @@ async function runAssistant(chat, userMsg, images, pinned) {
   const needRetrieval = s.knowledgeMode !== 'general' && scope.length > 0;
 
   const retrievalTask = needRetrieval
-    ? (async () => {
-        try {
-          const previousUser = [...els.thread.querySelectorAll('.msg-user .bubble')].slice(-2, -1)[0]?.textContent || '';
-          const followUp = userMsg.content.split(/\s+/).length < 8;
-          const query = followUp ? `${userMsg.content} ${chat.title.replace(/ — .*/, '')} ${previousUser}` : userMsg.content;
-          const hits = await search(query, { docIds: scope, k: s.retrievalK, pinned });
-          const titles = new Map(state.documents.map((d) => [d.id, d.title]));
-          return hits.map((h, i) => ({
-            tag: `S${i + 1}`,
-            docId: h.chunk.docId,
-            docName: titles.get(h.chunk.docId) || 'Document',
-            page: h.chunk.page,
-            section: h.chunk.section || '',
-            text: h.chunk.text,
-          }));
-        } catch (err) {
-          console.warn('Retrieval failed', err);
-          return [];
-        }
-      })()
+    ? raceTimeout(
+        (async () => {
+          try {
+            const previousUser = [...els.thread.querySelectorAll('.msg-user .bubble')].slice(-2, -1)[0]?.textContent || '';
+            const followUp = userMsg.content.split(/\s+/).length < 8;
+            const query = followUp ? `${userMsg.content} ${chat.title.replace(/ — .*/, '')} ${previousUser}` : userMsg.content;
+            const hits = await search(query, { docIds: scope, k: s.retrievalK, pinned });
+            const titles = new Map(state.documents.map((d) => [d.id, d.title]));
+            return hits.map((h, i) => ({
+              tag: `S${i + 1}`,
+              docId: h.chunk.docId,
+              docName: titles.get(h.chunk.docId) || 'Document',
+              page: h.chunk.page,
+              section: h.chunk.section || '',
+              text: h.chunk.text,
+            }));
+          } catch (err) {
+            console.warn('Retrieval failed', err);
+            return [];
+          }
+        })(),
+        1200,
+        [],
+      )
     : Promise.resolve([]);
 
   const historyTask = chatMessages(chat.id);
-  const prereqTask = planFor(userMsg.content).catch((err) => {
-    console.warn('Prerequisite engine failed', err);
-    return null;
-  });
-  const reportsTask = cachedReports().catch(() => []);
-  const allMsgsTask = !bookletMode && !continuing ? cachedAllMessages().catch(() => []) : Promise.resolve([]);
+  const prereqTask = raceTimeout(
+    planFor(userMsg.content).catch((err) => {
+      console.warn('Prerequisite engine failed', err);
+      return null;
+    }),
+    500,
+    null,
+  );
+  const reportsTask = raceTimeout(cachedReports().catch(() => []), 500, []);
+  const allMsgsTask = !bookletMode && !continuing ? raceTimeout(cachedAllMessages().catch(() => []), 500, []) : Promise.resolve([]);
 
   const [retrievedSources, allChatMsgs, foundPrereq, allReports, allMsgs] = await Promise.all([
     retrievalTask,
@@ -1008,8 +1021,9 @@ async function runAssistant(chat, userMsg, images, pinned) {
   let serverContinued = false;
   let renderTimer = null;
   let slowTimer = null;
+  let stallTimer = null;
   let paintedFirst = false;
-  const typingStatus = (msg) => `<div class="typing-status"><span class="stream-cursor" aria-hidden="true"></span><span>${escapeHtml(msg)}</span></div>`;
+  const FIRST_BYTE_TIMEOUT_MS = 22_000;
   const paint = async (final) => {
     const stick = nearBottom();
     const threadTop = els.thread.getBoundingClientRect().top;
@@ -1019,22 +1033,33 @@ async function runAssistant(chat, userMsg, images, pinned) {
     if (stick && !keepTopReadable) scrollToBottom();
   };
 
-  // Up to 3 attempts: at most 1 transient network retry + 1 empty-budget retry.
+  // Up to 3 attempts: at most 1 transient network/stall retry + 1 empty-budget retry.
   // Any retry disables slow server-side web search so the learner gets a fast, reliable reply.
   const offlineChosen = s.answerMode === 'offline';
   let netRetried = false;
   let emptyRetried = false;
   for (let attempt = 1; attempt <= 3 && !offlineChosen; attempt++) {
+    let stalled = false;
+    const attemptAc = new AbortController();
+    const forwardAbort = () => attemptAc.abort();
+    ac.signal.addEventListener('abort', forwardAbort, { once: true });
     try {
       clearTimeout(slowTimer);
+      clearTimeout(stallTimer);
       slowTimer = setTimeout(() => {
-        if (!text && !ac.signal.aborted) body.innerHTML = typingStatus('Preparing your lesson…');
-      }, 6000);
+        if (!text && !attemptAc.signal.aborted) body.innerHTML = typingStatus('Preparing your lesson…');
+      }, 2500);
+      stallTimer = setTimeout(() => {
+        if (!text && !ac.signal.aborted) {
+          stalled = true;
+          attemptAc.abort();
+        }
+      }, FIRST_BYTE_TIMEOUT_MS);
       const res = await fetch('/api/chat', {
         method: 'POST',
         headers: { 'content-type': 'application/json', ...(s.accessCode ? { 'x-access-code': s.accessCode } : {}) },
         body: JSON.stringify(payload),
-        signal: ac.signal,
+        signal: attemptAc.signal,
       });
       if (!res.ok) {
         let msg = `The request failed (${res.status}).`;
@@ -1062,6 +1087,7 @@ async function runAssistant(chat, userMsg, images, pinned) {
         const { value, done } = await reader.read();
         if (done) break;
         clearTimeout(slowTimer);
+        clearTimeout(stallTimer);
         text += decoder.decode(value, { stream: true });
         if (!paintedFirst) {
           paintedFirst = true;
@@ -1075,31 +1101,37 @@ async function runAssistant(chat, userMsg, images, pinned) {
       }
       text += decoder.decode();
     } catch (err) {
-      if (err.name === 'AbortError') {
+      if (stalled && !ac.signal.aborted) {
+        netFail = true;
+        aiMsg.error = 'The AI model took too long to start responding.';
+      } else if (err.name === 'AbortError' || ac.signal.aborted) {
         text += text ? '\n\n*Stopped.*' : '*Stopped before a response arrived.*';
       } else {
         aiMsg.error = err.message || 'Something went wrong.';
         netFail = err instanceof TypeError; // the network, not the model
       }
     } finally {
+      ac.signal.removeEventListener('abort', forwardAbort);
       clearTimeout(renderTimer);
       clearTimeout(slowTimer);
+      clearTimeout(stallTimer);
       state.streaming = null;
       setSending(false);
     }
     const stripEmptyCheck = (t) => String(t || '').replace(/```websources[\s\S]*?```/gi, '').replace(/\[\[SM:[A-Z]+\]\]/g, '').trim();
     const onlyEmpty = /\[\[SM:EMPTY\]\]/.test(text) && !stripEmptyCheck(text);
-    const transientNet = netFail && !text && !netRetried && !ac.signal.aborted && navigator.onLine !== false;
+    const transientNet = (netFail || stalled) && !text && !netRetried && !ac.signal.aborted && navigator.onLine !== false;
     if (transientNet) {
       netRetried = true;
       aiMsg.error = undefined;
       netFail = false;
       payload.controls.webMode = 'off';
+      if (stalled && payload.controls.depth !== 'quick') payload.controls.depth = 'quick';
       paintedFirst = false;
-      body.innerHTML = typingStatus('Connection hiccup — retrying…');
+      body.innerHTML = typingStatus(stalled ? 'Switching to a faster route…' : 'Connection hiccup — retrying…');
       state.streaming = ac;
       setSending(true);
-      await new Promise((r) => setTimeout(r, 800));
+      await new Promise((r) => setTimeout(r, stalled ? 150 : 800));
       if (ac.signal.aborted) break;
       continue;
     }

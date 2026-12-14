@@ -3,7 +3,7 @@ import { createOpenAICompatibleProvider } from './openai-compatible.js';
 import { createHuggingFaceProvider } from './huggingface.js';
 import { createDemoProvider } from './demo.js';
 import { createDeepSeekProvider } from './deepseek.js';
-import { isAbortError, streamToString } from './base.js';
+import { isAbortError, streamToString, withFirstByteTimeout } from './base.js';
 
 const OPENAI_ALIASES = ['openai', 'openai-compatible', 'groq', 'openrouter', 'ollama', 'vllm'];
 const HF_ALIASES = ['huggingface', 'hf', 'medgemma'];
@@ -113,7 +113,7 @@ export function providerOrder(env, { primary = '', order = [], down = new Set() 
  * rate-limited, down). The learner just gets an answer; `servedBy` names who gave it and
  * `onResult(id, ok, error)` lets the server keep the owner's health panel up to date.
  */
-export function withChain(list, { onResult } = {}) {
+export function withChain(list, { onResult, firstByteTimeoutMs } = {}) {
   if (list.length === 1 && !onResult) return list[0];
   const [first] = list;
   const wrapper = {
@@ -125,20 +125,37 @@ export function withChain(list, { onResult } = {}) {
     servedBy: first.id,
     async stream(args) {
       let lastErr;
-      for (const p of list) {
+      for (let i = 0; i < list.length; i++) {
+        const p = list[i];
         if (args?.messages?.at?.(-1)?.images?.length && !p.supportsVision) continue; // a text-only model cannot read the image
-        try {
-          const perProviderArgs = p.supportsWeb ? args : { ...args, web: false };
-          const s = await p.stream(perProviderArgs);
-          wrapper.servedBy = p.id;
-          wrapper.maxOutput = p.maxOutput;
-          wrapper.supportsWeb = Boolean(p.supportsWeb);
-          onResult?.(normal(p.id), true);
-          return s;
-        } catch (err) {
-          if (isAbortError(err, args?.signal)) throw err;
-          lastErr = err;
-          await onResult?.(normal(p.id), false, err);
+        const hasBackup = i < list.length - 1;
+        const wantWeb = Boolean(args?.web && p.supportsWeb);
+        const attempts = wantWeb ? [{ ...args, web: true }, { ...args, web: false }] : [{ ...args, web: false }];
+        for (const perProviderArgs of attempts) {
+          try {
+            const raw = await p.stream(perProviderArgs);
+            const fbMs =
+              firstByteTimeoutMs !== undefined
+                ? firstByteTimeoutMs
+                : perProviderArgs.web
+                ? 12_000
+                : hasBackup
+                ? 10_000
+                : 25_000;
+            const s = await withFirstByteTimeout(raw, fbMs, args?.signal, p.name || p.id);
+            wrapper.servedBy = p.id;
+            wrapper.maxOutput = p.maxOutput;
+            wrapper.supportsWeb = Boolean(p.supportsWeb);
+            onResult?.(normal(p.id), true);
+            return s;
+          } catch (err) {
+            if (isAbortError(err, args?.signal)) throw err;
+            lastErr = err;
+            // If a web_search call stalled before emitting text, immediately retry this same provider without web search.
+            if (perProviderArgs.web && err?.code === 'TTFT_TIMEOUT') continue;
+            await Promise.race([Promise.resolve(onResult?.(normal(p.id), false, err)), new Promise((r) => setTimeout(r, 400))]);
+            break;
+          }
         }
       }
       throw lastErr || new Error('No AI provider is available right now.');
