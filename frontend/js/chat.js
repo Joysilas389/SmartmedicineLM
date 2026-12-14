@@ -20,6 +20,7 @@ import { questionHeadings, questionsDone, nextRange, looksCutOffMidSentence, for
 import { continuationBase, stitch } from './continue-text.js';
 import { openDialogue } from './dialogue.js';
 import { findMemoryEchoes, renderMemoryEchoesHtml } from './memory-echo.js';
+import { docsForExam } from './exams.js';
 
 const els = {};
 const composer = { images: [], pinned: null, uploads: new Map(), imageKind: 'auto', imageTask: 'explain' };
@@ -866,13 +867,15 @@ async function runAssistant(chat, userMsg, images, pinned) {
   let netFail = false;
   const continuing = /^(please )?(continue|carry on|keep going|go on)\b/i.test(userMsg.content.trim()) && userMsg.content.split(/\s+/).length <= 12;
   const bookletMode = Boolean(userMsg.bookletTurn) || (s.mode === 'booklet' && !images.length);
-  const needRetrieval = s.knowledgeMode !== 'general' && state.documents.some((d) => d.status === 'ready');
+  const readyDocs = state.documents.filter((d) => d.status === 'ready');
+  const readyIds = new Set(readyDocs.map((d) => d.id));
+  const examScopedIds = docsForExam(readyDocs, s.exam).map((d) => d.id);
+  const scope = chat.docIds?.length ? chat.docIds.filter((id) => readyIds.has(id)) : examScopedIds;
+  const needRetrieval = s.knowledgeMode !== 'general' && scope.length > 0;
 
   const retrievalTask = needRetrieval
     ? (async () => {
         try {
-          const readyIds = new Set(state.documents.filter((d) => d.status === 'ready').map((d) => d.id));
-          const scope = (chat.docIds || null)?.filter((id) => readyIds.has(id)) ?? null;
           const previousUser = [...els.thread.querySelectorAll('.msg-user .bubble')].slice(-2, -1)[0]?.textContent || '';
           const followUp = userMsg.content.split(/\s+/).length < 8;
           const query = followUp ? `${userMsg.content} ${chat.title.replace(/ — .*/, '')} ${previousUser}` : userMsg.content;

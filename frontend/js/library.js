@@ -6,6 +6,7 @@ import { ingestFile, validateFile } from './ingestion.js';
 import { invalidateIndex } from './retrieval.js';
 import { scheduleIndexing, removeDocumentVectors } from './embeddings.js';
 import { composeAndSend, startNewChat, prefill } from './chat.js';
+import { docExamTrack, examTrackOf, currentExam, EXAM_TRACK_LABELS } from './exams.js';
 
 let filter = 'all';
 const progress = new Map(); // docId -> fraction
@@ -94,6 +95,9 @@ export async function uploadFiles(files, { onProgress } = {}) {
         onProgress?.(d, p, tempId);
         renderLibrary();
       });
+      const detected = docExamTrack(doc);
+      doc.examTrack = detected !== 'all' ? detected : examTrackOf(currentExam());
+      await db.put('documents', doc);
       progress.delete(doc.id);
       Object.assign(state.documents.find((x) => x.id === doc.id) || {}, doc);
       invalidateIndex();
@@ -135,6 +139,8 @@ export function renderLibrary() {
   list.innerHTML = docs
     .map((d) => {
       const [cls, label] = STATUS[d.status] || STATUS.error;
+      const track = docExamTrack(d);
+      const trackLabel = EXAM_TRACK_LABELS[track] || 'All exams';
       const p = progress.get(d.id);
       const thumb = safeImageSrc(d.thumb);
       const icon = thumb
@@ -148,6 +154,7 @@ export function renderLibrary() {
             <span>${escapeHtml(String(d.fileType || '').toUpperCase())}</span><span>${formatBytes(d.size)}</span>
             ${d.pageCount ? `<span>${d.pageCount} page${d.pageCount > 1 ? 's' : ''}</span>` : ''}
             <span>${formatDate(d.createdAt)}</span>
+            <span class="status">${escapeHtml(trackLabel)}</span>
             <span class="status ${cls}">${label}${d.status === 'processing' && p != null ? ` ${Math.round(p * 100)}%` : ''}</span>
           </div>
           ${d.status === 'processing' ? `<div class="progress doc-progress" role="progressbar" aria-valuenow="${Math.round((p || 0) * 100)}" aria-valuemin="0" aria-valuemax="100"><div class="progress-bar" style="width:${Math.round((p || 0) * 100)}%"></div></div>` : ''}
@@ -219,6 +226,15 @@ export async function deleteDocument(id) {
 }
 
 async function onSourceTypeChange(e) {
+  const trackSel = e.target.closest('[data-exam-track]');
+  if (trackSel) {
+    const doc = state.documents.find((d) => d.id === trackSel.dataset.examTrack);
+    if (!doc) return;
+    doc.examTrack = trackSel.value;
+    await db.put('documents', doc);
+    renderLibrary();
+    return;
+  }
   const sel = e.target.closest('[data-source-type]');
   if (!sel) return;
   const doc = state.documents.find((d) => d.id === sel.dataset.sourceType);
@@ -236,7 +252,7 @@ export function renderSourcesPage() {
   page.innerHTML = `
     <div class="page-head"><div>
       <h2 class="page-title">Sources</h2>
-      <p class="page-sub">Where your answers come from. Every retrieved passage keeps its document, page and section so citations can open the exact page. Mark each document's rights so it's never redistributed by mistake.</p>
+      <p class="page-sub">Where your answers come from. Every retrieved passage keeps its document, page and section so citations can open the exact page. Documents are automatically scoped to their exam track (USMLE vs CRE · MDC).</p>
     </div></div>
     <div class="stat-row">
       <div class="stat"><b>${docs.length}</b><span>documents</span></div>
@@ -246,17 +262,23 @@ export function renderSourcesPage() {
     ${
       docs.length
         ? `<div class="table-responsive"><table class="table align-middle card-table">
-      <thead><tr><th>Document</th><th>Passages</th><th>Rights</th></tr></thead><tbody>
+      <thead><tr><th>Document</th><th>Passages</th><th>Exam track</th><th>Rights</th></tr></thead><tbody>
       ${docs
         .map(
-          (d) => `<tr><td><a href="#/viewer/${escapeHtml(d.id)}/1">${escapeHtml(d.title)}</a><div class="small text-body-secondary">${escapeHtml(String(d.fileType || '').toUpperCase())} · ${d.pageCount || 0} p. · added ${formatDate(d.createdAt)}</div></td>
+          (d) => {
+            const track = docExamTrack(d);
+            return `<tr><td><a href="#/viewer/${escapeHtml(d.id)}/1">${escapeHtml(d.title)}</a><div class="small text-body-secondary">${escapeHtml(String(d.fileType || '').toUpperCase())} · ${d.pageCount || 0} p. · added ${formatDate(d.createdAt)}</div></td>
         <td>${d.chunkCount || 0}</td>
+        <td><select class="form-select form-select-sm" data-exam-track="${escapeHtml(d.id)}" aria-label="Exam track for ${escapeHtml(d.title)}">
+          ${Object.entries(EXAM_TRACK_LABELS).map(([k, v]) => `<option value="${k}" ${track === k ? 'selected' : ''}>${v}</option>`).join('')}
+        </select></td>
         <td><select class="form-select form-select-sm" data-source-type="${escapeHtml(d.id)}" aria-label="Rights for ${escapeHtml(d.title)}">
           ${Object.entries(SOURCE_TYPES).map(([k, v]) => `<option value="${k}" ${d.sourceType === k ? 'selected' : ''}>${v}</option>`).join('')}
-        </select></td></tr>`
+        </select></td></tr>`;
+          }
         )
         .join('')}</tbody></table></div>`
         : `<div class="empty-block"><i class="bi bi-bookmark-check"></i><p class="mb-0">No sources yet. <a href="#/library">Upload documents to your library.</a></p></div>`
     }`;
-  page.querySelectorAll('[data-source-type]').forEach((s) => s.addEventListener('change', onSourceTypeChange));
+  page.querySelectorAll('[data-source-type], [data-exam-track]').forEach((s) => s.addEventListener('change', onSourceTypeChange));
 }
