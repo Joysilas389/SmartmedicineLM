@@ -547,6 +547,7 @@ body.sidebar-collapsed .side-copy { display: none; }
    ========================================================================== */
 @media (max-width: 991.98px) {
   .toast-container { padding-bottom: calc(80px + env(safe-area-inset-bottom, 0px)) !important; }
+  .page { padding-bottom: calc(96px + env(safe-area-inset-bottom, 0px)); }
 }
 @media (max-width: 575.98px) {
   .thread { padding: 4px 12px 16px; }
@@ -555,7 +556,7 @@ body.sidebar-collapsed .side-copy { display: none; }
   .composer { border-radius: 18px; }
   .btn-tool-label span { display: none; }
   .composer-note { display: none; }
-  .page { padding: 12px 14px 32px; }
+  .page { padding: 12px 14px calc(96px + env(safe-area-inset-bottom, 0px)); }
   .page-title { font-size: 1.55rem; }
   .doc-row { grid-template-columns: 36px minmax(0, 1fr) auto; gap: 10px; }
   .starters { grid-template-columns: 1fr; }
