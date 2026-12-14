@@ -201,10 +201,13 @@ export function looksCutOffMidSentence(raw = '', { booklet = false, mode = '' } 
   if (/^#{2,6}\s+\S/.test(lastRaw)) return true; // ended right after writing a section heading with zero body
   if (/^```|^[-*_]{3,}$|^\|.*\|$/.test(lastRaw)) return false;
   const last = lastRaw.replace(/^(?:>\s*)+/, '').replace(/^[-*+]\s+/, '').replace(/^\d+[.)]\s+/, '').trim();
-  if (last.length < 24) return false;
-  if (/[.!?…"”’)\]`:]$/.test(last) || /(?:\*\*|\*|==)$/.test(last)) return false;
-  if (DANGLING_END_RE.test(last)) return true;
-  if (last.length >= 90 && /[.!?]\s+\S/.test(last)) return true;
+  const hadTrailingCite = /\s*\[(?:W|S)\d{1,2}(?:\s*[,;]\s*(?:W|S)\d{1,2})*\]\s*$/.test(last);
+  const lastNoCite = hadTrailingCite ? last.replace(/\s*\[(?:W|S)\d{1,2}(?:\s*[,;]\s*(?:W|S)\d{1,2})*\]\s*$/, '').trim() : last;
+  if (lastNoCite.length < 24) return false;
+  if (/[.!?…"”’)\]`:]$/.test(lastNoCite) || /(?:\*\*|\*|==)$/.test(lastNoCite)) return false;
+  if (DANGLING_END_RE.test(lastNoCite)) return true;
+  if (hadTrailingCite) return true; // ended on a citation tag with no sentence-ending punctuation before it (e.g. "...mediated mainly by C [W1]")
+  if (lastNoCite.length >= 90 && /[.!?]\s+\S/.test(lastNoCite)) return true;
   return false;
 }
 

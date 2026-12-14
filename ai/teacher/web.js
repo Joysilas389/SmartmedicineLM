@@ -36,6 +36,15 @@ export const REPUTABLE_DOMAINS = [
   'cancer.gov',
   'merckmanuals.com',
   'usmle.org',
+  'rheumatology.org',
+  'eular.org',
+  'hematology.org',
+  'neurology.org',
+  'gastro.org',
+  'thoracic.org',
+  'psychiatry.org',
+  'endocrine.org',
+  'asco.org',
 ];
 
 export function domainsFrom(env = {}) {

@@ -10,6 +10,7 @@ import { repairSvgLayout, repairSvgContrast, classifyPinLabels } from './svg-lay
 import { splitSentences, parseErrors, matchErrors, gradeSpot } from './spot-pure.js';
 import { HIGHLIGHT_RE, HIGHLIGHT_COLORS, extractSvg, namespaceSvgIds, SVG_PURIFY, isExternalRef, parseRecall, isReferenceText, stripCitationMarks, normalizeMotion, ILLUSTRATION_SPEEDS, normalizeRole, normalizeModeTone, normalizeSpeed, looksCutOffMidSentence, detectDisjointSideBySideModes } from './booklet-pure.js';
 import { loadMermaid } from './lazy-lib.js';
+import { renderMedScene } from './medscene.js';
 
 let mermaidReady = false;
 let mermaidTheme = null;
@@ -90,7 +91,7 @@ const CALLOUTS = {
  * Returns { citedTags } for the citation validator.
  */
 const TRUNC_RE = /\n*(\[\[SM:TRUNCATED\]\]|> \[!NOTE\]\n> This answer reached the length limit\.[^\n]*)\s*$/;
-const SPECIAL_BLOCKS = ['mermaid', 'chain', 'flashcards', 'concepts', 'svg', 'recall', 'errors', 'websources'];
+const SPECIAL_BLOCKS = ['mermaid', 'chain', 'flashcards', 'concepts', 'svg', 'medscene', 'recall', 'errors', 'websources'];
 
 /**
  * Handles answers cut off by the model's output limit: removes the marker, and
@@ -162,6 +163,13 @@ export async function renderMessage(el, raw, { final = false, sources = [], book
     }
     else if (lang === 'flashcards') pre.replaceWith(final ? buildDeck(code.textContent) : pending('Building flashcards…'));
     else if (lang === 'svg') pre.replaceWith(final ? buildIllustration(code.textContent) : pending('Illustrating…'));
+    else if (lang === 'medscene') {
+      if (!final) pre.replaceWith(pending('Illustrating…'));
+      else {
+        const compiled = renderMedScene(code.textContent);
+        pre.replaceWith(compiled ? buildIllustration(compiled) : pending('Illustration spec could not be rendered.'));
+      }
+    }
     else if (lang === 'recall') pre.replaceWith(final ? buildRecall(code.textContent) : pending('Writing the recall check…'));
     else if (lang === 'mermaid') {
       if (!final) pre.replaceWith(pending('Drawing diagram…'));
@@ -177,7 +185,7 @@ export async function renderMessage(el, raw, { final = false, sources = [], book
   const citedTags = enhanceCitations(el, sources);
   if (el._web?.length) enhanceWebCitations(el, el._web);
   if (final && truncated && cutBlock !== 'concepts') {
-    const what = { mermaid: 'a diagram', chain: 'a causal chain', flashcards: 'the flashcards', svg: 'an illustration', recall: 'the recall check' }[cutBlock];
+    const what = { mermaid: 'a diagram', chain: 'a causal chain', flashcards: 'the flashcards', svg: 'an illustration', medscene: 'an illustration', recall: 'the recall check' }[cutBlock];
     const box = document.createElement('div');
     box.className = 'callout callout-note truncated-note';
     box.innerHTML = `<div class="callout-title"><i class="bi bi-scissors"></i>Answer cut off</div>
