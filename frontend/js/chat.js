@@ -37,14 +37,22 @@ const IMAGE_KIND_OPTIONS = [
 ];
 let lastRequest = null;
 let allMessagesCache = null;
+let allReportsCache = null;
 if (typeof document !== 'undefined') {
-  const clearMsgCache = () => { allMessagesCache = null; };
+  const clearMsgCache = () => {
+    allMessagesCache = null;
+    allReportsCache = null;
+  };
   document.addEventListener('db:changed', clearMsgCache);
   document.addEventListener('sync:applied', clearMsgCache);
 }
 async function cachedAllMessages() {
   if (!allMessagesCache) allMessagesCache = await db.all('messages');
   return allMessagesCache;
+}
+async function cachedReports() {
+  if (!allReportsCache) allReportsCache = await db.all('reports');
+  return allReportsCache;
 }
 
 const BRAND_SVG = document.querySelector('.brand-mark')?.innerHTML || '';
@@ -901,7 +909,7 @@ async function runAssistant(chat, userMsg, images, pinned) {
     console.warn('Prerequisite engine failed', err);
     return null;
   });
-  const reportsTask = db.all('reports').catch(() => []);
+  const reportsTask = cachedReports().catch(() => []);
   const allMsgsTask = !bookletMode && !continuing ? cachedAllMessages().catch(() => []) : Promise.resolve([]);
 
   const [retrievedSources, allChatMsgs, foundPrereq, allReports, allMsgs] = await Promise.all([
