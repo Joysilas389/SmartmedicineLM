@@ -240,6 +240,33 @@ export function preparePrerequisites(raw) {
   return items.length ? { concept: raw.concept.replace(/[\n\r"]/g, ' ').trim().slice(0, 80), items } : null;
 }
 
+/** Validates Memory Echo excerpts retrieved from the learner's own earlier scenarios. */
+export function prepareMemoryEchoes(raw) {
+  if (!Array.isArray(raw) || !raw.length) return [];
+  return raw
+    .filter((e) => e && typeof e.excerpt === 'string' && e.excerpt.trim())
+    .slice(0, 3)
+    .map((e, i) => ({
+      tag: /^M\d+$/.test(String(e.tag || '')) ? String(e.tag) : `M${i + 1}`,
+      chatTitle: String(e.chatTitle || 'Earlier scenario').replace(/[\n\r"]/g, ' ').trim().slice(0, 90),
+      concept: String(e.concept || '').replace(/[\n\r"]/g, ' ').trim().slice(0, 70),
+      system: String(e.system || '').replace(/[\n\r"]/g, ' ').trim().slice(0, 50),
+      excerpt: String(e.excerpt).replace(/[\n\r]+/g, ' ').trim().slice(0, 260),
+    }));
+}
+
+function memoryEchoInstructions(echoes) {
+  if (!echoes.length) return '';
+  const block = echoes
+    .map(
+      (e) =>
+        `<memory tag="${e.tag}" scenario="${escapeAttr(e.chatTitle)}"${e.concept ? ` concept="${escapeAttr(e.concept)}"` : ''}${e.system ? ` system="${escapeAttr(e.system)}"` : ''}>\n${e.excerpt}\n</memory>`
+    )
+    .join('\n');
+  return `MEMORY ECHO (earlier clinical scenarios this learner already studied):
+Whenever a mechanism, drug, receptor, or contrast in this question connects to one of the learner's earlier scenarios below, EXPLICITLY quote or reference it inline with its tag [M1], [M2], etc. (e.g., "Just like your earlier Rheumatoid Arthritis (Abatacept) scenario [M1], where blocking CD28–CD80 induced anergy — here tuberculin activates that exact same handshake.") so the learner links this new scenario directly to what they already learned. Only cite [M#] tags that genuinely connect; never invent tags.\n<memory_echoes>\n${block}\n</memory_echoes>`;
+}
+
 /**
  * Builds everything the model call needs. Returns either
  *   { refusal: string, mode, depth }          when source-locked mode has nothing to stand on, or
@@ -285,6 +312,7 @@ export function buildTeachingRequest(body = {}) {
   if (teaching) staticParts.push(P.UNCERTAINTY);
   if (teaching && !lean) staticParts.push(M.NOTEBOOK_STYLE);
   if (full) staticParts.push(P.HIERARCHY, P.MISCONCEPTIONS, P.ANALOGY, P.CROSS_LINK, P.COGNITIVE_LOAD);
+  else if (mode === 'vignette') staticParts.push(P.CROSS_LINK);
   if (full && depth !== 'quick') staticParts.push(P.SYNTHESIS, P.TEACHING_LOOP);
   if (policy.mermaid_diagrams && full) staticParts.push(P.MINDMAP);
   staticParts.push(M.COMMIT);
@@ -316,7 +344,7 @@ export function buildTeachingRequest(body = {}) {
   const pace = lengthGuide(mode, maxTokens, { hasSvg });
   if (pace) staticParts.push(pace);
 
-  // Per-turn dynamic sections last (subject modules, corrections, prerequisites, sources).
+  // Per-turn dynamic sections last (subject modules, corrections, prerequisites, memory echoes, sources).
   const dynamicParts = [];
   const wantsCards = /flash ?cards?/i.test(last.content);
   if (wantsCards && !policyCards) dynamicParts.push(M.FLASHCARDS);
@@ -326,6 +354,8 @@ export function buildTeachingRequest(body = {}) {
   if (corrections && teaching) dynamicParts.push(corrections);
   const prereq = M.prerequisiteInstructions(preparePrerequisites(body.prerequisites), mode);
   if (prereq && !['continue', 'recall', 'image_quiz', 'image_eval'].includes(mode)) dynamicParts.push(prereq);
+  const memEcho = memoryEchoInstructions(prepareMemoryEchoes(body.memoryEchoes));
+  if (memEcho && teaching && !['recall', 'image_quiz', 'image_eval'].includes(mode)) dynamicParts.push(memEcho);
   const web = wantsWeb(controls, knowledgeMode, sources, mode);
   dynamicParts.push(sourceInstructions(knowledgeMode, sources, policy, web));
 

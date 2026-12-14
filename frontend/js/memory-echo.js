@@ -1,0 +1,190 @@
+/*
+ * Memory Echo: cross-scenario recall engine.
+ * Finds relevant earlier explanations from the learner's own chat history so
+ * SmartMedicineLM can quote them verbatim ([M1], [M2]) and provide clickable
+ * reference links back to the exact earlier clinical scenario.
+ */
+import { escapeHtml } from './ui.js';
+
+const STOPWORDS = new Set([
+  'the', 'and', 'for', 'with', 'that', 'this', 'from', 'have', 'has', 'had', 'were', 'was',
+  'are', 'been', 'being', 'will', 'would', 'could', 'should', 'into', 'onto', 'over', 'under',
+  'about', 'after', 'before', 'between', 'during', 'through', 'without', 'within', 'which',
+  'what', 'when', 'where', 'while', 'their', 'there', 'these', 'those', 'they', 'them', 'your',
+  'you', 'not', 'but', 'can', 'all', 'any', 'most', 'more', 'some', 'such', 'than', 'then',
+  'also', 'only', 'very', 'just', 'like', 'make', 'made', 'does', 'did', 'doing', 'done',
+  'patient', 'comes', 'office', 'clinic', 'hospital', 'emergency', 'department', 'history',
+  'medical', 'examination', 'physical', 'shows', 'reveal', 'reveals', 'following', 'likely',
+  'caused', 'cause', 'diagnosis', 'explain', 'teach', 'please', 'question', 'answer', 'option',
+  'options', 'correct', 'wrong', 'vignette', 'scenario', 'concept', 'topic', 'step', 'usmle',
+  'year', 'years', 'old', 'man', 'woman', 'boy', 'girl', 'male', 'female', 'day', 'days',
+  'week', 'weeks', 'month', 'months', 'past', 'normal', 'other', 'symptoms', 'associated',
+]);
+
+/** Extracts meaningful medical/domain tokens (preserving hyphenated markers like il-2, cd28, hla-b). */
+export function medicalTokens(text = '') {
+  const clean = String(text || '')
+    .toLowerCase()
+    .replace(/```[\s\S]*?```/g, ' ')
+    .replace(/[#*_>`~[\]()]/g, ' ');
+  const raw = clean.match(/[a-z0-9]+(?:-[a-z0-9]+)*/g) || [];
+  const out = [];
+  for (const tok of raw) {
+    if (tok.length < 3 && !/^(cd|il|ig|b7|bp|hr|rr|t3|t4|ph|k|na|ca|cl|mg|tb|ra|ms)$/.test(tok)) continue;
+    if (/^\d+$/.test(tok)) continue;
+    if (STOPWORDS.has(tok)) continue;
+    out.push(tok);
+  }
+  return out;
+}
+
+/** Strips fenced blocks and markdown syntax so verbatim quotes read cleanly. */
+function cleanProse(md = '') {
+  return String(md || '')
+    .replace(/```[\s\S]*?```/g, '\n')
+    .replace(/^#{1,6}\s+/gm, '')
+    .replace(/^>\s*\[![A-Z]+\]\s*/gm, '')
+    .replace(/^>\s?/gm, '')
+    .replace(/==(?:[a-z]:)?([^=]+)==/gi, '$1')
+    .replace(/\*\*([^*]+)\*\*/g, '$1')
+    .replace(/\*([^*]+)\*/g, '$1')
+    .replace(/`([^`]+)`/g, '$1')
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/** Picks the 1–2 highest-overlap verbatim sentences from an earlier explanation. */
+export function extractBestExcerpt(content = '', querySet = new Set(), maxChars = 240) {
+  const prose = cleanProse(content);
+  if (!prose) return '';
+  const sentences = prose
+    .split(/(?<=[.!?])\s+/)
+    .map((s) => s.trim())
+    .filter((s) => s.length >= 35 && s.length <= 360 && !/^(offline answer|educational|sources\b)/i.test(s));
+  if (!sentences.length) return prose.slice(0, maxChars).trim();
+
+  let bestIdx = 0;
+  let bestScore = -1;
+  sentences.forEach((s, i) => {
+    const toks = new Set(medicalTokens(s));
+    let hits = 0;
+    for (const t of toks) if (querySet.has(t)) hits++;
+    const score = hits * 3 + (s.length >= 60 && s.length <= 220 ? 0.5 : 0);
+    if (score > bestScore) {
+      bestScore = score;
+      bestIdx = i;
+    }
+  });
+
+  let excerpt = sentences[bestIdx];
+  if (excerpt.length < 130 && sentences[bestIdx + 1] && excerpt.length + sentences[bestIdx + 1].length + 1 <= maxChars) {
+    excerpt = `${excerpt} ${sentences[bestIdx + 1]}`;
+  }
+  if (excerpt.length > maxChars) excerpt = `${excerpt.slice(0, maxChars - 1).trim()}…`;
+  return excerpt;
+}
+
+/**
+ * Finds up to `limit` past assistant explanations across the learner's history that
+ * share meaningful medical concepts/mechanisms with `query`.
+ */
+export function findMemoryEchoes(query, { currentChatId = null, chats = [], messages = [], limit = 3 } = {}) {
+  const qTokens = medicalTokens(query);
+  const querySet = new Set(qTokens);
+  if (querySet.size < 2) return [];
+
+  const chatMap = new Map(chats.map((c) => [c.id, c]));
+  const candidates = [];
+
+  for (const m of messages) {
+    if (!m || m.role !== 'assistant' || m.error || !m.content || m.content.length < 140) continue;
+    if (m.mode === 'offline') continue;
+    if (currentChatId && m.chatId === currentChatId) continue; // quote earlier separate scenarios
+    const chat = chatMap.get(m.chatId);
+    if (chat?.archived) continue;
+
+    const hay = `${chat?.title || ''} ${m.concept || ''} ${m.system || ''} ${m.content.slice(0, 4000)}`;
+    const docTokens = new Set(medicalTokens(hay));
+    let shared = 0;
+    const matchedTerms = [];
+    for (const t of querySet) {
+      if (docTokens.has(t)) {
+        shared++;
+        matchedTerms.push(t);
+      }
+    }
+    if (shared < 2) continue;
+
+    // Bonus when the stored concept name directly overlaps the new query.
+    let conceptBonus = 0;
+    if (m.concept) {
+      const cToks = medicalTokens(m.concept);
+      const cHits = cToks.filter((t) => querySet.has(t)).length;
+      if (cHits > 0) conceptBonus = cHits * 2.5;
+    }
+
+    const overlapRatio = shared / Math.max(4, Math.min(querySet.size, 18));
+    const score = shared + conceptBonus + overlapRatio * 4;
+    if (score < 3.0) continue;
+
+    const excerpt = extractBestExcerpt(m.content, querySet);
+    if (!excerpt) continue;
+
+    candidates.push({
+      chatId: m.chatId,
+      msgId: m.id,
+      chatTitle: (chat?.title || m.concept || 'Earlier scenario').slice(0, 90),
+      concept: m.concept || '',
+      system: m.system || chat?.subject || '',
+      createdAt: m.createdAt || 0,
+      excerpt,
+      matchedTerms: matchedTerms.slice(0, 5),
+      score,
+    });
+  }
+
+  candidates.sort((a, b) => b.score - a.score || b.createdAt - a.createdAt);
+
+  // At most one echo per chat so we surface diverse earlier scenarios.
+  const picked = [];
+  const seenChats = new Set();
+  for (const c of candidates) {
+    if (seenChats.has(c.chatId)) continue;
+    seenChats.add(c.chatId);
+    picked.push({
+      tag: `M${picked.length + 1}`,
+      chatId: c.chatId,
+      msgId: c.msgId,
+      chatTitle: c.chatTitle,
+      concept: c.concept,
+      system: c.system,
+      createdAt: c.createdAt,
+      excerpt: c.excerpt,
+    });
+    if (picked.length >= limit) break;
+  }
+  return picked;
+}
+
+/** Renders the clickable Memory Echo card strip under/above an AI lesson. */
+export function renderMemoryEchoesHtml(echoes = []) {
+  if (!Array.isArray(echoes) || !echoes.length) return '';
+  const items = echoes
+    .map(
+      (e) => `<a class="mem-echo-card" href="#/chat/${encodeURIComponent(e.chatId)}?msg=${encodeURIComponent(e.msgId)}" data-echo-chat="${escapeHtml(e.chatId)}" data-echo-msg="${escapeHtml(e.msgId)}">
+        <div class="mem-echo-top">
+          <span class="mem-echo-tag">${escapeHtml(e.tag)}</span>
+          <b class="mem-echo-title">${escapeHtml(e.chatTitle)}</b>
+          ${e.concept || e.system ? `<span class="mem-echo-meta">${escapeHtml([e.concept, e.system].filter(Boolean).join(' · '))}</span>` : ''}
+          <span class="mem-echo-jump"><i class="bi bi-box-arrow-up-right"></i> Open</span>
+        </div>
+        <blockquote class="mem-echo-quote">“${escapeHtml(e.excerpt)}”</blockquote>
+      </a>`
+    )
+    .join('');
+  return `<section class="mem-echo-box" aria-label="Connected earlier scenarios">
+    <div class="mem-echo-head"><i class="bi bi-diagram-3"></i><span>Memory Echo · linked from your earlier scenarios</span></div>
+    <div class="mem-echo-list">${items}</div>
+  </section>`;
+}

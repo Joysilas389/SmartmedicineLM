@@ -91,7 +91,7 @@ const CALLOUTS = {
  * Returns { citedTags } for the citation validator.
  */
 const TRUNC_RE = /\n*(\[\[SM:TRUNCATED\]\]|> \[!NOTE\]\n> This answer reached the length limit\.[^\n]*)\s*$/;
-const SPECIAL_BLOCKS = ['mermaid', 'chain', 'flashcards', 'concepts', 'svg', 'medscene', 'recall', 'errors', 'websources'];
+const SPECIAL_BLOCKS = ['mermaid', 'chain', 'flashcards', 'concepts', 'svg', 'medscene', 'recall', 'errors', 'websources', 'synapse'];
 
 /**
  * Handles answers cut off by the model's output limit: removes the marker, and
@@ -118,7 +118,7 @@ export function prepareText(raw = '', { booklet = false, final = false, mode = '
   return { text, truncated, cutBlock };
 }
 
-export async function renderMessage(el, raw, { final = false, sources = [], booklet = false, spot = false } = {}) {
+export async function renderMessage(el, raw, { final = false, sources = [], echoes = [], booklet = false, spot = false } = {}) {
   const { text, truncated, cutBlock } = prepareText(raw, { booklet, final, mode: spot ? 'spoterror' : '' });
   const fallback = escapeHtml(text || '').replace(/\n/g, '<br>');
   if (window.marked && window.DOMPurify) {
@@ -172,6 +172,7 @@ export async function renderMessage(el, raw, { final = false, sources = [], book
         pre.replaceWith(compiled ? buildIllustration(compiled) : pending('Illustration spec could not be rendered.'));
       }
     }
+    else if (lang === 'synapse') pre.replaceWith(final ? buildSynapse(code.textContent) : pending('Wiring Synapse links…'));
     else if (lang === 'recall') pre.replaceWith(final ? buildRecall(code.textContent) : pending('Writing the recall check…'));
     else if (lang === 'mermaid') {
       if (!final) pre.replaceWith(pending('Drawing diagram…'));
@@ -186,8 +187,9 @@ export async function renderMessage(el, raw, { final = false, sources = [], book
   if (spot && final && el._spotErrors?.length) buildSpot(el, el._spotErrors);
   const citedTags = enhanceCitations(el, sources);
   if (el._web?.length) enhanceWebCitations(el, el._web);
+  if (echoes?.length) enhanceMemoryCitations(el, echoes);
   if (final && truncated && cutBlock !== 'concepts') {
-    const what = { mermaid: 'a diagram', chain: 'a causal chain', flashcards: 'the flashcards', svg: 'an illustration', medscene: 'an illustration', recall: 'the recall check' }[cutBlock];
+    const what = { mermaid: 'a diagram', chain: 'a causal chain', flashcards: 'the flashcards', svg: 'an illustration', medscene: 'an illustration', recall: 'the recall check', synapse: 'the Synapse links' }[cutBlock];
     const box = document.createElement('div');
     box.className = 'callout callout-note truncated-note';
     box.innerHTML = `<div class="callout-title"><i class="bi bi-scissors"></i>Answer cut off</div>
@@ -2109,3 +2111,87 @@ function enhanceWebCitations(root, list) {
   }
   root.appendChild(box);
 }
+
+const SYNAPSE_LEVELS = {
+  'in-concept': { label: 'In-concept', cls: 'in-concept' },
+  'cross-concept': { label: 'Cross-concept', cls: 'cross-concept' },
+  'in-subject': { label: 'In-subject', cls: 'in-subject' },
+  'cross-subject': { label: 'Cross-subject', cls: 'cross-subject' },
+};
+
+/** Renders a ```synapse block: 4-way scenario-anchored links (tap any bridge to explore it). */
+export function buildSynapse(raw = '') {
+  const rows = String(raw || '')
+    .split('\n')
+    .map((l) => l.trim().replace(/^[-*•]\s*/, ''))
+    .filter(Boolean)
+    .map((line) => {
+      const parts = line.split('|').map((p) => p.trim());
+      if (parts.length < 2) return null;
+      const rawLevel = parts[0].toLowerCase().replace(/\s+/g, '-');
+      const meta = SYNAPSE_LEVELS[rawLevel] || { label: parts[0], cls: 'cross-concept' };
+      const clue = parts.length >= 3 ? parts[1] : '';
+      const link = parts.length >= 3 ? parts.slice(2).join(' | ') : parts[1];
+      return { ...meta, clue, link };
+    })
+    .filter(Boolean);
+
+  const box = document.createElement('section');
+  box.className = 'synapse-box';
+  box.setAttribute('aria-label', 'Synapse links from this scenario');
+  if (!rows.length) {
+    box.textContent = String(raw || '').trim();
+    return box;
+  }
+  box.innerHTML = `<div class="synapse-head"><i class="bi bi-share"></i><span>Synapse links · wired directly from this scenario</span><small>Tap any bridge to explore</small></div>
+    <div class="synapse-grid">${rows
+      .map(
+        (r) => `<button type="button" class="synapse-row" data-action="synapse-ask" data-level="${escapeHtml(r.label)}" data-clue="${escapeHtml(r.clue)}" data-bridge="${escapeHtml(r.link)}">
+          <span class="synapse-badge sb-${escapeHtml(r.cls)}">${escapeHtml(r.label)}</span>
+          <span class="synapse-body">${r.clue ? `<span class="synapse-clue">“${escapeHtml(r.clue)}”</span> ` : ''}<span class="synapse-link">${escapeHtml(r.link)}</span></span>
+          <i class="bi bi-arrow-right-short synapse-go" aria-hidden="true"></i>
+        </button>`
+      )
+      .join('')}</div>`;
+  return box;
+}
+
+const MEM_RE = /\[(M\d{1,2}(?:\s*,\s*M\d{1,2})*)\]/g;
+
+/** Turns [M#] Memory Echo markers in prose into clickable links jumping to the learner's earlier scenario. */
+function enhanceMemoryCitations(root, echoes = []) {
+  const byTag = new Map(echoes.map((e) => [e.tag, e]));
+  if (!byTag.size) return;
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
+    acceptNode: (n) => (n.parentElement.closest('pre, code, a, svg, button') ? NodeFilter.FILTER_REJECT : /\[M\d/.test(n.nodeValue) ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP),
+  });
+  const nodes = [];
+  while (walker.nextNode()) nodes.push(walker.currentNode);
+  for (const node of nodes) {
+    const frag = document.createDocumentFragment();
+    let last = 0;
+    const text = node.nodeValue;
+    MEM_RE.lastIndex = 0;
+    let m;
+    while ((m = MEM_RE.exec(text))) {
+      frag.appendChild(document.createTextNode(text.slice(last, m.index)));
+      for (const tag of m[1].split(/\s*,\s*/)) {
+        const echo = byTag.get(tag);
+        if (!echo) {
+          frag.appendChild(document.createTextNode(`[${tag}]`));
+          continue;
+        }
+        const a = document.createElement('a');
+        a.className = 'cite cite-mem';
+        a.href = `#/chat/${encodeURIComponent(echo.chatId)}?msg=${encodeURIComponent(echo.msgId)}`;
+        a.textContent = tag;
+        a.title = `Earlier scenario: ${echo.chatTitle} — “${echo.excerpt}”`;
+        frag.appendChild(a);
+      }
+      last = m.index + m[0].length;
+    }
+    frag.appendChild(document.createTextNode(text.slice(last)));
+    node.replaceWith(frag);
+  }
+}
+

@@ -47,7 +47,7 @@ export const TERMINOLOGY = `Define each new technical term inline: term — plai
 
 export const ANALOGY = `For tough concepts, use a tight three-part analogy: state it, map it onto the biology, and note where it breaks down.`;
 
-export const CROSS_LINK = `Connect principles across organs and specialties (e.g., linking glomerular filtration to capillary Starling forces) so knowledge forms a network, not silos.`;
+export const CROSS_LINK = `The Synapse Method (never leave concepts scattered — wire them directly from the clinical scenario): connect principles across 4 bridge levels anchored to specific patient clues so knowledge forms one living circuit, not isolated silos: (1) In-concept (parts inside the same mechanism), (2) Cross-concept (adjacent mechanisms/pathways), (3) In-subject (contrasting pathways within the same discipline), and (4) Cross-subject (bridging across organ systems/disciplines, e.g., Immunology ↔ Pharmacology ↔ Pathology). When teaching a clinical scenario or major disease/mechanism, include one compact \`\`\`synapse fenced block with 3–4 pipe-separated lines in the exact format: "Level | exact clue from the scenario | plain-English bridge → medical concept".`;
 
 export const SYNTHESIS = `End a substantial lesson with: (1) a concise > [!SYNTHESIS] callout (3–5 short lines: line 1 as "finding + finding + finding = diagnosis!", followed by the compact illness script: epidemiology → mechanism → classic presentation → decisive test → first-line treatment → fatal complication); (2) a crisp "Five things to remember" list; (3) one sentence naming the single mental model.`;
 
@@ -147,7 +147,7 @@ export const VIGNETTE_BREAKDOWN = `The learner pasted an exam-style clinical vig
 ## <full diagnosis or answer> (<organism, drug, or key entity in full>)
 
 ### Annotated vignette
-Repeat the stem and options verbatim (shorten only a very long stem; never alter a value), highlighting 3–6 clues: ==clue== (yellow, supporting), ==g:clue== (green, decisive), ==p:clue== (pink, red flag/trap). Follow with a > [!MARGIN] callout decoding each clue on one short line in **everyday plain English first, then explicitly linked to the medical term and clinical reasoning**: "**<clue>:** plain meaning → **medical term** → what it rules in or out clinically."
+Repeat the stem and options verbatim (shorten only a very long stem; never alter a value), highlighting 3–6 clues: ==clue== (yellow, supporting), ==g:clue== (green, decisive load-bearing clue), ==p:clue== (pink, red flag or planted decoy). Follow with a > [!MARGIN] callout running a **Decoy X-Ray** on each clue on one short line in **everyday plain English first, then explicitly linked to the medical term and clinical reasoning**: "**<clue>:** plain meaning → **medical term** → load-bearing rule-in/out OR planted decoy tempting you toward Option X."
 
 ### Definitive answer
 > [!ANSWER]
@@ -165,6 +165,13 @@ One bullet per wrong option: "- **<option>:** why it does not fit this patient (
 
 ### High-yield contrasts
 A > [!DIFFERENTIATION] callout with 2–3 bullets: "**Versus <look-alike>:** single decisive discriminator and the mechanism behind it" (lead with why the #1 look-alike is wrong). Add > [!TRAP] if there is a classic NBME trap.
+
+### Synapse links (from this patient)
+Include one compact \`\`\`synapse fenced block with 4 pipe-separated lines pulling links DIRECTLY from clues in this vignette:
+In-concept | <exact clue from stem> | <link between parts inside the same mechanism>
+Cross-concept | <exact clue from stem> | <link to an adjacent mechanism or look-alike disease>
+In-subject | <exact clue from stem> | <link to a related or contrasting pathway in the same discipline>
+Cross-subject | <exact clue from stem> | <link bridging this clue to another organ system or discipline>
 
 ### Therapy and pharmacologic rationale
 First-line treatment and its mechanism, why the tempting alternative fails, key adverse effects/contraindications, and prevention or fatal complication to monitor.

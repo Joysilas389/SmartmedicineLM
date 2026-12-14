@@ -19,6 +19,7 @@ import { openBookletSetup, bookletOpening, bookletBarHtml, printPages, buildStor
 import { questionHeadings, questionsDone, nextRange, looksCutOffMidSentence, formatPastedQuestionDisplay } from './booklet-pure.js';
 import { continuationBase, stitch } from './continue-text.js';
 import { openDialogue } from './dialogue.js';
+import { findMemoryEchoes, renderMemoryEchoesHtml } from './memory-echo.js';
 
 const els = {};
 const composer = { images: [], pinned: null, uploads: new Map(), imageKind: 'auto', imageTask: 'explain' };
@@ -623,7 +624,19 @@ async function chatMessages(chatId) {
 }
 
 /* ============================== open / new ============================== */
-export async function openChat(id) {
+export function scrollToMessage(msgId) {
+  if (!msgId || !els.thread) return false;
+  const target = [...els.thread.querySelectorAll('.msg')].find((m) => m.dataset.id === msgId);
+  if (!target) return false;
+  target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  target.classList.remove('msg-echo-highlight');
+  void target.offsetWidth;
+  target.classList.add('msg-echo-highlight');
+  setTimeout(() => target.classList.remove('msg-echo-highlight'), 2600);
+  return true;
+}
+
+export async function openChat(id, { focusMsgId = null } = {}) {
   if (state.streaming && state.currentChatId !== id) stop();
   const chat = state.chats.find((c) => c.id === id);
   if (!chat) {
@@ -655,7 +668,7 @@ export async function openChat(id) {
   renderChatList();
   updateTopbar();
   renderChips();
-  scrollToBottom(true);
+  if (!focusMsgId || !scrollToMessage(focusMsgId)) scrollToBottom(true);
 }
 
 export function startNewChat({ focus = true } = {}) {
@@ -904,9 +917,23 @@ async function runAssistant(chat, userMsg, images, pinned) {
       corrections = (await db.all('reports')).filter((r) => r.status !== 'resolved' && r.concept === prereq.concept).map((r) => ({ note: r.note }));
     } catch { /* optional */ }
   }
+  let echoes = [];
+  if (!bookletMode && !continuing) {
+    try {
+      const allMsgs = await db.all('messages');
+      echoes = findMemoryEchoes(userMsg.content, { currentChatId: chat.id, chats: state.chats, messages: allMsgs, limit: 3 });
+      if (echoes.length) {
+        aiMsg.echoes = echoes;
+        renderEchoes(node, aiMsg);
+      }
+    } catch (err) {
+      console.warn('Memory Echo lookup failed', err);
+    }
+  }
   const payload = {
     corrections,
     prerequisites: prereq,
+    memoryEchoes: echoes.map(({ tag, chatTitle, concept, system, excerpt }) => ({ tag, chatTitle, concept, system, excerpt })),
     messages: [...history, { role: 'user', content: userMsg.content, images: images.map(({ mediaType, data }) => ({ mediaType, data })) }],
     sources: sources.map(({ tag, docName, page, section, text }) => ({ tag, docName, page, section, text })),
     controls: {
@@ -937,7 +964,7 @@ async function runAssistant(chat, userMsg, images, pinned) {
   let renderTimer = null;
   const paint = async (final) => {
     const stick = nearBottom();
-    await renderMessage(body, text, { final, sources, booklet: aiMsg.mode === 'booklet', spot: aiMsg.mode === 'spoterror' });
+    await renderMessage(body, text, { final, sources, echoes, booklet: aiMsg.mode === 'booklet', spot: aiMsg.mode === 'spoterror' });
     if (stick) scrollToBottom();
   };
 
@@ -1092,13 +1119,14 @@ function autoContinue(node, text, round, { booklet = false, mode = '' } = {}) {
 /** Everything after the final text is known: render, citations, concepts, cards, cost, save. */
 async function finishAnswer({ chat, node, aiMsg, text, sources, inputChars, outChars = null, addCost = false }) {
   const body = node.querySelector('.prose');
-  const { citedTags } = await renderMessage(body, text, { final: true, sources, booklet: aiMsg.mode === 'booklet', spot: aiMsg.mode === 'spoterror' });
+  const { citedTags } = await renderMessage(body, text, { final: true, sources, echoes: aiMsg.echoes || [], booklet: aiMsg.mode === 'booklet', spot: aiMsg.mode === 'spoterror' });
   const check = checkCitations(citedTags, sources);
   const used = sources.filter((s2) => check.valid.includes(s2.tag));
   aiMsg.sources = (used.length ? used : sources).map(({ tag, docId, docName, page, section, text: t }) => ({ tag, docId, docName, page, section, snippet: t.slice(0, 280) }));
   aiMsg.sourcesCited = used.length > 0;
   aiMsg.invalidCitations = check.invalid;
   renderGroundingBadge(node, aiMsg);
+  renderEchoes(node, aiMsg);
   renderSources(node, aiMsg);
   const block = extractConceptBlock(text);
   if (block) {
@@ -1291,6 +1319,7 @@ async function appendMessage(m, { streaming = false } = {}) {
   } else {
     el.innerHTML = `<div class="msg-head"><span class="brand-mark">${BRAND_SVG}</span>SmartMedicineLM<span class="mode-tag d-none"></span><span class="grounding-tag d-none"></span></div>
       <div class="msg-prereq"></div>
+      <div class="msg-echoes"></div>
       <div class="prose">${streaming ? '<div class="thinking" aria-label="Thinking"><span></span><span></span><span></span></div>' : ''}</div>
       <div class="msg-sources"></div>
       <div class="msg-booklet"></div>
@@ -1302,13 +1331,22 @@ async function appendMessage(m, { streaming = false } = {}) {
         <button class="btn-icon" data-action="listen" type="button" aria-label="Listen" title="Listen"><i class="bi bi-volume-up"></i></button>
         <button class="btn-icon" data-action="dialogue" type="button" aria-label="Listen as a tutor dialogue" title="Listen as a tutor–student dialogue"><i class="bi bi-headphones"></i></button>
         <button class="btn-icon" data-action="print" type="button" aria-label="Print summary" title="Print a one-page summary"><i class="bi bi-printer"></i></button>
-        <button class="btn-icon" data-action="report" type="button" aria-label="Report an error" title="Report an error in this answer"><i class="bi bi-flag"></i></button><button class="btn-icon" data-action="copy" type="button" aria-label="Copy response" title="Copy"><i class="bi bi-copy"></i></button></div>`;
+        <button class="btn-icon" data-action="report" type="button" aria-label="Report an error" title="Report an error in this answer"><i class="bi bi-flag"></i></button><button class="btn-icon" data-action="copy" type="button" aria-label="Copy response" title="Copy"><i class="bi bi-copy"></i></button></div>
+      <div class="synapse-bar" aria-label="The Synapse Method tools">
+        <span class="synapse-bar-label"><i class="bi bi-diagram-3"></i> Synapse</span>
+        <button type="button" class="synapse-pill" data-action="synapse-flip" title="Change 1 clue at a time in this same patient to see how the diagnosis flips"><i class="bi bi-shuffle"></i><span>Flip 1 clue</span></button>
+        <button type="button" class="synapse-pill" data-action="synapse-rewind" title="Start from the decisive lab or sign and walk backward to the molecule"><i class="bi bi-rewind"></i><span>Rewind</span></button>
+        <button type="button" class="synapse-pill" data-action="synapse-timelapse" title="Scrub this patient backward and forward in time"><i class="bi bi-clock-history"></i><span>Time-Lapse</span></button>
+        <button type="button" class="synapse-pill" data-action="synapse-phantom" title="Given only the molecular defect, build the patient vignette yourself"><i class="bi bi-person-bounding-box"></i><span>Phantom Patient</span></button>
+        <button type="button" class="synapse-pill" data-action="synapse-xray" title="Separate load-bearing clues from planted exam decoys"><i class="bi bi-eyeglasses"></i><span>Decoy X-Ray</span></button>
+      </div>`;
     setModeTag(el, m.mode);
     if (!streaming) {
       const body = el.querySelector('.prose');
       if (m.error && !m.content) body.innerHTML = `<div class="msg-error"><strong>Couldn't get a response.</strong> ${escapeHtml(m.error)}</div>`;
-      else await renderMessage(body, m.content, { final: true, sources: m.sources || [], booklet: m.mode === 'booklet', spot: m.mode === 'spoterror' });
+      else await renderMessage(body, m.content, { final: true, sources: m.sources || [], echoes: m.echoes || [], booklet: m.mode === 'booklet', spot: m.mode === 'spoterror' });
       renderGroundingBadge(el, m);
+      renderEchoes(el, m);
       renderSources(el, m);
       renderPrereq(el, m);
       renderLessonCheck(el, m);
@@ -1324,6 +1362,12 @@ async function appendMessage(m, { streaming = false } = {}) {
   els.thread.appendChild(el);
   if (!streaming && m.role === 'assistant' && m.mode === 'booklet' && !m.error) renderBookletBar(el, m);
   return el;
+}
+
+function renderEchoes(node, m) {
+  const box = node?.querySelector('.msg-echoes');
+  if (!box) return;
+  box.innerHTML = m?.echoes?.length ? renderMemoryEchoesHtml(m.echoes) : '';
 }
 
 /* ---- illustrated notes & booklets ---- */
@@ -1552,6 +1596,45 @@ async function onThreadClick(e) {
     composeAndSend(
       'Audit your previous answer for USMLE accuracy: cross-check every key medical claim, exact gene/HLA allele, receptor/drug target, diagnostic threshold, and specialty guideline against reputable sources. List what is confirmed, flag anything imprecise or outdated, and give the exact correction.',
       { newChat: false, webMode: 'always' },
+    );
+  } else if (act.dataset.action === 'synapse-ask') {
+    if (state.streaming) return;
+    const lvl = act.dataset.level || 'Synapse';
+    const clue = act.dataset.clue ? ` from the scenario clue "${act.dataset.clue}"` : '';
+    const bridge = act.dataset.bridge || '';
+    composeAndSend(
+      `Walk me through this ${lvl} Synapse bridge${clue}: "${bridge}". Start with a plain-English mental picture of how both sides connect physically, bridge to the exact USMLE terminology, and show one exam twist that tests this exact link.`,
+      { newChat: false },
+    );
+  } else if (act.dataset.action === 'synapse-flip') {
+    if (state.streaming) return;
+    composeAndSend(
+      'Run a 3-knob Synapse Flip on this exact patient: keep the same patient in front of me and turn ONE single biological clue at a time (3 flips). For each flip show: (1) the single clue changed, (2) the new diagnosis or mechanism that takes over, and (3) the plain-English physical reason the diagnosis flips.',
+      { newChat: false },
+    );
+  } else if (act.dataset.action === 'synapse-rewind') {
+    if (state.streaming) return;
+    composeAndSend(
+      'Run Synapse Rewind on this scenario: start ONLY from the single most decisive lab value or physical exam finding, and trace strictly backward step-by-step from bedside finding → tissue/organ → cell → exact molecule/receptor, showing why each alternative pathway is blocked.',
+      { newChat: false },
+    );
+  } else if (act.dataset.action === 'synapse-timelapse') {
+    if (state.streaming) return;
+    composeAndSend(
+      'Run a Clinical Time-Lapse on this exact patient across 4 frames: (1) Before presentation (silent/prodromal biology), (2) Right now (peak exam & lab snapshot), (3) +48 hours to +2 weeks untreated (classic complication & histology/lab shift), and (4) After first-line treatment (what normalizes first vs. last).',
+      { newChat: false },
+    );
+  } else if (act.dataset.action === 'synapse-phantom') {
+    if (state.streaming) return;
+    composeAndSend(
+      'Run Phantom Patient mode on this topic: give me ONLY the underlying molecular defect, receptor, or drug target (hide the diagnosis and clinical story), and challenge me to construct the patient (age, chief complaint, decisive physical/lab finding, and the #1 decoy an NBME writer would plant). Stop and wait for my reply, then grade my constructed patient.',
+      { newChat: false },
+    );
+  } else if (act.dataset.action === 'synapse-xray') {
+    if (state.streaming) return;
+    composeAndSend(
+      'Run a Decoy X-Ray on this clinical scenario: sort every clinical detail into two clear lists — (1) Load-bearing clues (remove one and the diagnosis collapses) vs. (2) Planted decoys (naming the exact wrong answer choice each decoy was engineered to lure a student toward, and why it fails here).',
+      { newChat: false },
     );
   } else if (act.dataset.action === 'rate') {
     const node = act.closest('.msg');
