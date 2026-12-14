@@ -986,10 +986,15 @@ async function runAssistant(chat, userMsg, images, pinned) {
   let serverContinued = false;
   let renderTimer = null;
   let slowTimer = null;
+  let paintedFirst = false;
+  const typingStatus = (msg) => `<div class="typing-status"><span class="stream-cursor" aria-hidden="true"></span><span>${escapeHtml(msg)}</span></div>`;
   const paint = async (final) => {
     const stick = nearBottom();
+    const threadTop = els.thread.getBoundingClientRect().top;
+    const msgTop = node.getBoundingClientRect().top;
+    const keepTopReadable = !final && msgTop <= threadTop + 28;
     await renderMessage(body, text, { final, sources, echoes, booklet: aiMsg.mode === 'booklet', spot: aiMsg.mode === 'spoterror' });
-    if (stick) scrollToBottom();
+    if (stick && !keepTopReadable) scrollToBottom();
   };
 
   // Up to 3 attempts: at most 1 transient network retry + 1 empty-budget retry.
@@ -1001,10 +1006,8 @@ async function runAssistant(chat, userMsg, images, pinned) {
     try {
       clearTimeout(slowTimer);
       slowTimer = setTimeout(() => {
-        if (!text && !ac.signal.aborted) {
-          body.innerHTML = '<p class="text-body-secondary small"><span class="spinner-border spinner-border-sm me-2"></span>Still working on your lesson…</p>';
-        }
-      }, 7000);
+        if (!text && !ac.signal.aborted) body.innerHTML = typingStatus('Preparing your lesson…');
+      }, 6000);
       const res = await fetch('/api/chat', {
         method: 'POST',
         headers: { 'content-type': 'application/json', ...(s.accessCode ? { 'x-access-code': s.accessCode } : {}) },
@@ -1026,7 +1029,7 @@ async function runAssistant(chat, userMsg, images, pinned) {
       aiMsg.provider = res.headers.get('x-provider') || '';
       aiMsg.web = res.headers.get('x-web-search') === '1' || undefined;
       serverContinued = res.headers.get('x-server-continue') === '1';
-      if (aiMsg.web) body.innerHTML = '<p class="text-body-secondary small"><span class="spinner-border spinner-border-sm me-2"></span>Checking reputable medical sources…</p>';
+      if (aiMsg.web) body.innerHTML = typingStatus('Checking reputable medical sources…');
       aiMsg.depth = res.headers.get('x-teaching-depth') || '';
       if (res.headers.get('x-source-locked')) sources = [];
       setModeTag(node, aiMsg.mode);
@@ -1038,11 +1041,15 @@ async function runAssistant(chat, userMsg, images, pinned) {
         if (done) break;
         clearTimeout(slowTimer);
         text += decoder.decode(value, { stream: true });
-        if (!renderTimer)
+        if (!paintedFirst) {
+          paintedFirst = true;
+          await paint(false);
+        } else if (!renderTimer) {
           renderTimer = setTimeout(async () => {
             renderTimer = null;
             await paint(false);
-          }, 70);
+          }, 35);
+        }
       }
       text += decoder.decode();
     } catch (err) {
@@ -1066,7 +1073,8 @@ async function runAssistant(chat, userMsg, images, pinned) {
       aiMsg.error = undefined;
       netFail = false;
       payload.controls.webMode = 'off';
-      body.innerHTML = `<p class="text-body-secondary small"><span class="spinner-border spinner-border-sm me-2"></span>Connection hiccup — retrying…</p>`;
+      paintedFirst = false;
+      body.innerHTML = typingStatus('Connection hiccup — retrying…');
       state.streaming = ac;
       setSending(true);
       await new Promise((r) => setTimeout(r, 800));
@@ -1078,7 +1086,8 @@ async function runAssistant(chat, userMsg, images, pinned) {
     payload.controls.budgetBoost = 2.5;
     payload.controls.webMode = 'off';
     text = '';
-    body.innerHTML = `<p class="text-body-secondary small"><span class="spinner-border spinner-border-sm me-2"></span>Retrying for a faster, fuller answer…</p>`;
+    paintedFirst = false;
+    body.innerHTML = typingStatus('Retrying for a faster, fuller answer…');
     state.streaming = ac;
     setSending(true);
   }
@@ -1150,7 +1159,7 @@ function autoContinue(node, text, round, { booklet = false, mode = '' } = {}) {
   if (!isCut || !node?.isConnected) return;
   node.dataset.autoRound = String(round + 1);
   const note = node.querySelector('.truncated-note');
-  if (note) note.innerHTML = '<span class="spinner-border spinner-border-sm me-2"></span>Continuing the answer…';
+  if (note) note.innerHTML = '<span class="typing-status"><span class="stream-cursor" aria-hidden="true"></span><span>Continuing the answer…</span></span>';
   setTimeout(() => continueInPlace(node, { auto: round + 1 }), 250);
 }
 
@@ -1310,7 +1319,7 @@ async function continueInPlace(node, { auto = 0 } = {}) {
         timer = setTimeout(async () => {
           timer = null;
           await paint(false);
-        }, 70);
+        }, 35);
     }
     text += decoder.decode();
   } catch (err) {

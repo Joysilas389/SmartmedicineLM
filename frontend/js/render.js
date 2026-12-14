@@ -197,6 +197,14 @@ export async function renderMessage(el, raw, { final = false, sources = [], echo
       <button class="btn btn-sm btn-primary" data-action="continue" type="button"><i class="bi bi-arrow-down-circle me-1"></i>Continue</button>`;
     el.appendChild(box);
   }
+  if (!final && text.trim()) {
+    const caret = document.createElement('span');
+    caret.className = 'stream-cursor';
+    caret.setAttribute('aria-hidden', 'true');
+    const blocks = el.querySelectorAll('p, li, h1, h2, h3, h4, h5, h6, blockquote, td');
+    const target = blocks.length ? blocks[blocks.length - 1] : el;
+    target.appendChild(caret);
+  }
   return { citedTags, truncated };
 }
 
