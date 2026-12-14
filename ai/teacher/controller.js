@@ -169,7 +169,7 @@ function modeInstructions(mode, depth, policy, imageKind = 'auto', exam = 'step1
       return `MODE: CONTINUE. Your previous answer (the last assistant message) was cut off by the length limit. Your reply will be joined directly onto its last character, so begin with the very next words of the answer, mid-sentence if it stopped mid-sentence, and keep the same format and depth. Do not repeat, summarise or introduce anything already written, do not restart the lesson or a section, and add no preface such as "Continuing…". If it stopped inside an unfinished fenced block (a chain, svg illustration, mermaid diagram or flashcards), start that block again from its opening fence and write it completely; a block that is already closed is finished.`;
     case 'learn':
       return `MODE: LEARN FROM ZERO. ${depthLine}
-Assume the learner may know nothing about this topic. Follow these layers in order, using them as "##" headings (skip any that truly do not apply to this topic):
+Assume the learner may know nothing about this topic. Follow these layers in order as "##" headings (skip any that do not apply; each layer must add strictly new insight — never repeat a mechanism or clue already explained above):
 ${M.layersFor(policy, exam).map((l) => `- ${l}`).join('\n')}`;
     case 'review':
       return `MODE: REVIEW. Learner already met this topic. ${depthLine}
@@ -296,25 +296,28 @@ export function buildTeachingRequest(body = {}) {
   const full = ['learn', 'standard', 'review', 'image', 'image_eval', 'case', 'compare'].includes(mode);
   const lean = ['concise', 'recall'].includes(mode); // a short question gets a short brief
 
-  // Static/session-stable rules first (maximises prefix-cache hits across turns).
+  // Static/session-stable rules first (maximises prefix-cache hits across turns, zero redundant modules).
+  const hasSvg = ['learn', 'standard', 'vignette', 'case', 'compare', 'reexplain'].includes(mode);
   const staticParts = [M.IDENTITY, P.PHILOSOPHY, M.FORMAT];
   if (teaching && !lean) staticParts.push(P.CLINICAL_REASONING);
   if (teaching) staticParts.push(P.levelInstructions(level));
   if (policy.mermaid_diagrams && !['concise', 'recall', 'image_quiz'].includes(mode)) staticParts.push(M.MERMAID);
-  if (['learn', 'standard', 'vignette', 'case', 'compare', 'reexplain'].includes(mode)) staticParts.push(M.CHAT_VISUAL_SVG);
+  if (hasSvg) staticParts.push(M.CHAT_VISUAL_SVG);
   if (policy.plain_language_first) staticParts.push(M.PLAIN_LANGUAGE);
   if (policy.problem_first && (mode === 'learn' || mode === 'image')) staticParts.push(M.PROBLEM_FIRST);
   if (policy.mechanism_first) {
-    staticParts.push(M.MECHANISM);
     if (teaching) staticParts.push(P.FIRST_PRINCIPLES, P.WHY_REQUIREMENT);
+    else staticParts.push(M.MECHANISM);
   }
   if (teaching && !lean) staticParts.push(P.WHY_NOT, P.TERMINOLOGY);
   if (teaching) staticParts.push(P.UNCERTAINTY);
   if (teaching && !lean) staticParts.push(M.NOTEBOOK_STYLE);
-  if (full) staticParts.push(P.HIERARCHY, P.MISCONCEPTIONS, P.ANALOGY, P.CROSS_LINK, P.COGNITIVE_LOAD);
-  else if (mode === 'vignette') staticParts.push(P.CROSS_LINK);
-  if (full && depth !== 'quick') staticParts.push(P.SYNTHESIS, P.TEACHING_LOOP);
-  if (policy.mermaid_diagrams && full) staticParts.push(P.MINDMAP);
+  if (full) {
+    if (depth !== 'quick') staticParts.push(P.HIERARCHY, P.MISCONCEPTIONS, P.ANALOGY);
+    staticParts.push(P.CROSS_LINK, P.COGNITIVE_LOAD);
+  } else if (mode === 'vignette') staticParts.push(P.CROSS_LINK);
+  if (full && depth !== 'quick') staticParts.push(P.SYNTHESIS);
+  if (policy.mermaid_diagrams && full && !hasSvg) staticParts.push(P.MINDMAP);
   staticParts.push(M.COMMIT);
   if (policy.spatial_anchor && ['learn', 'standard', 'image'].includes(mode)) staticParts.push(M.SPATIAL_ANCHOR);
   if (!['image_quiz', 'continue'].includes(mode)) staticParts.push(M.examFocus(exam));
@@ -326,10 +329,10 @@ export function buildTeachingRequest(body = {}) {
   if (mode === 'recall' || mode === 'case') staticParts.push(P.QUESTION_LEVELS);
   if (mode === 'vignette') staticParts.push(ACCURACY_CHECKLIST);
   if (full && ['deep', 'comprehensive'].includes(depth)) staticParts.push(P.RETENTION_PLAN);
-  if (full && policy.treatment_mechanism) staticParts.push(P.GUIDELINE_FLAGS);
+  if (full && policy.treatment_mechanism && depth !== 'quick') staticParts.push(P.GUIDELINE_FLAGS);
   const rotation = P.rotationInstructions(controls.rotation);
   if (rotation && teaching && !lean) staticParts.push(rotation);
-  staticParts.push(P.EVIDENCE, P.REAL_PATIENT, M.SAFETY);
+  staticParts.push(P.EVIDENCE, teaching && !lean ? P.REAL_PATIENT : M.SAFETY);
   if (teaching && !lean) staticParts.push(P.QUALITY_CHECK);
   const imageKind = M.IMAGE_KINDS.includes(controls.imageKind) ? controls.imageKind : 'auto';
   const imageTurn = mode === 'image' || mode === 'image_quiz' || mode === 'image_eval' || (hasImages && mode !== 'continue');
@@ -338,7 +341,6 @@ export function buildTeachingRequest(body = {}) {
   staticParts.push(modeInstructions(mode, depth, policy, imageKind, exam));
   if (mode === 'learn' || (mode === 'standard' && (depth === 'deep' || depth === 'comprehensive'))) staticParts.push(M.CONCEPTS);
 
-  const hasSvg = ['learn', 'standard', 'vignette', 'case', 'compare', 'reexplain'].includes(mode);
   const temperature = clamp(Number(controls.temperature ?? 0.4), 0, 1);
   const maxTokens = maxTokensFor(mode, depth, controls.budgetBoost);
   const pace = lengthGuide(mode, maxTokens, { hasSvg });
