@@ -263,3 +263,28 @@ test('Clinical Reasoning Discovery methodology is prioritized in teaching prompt
   assert.deepEqual(findMemoryEchoes('Teach me Asthma from absolute zero', { currentChatId: 'c_new', chats, messages }), []);
   assert.equal(prepareMemoryEchoes([{ excerpt: 'a'.repeat(300) }, { excerpt: 'b'.repeat(300) }, { excerpt: 'c'.repeat(300) }]).length, 2);
 });
+
+test('Automated live inline annotations parse ==g:clue | note== cleanly and wire Tap-to-Decode + Hide clues toggle', async () => {
+  const { HIGHLIGHT_RE, parseHighlightContent } = await import('../frontend/js/booklet-pure.js');
+
+  const m1 = HIGHLIGHT_RE.exec('==g:ST elevation in II, III, aVF | Inferior STEMI (RCA) -> activate reperfusion==');
+  assert.ok(m1, 'HIGHLIGHT_RE matches inline annotated green pivot clue');
+  assert.equal(m1[1], 'g');
+  assert.deepEqual(parseHighlightContent(m1[2]), {
+    text: 'ST elevation in II, III, aVF',
+    note: 'Inferior STEMI (RCA) -> activate reperfusion',
+  });
+
+  const m2 = HIGHLIGHT_RE.exec('==plain highlight without note==');
+  assert.ok(m2);
+  assert.deepEqual(parseHighlightContent(m2[2]), { text: 'plain highlight without note', note: '' });
+
+  const renderSrc = read('frontend/js/render.js');
+  const css = read('frontend/css/app.css');
+  assert.match(renderSrc, /function enhanceAnnotations/);
+  assert.match(renderSrc, /data-ann-note=/);
+  assert.match(renderSrc, /clues-hidden/);
+  assert.match(css, /\.ann-card/);
+  assert.match(css, /\.ann-toggle/);
+  assert.match(css, /\.clues-hidden mark\.hl/);
+});

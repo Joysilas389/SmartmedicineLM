@@ -149,7 +149,7 @@ export const VIGNETTE_BREAKDOWN = `The learner pasted an exam-style clinical vig
 ## <full diagnosis or answer> (<organism, drug, or key entity in full>)
 
 ### Annotated vignette
-Repeat the stem and options verbatim (shorten only a very long stem; never alter a value), highlighting 3–6 clues: ==clue== (yellow, supporting), ==g:clue== (green, decisive diagnostic clue), ==p:clue== (pink, red flag or exam distractor). Follow with a > [!MARGIN] callout running a **Distractor analysis** on each clue on one short line in **everyday plain English first, then explicitly linked to the medical term and clinical reasoning**: "**<clue>:** plain meaning → **medical term** → key rule-in/out clue OR exam distractor tempting you toward Option X."
+Repeat the stem and options verbatim (shorten only a very long stem; never alter a value), annotating 3–6 clues inline with a **Distractor analysis** in **everyday plain English first, then linked to the medical term and clinical reasoning**: ==g:clue | plain meaning → medical term → decisive rule-in/out== (green, pivot clue), ==clue | plain meaning → medical term → supporting clue== (yellow, supporting), ==p:clue | plain meaning → medical term → red flag or exam distractor tempting Option X== (pink, distractor/red flag). The UI renders each inline note as tap-to-decode + a collapsible summary automatically, so do not repeat the same clues in a separate margin block.
 
 ### Definitive answer
 > [!ANSWER]
