@@ -908,6 +908,74 @@ mark.hl-purple { --hl: #c3b3f288; }
 [data-bs-theme="dark"] mark.hl-blue { --hl: #8fc9f5cc; }
 [data-bs-theme="dark"] mark.hl-pink { --hl: #f7a8c4cc; }
 [data-bs-theme="dark"] mark.hl-purple { --hl: #c3b3f2cc; }
+mark.hl-annotated {
+  padding: 1px 4px;
+  border-radius: 5px;
+  border-bottom: 1.5px dotted currentColor;
+  transition: box-shadow .14s ease, opacity .14s ease;
+}
+mark.hl-annotated.is-open { box-shadow: 0 0 0 2px var(--sm-hema); }
+.clues-hidden mark.hl { background: transparent !important; color: inherit !important; border-bottom-color: transparent !important; cursor: text; padding: 0; }
+.ann-card {
+  margin: 8px 0 12px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--sm-panel);
+  border: 1px solid var(--sm-rule);
+  border-left: 3px solid var(--sm-hema);
+  font-size: .88rem;
+  line-height: 1.48;
+}
+.ann-card.ann-green { border-left-color: #15803d; }
+.ann-card.ann-yellow { border-left-color: #b45309; }
+.ann-card.ann-pink { border-left-color: #be123c; }
+.ann-card.ann-blue { border-left-color: #1d4ed8; }
+.ann-card-head { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; margin-bottom: 5px; }
+.ann-phrase { font-size: .86rem; color: var(--sm-ink); min-width: 0; overflow-wrap: anywhere; }
+.ann-card-body { color: var(--sm-muted); overflow-wrap: anywhere; }
+.ann-close { margin-left: auto; border: 0; background: transparent; color: var(--sm-muted); padding: 2px 6px; border-radius: 6px; cursor: pointer; font-size: .78rem; }
+.ann-close:hover { background: var(--sm-rule); color: var(--sm-ink); }
+.ann-pill {
+  display: inline-flex; align-items: center; padding: 1px 8px; border-radius: 999px;
+  font-size: .72rem; font-weight: 700; flex: 0 0 auto; border: 1px solid transparent;
+}
+.ann-pill.ann-green { background: color-mix(in srgb, #15803d 14%, transparent); color: #166534; border-color: color-mix(in srgb, #15803d 35%, transparent); }
+.ann-pill.ann-yellow { background: color-mix(in srgb, #b45309 14%, transparent); color: #92400e; border-color: color-mix(in srgb, #b45309 35%, transparent); }
+.ann-pill.ann-pink { background: color-mix(in srgb, #be123c 14%, transparent); color: #9f1239; border-color: color-mix(in srgb, #be123c 35%, transparent); }
+.ann-pill.ann-blue { background: color-mix(in srgb, #1d4ed8 14%, transparent); color: #1e40af; border-color: color-mix(in srgb, #1d4ed8 35%, transparent); }
+[data-bs-theme="dark"] .ann-pill.ann-green { color: #86efac; }
+[data-bs-theme="dark"] .ann-pill.ann-yellow { color: #fcd34d; }
+[data-bs-theme="dark"] .ann-pill.ann-pink { color: #fda4af; }
+[data-bs-theme="dark"] .ann-pill.ann-blue { color: #93c5fd; }
+.ann-bar {
+  display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px;
+  margin: 8px 0 14px;
+}
+.ann-summary {
+  flex: 1 1 220px; min-width: 0;
+  padding: 7px 11px; border-radius: 10px;
+  background: var(--sm-panel); border: 1px solid var(--sm-rule);
+}
+.ann-summary-head {
+  display: flex; align-items: center; gap: 7px; cursor: pointer; list-style: none;
+  font-size: .78rem; font-weight: 700; color: var(--sm-hema); user-select: none;
+}
+.ann-summary-head::-webkit-details-marker { display: none; }
+.ann-chev { margin-left: auto; transition: transform .16s ease; }
+.ann-summary[open] .ann-chev { transform: rotate(180deg); }
+.ann-summary-list { display: grid; gap: 7px; margin-top: 8px; }
+.ann-row { display: grid; gap: 4px; padding-top: 6px; border-top: 1px solid var(--sm-rule); font-size: .83rem; }
+.ann-row:first-child { border-top: 0; padding-top: 0; }
+.ann-row-text { color: var(--sm-muted); overflow-wrap: anywhere; }
+.ann-row-text b { color: var(--sm-ink); }
+.ann-toggle {
+  display: inline-flex; align-items: center; gap: 5px;
+  padding: 7px 11px; border-radius: 10px; font-size: .78rem; font-weight: 600;
+  background: var(--sm-panel); border: 1px solid var(--sm-rule); color: var(--sm-ink);
+  cursor: pointer; flex: 0 0 auto;
+}
+.ann-toggle:hover { border-color: var(--sm-hema); color: var(--sm-hema); }
+@media print { .ann-toggle { display: none; } }
 /* clue highlights in a revealed question stem (not user highlights: no click-to-erase) */
 mark.qclue { background: var(--hl); color: inherit; padding: 0 2px; border-radius: 3px; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
 [data-bs-theme="dark"] mark.qclue { color: #10101a; }

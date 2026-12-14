@@ -6,6 +6,16 @@
 export const HIGHLIGHT_RE = /^==(?:([ygpb]):)?(?=\S)([^\n]*?\S)==(?!=)/;
 export const HIGHLIGHT_COLORS = { y: 'yellow', g: 'green', p: 'pink', b: 'blue' };
 
+/** Splits "clue | inline annotation note" into { text, note }. Plain "clue" returns { text, note: '' }. */
+export function parseHighlightContent(raw = '') {
+  const s = String(raw || '');
+  const idx = s.indexOf('|');
+  if (idx === -1) return { text: s.trim(), note: '' };
+  const text = s.slice(0, idx).trim();
+  const note = s.slice(idx + 1).trim();
+  return text && note ? { text, note } : { text: s.trim(), note: '' };
+}
+
 /** Extracts the <svg>…</svg> element from a fenced block's text (drops XML prologue, comments, text around it). */
 export function extractSvg(src = '') {
   const s = String(src).replace(/<\?xml[\s\S]*?\?>/gi, '').replace(/<!DOCTYPE[\s\S]*?>/gi, '').replace(/<!--[\s\S]*?-->/g, '');

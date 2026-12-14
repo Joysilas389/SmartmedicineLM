@@ -8,7 +8,7 @@ import { escapeHtml } from './ui.js';
 import { validateMermaid } from './validators.js';
 import { repairSvgLayout, repairSvgContrast, classifyPinLabels } from './svg-layout.js';
 import { splitSentences, parseErrors, matchErrors, gradeSpot } from './spot-pure.js';
-import { HIGHLIGHT_RE, HIGHLIGHT_COLORS, extractSvg, namespaceSvgIds, SVG_PURIFY, isExternalRef, parseRecall, isReferenceText, stripCitationMarks, normalizeMotion, ILLUSTRATION_SPEEDS, normalizeRole, normalizeModeTone, normalizeSpeed, looksCutOffMidSentence, detectDisjointSideBySideModes } from './booklet-pure.js';
+import { HIGHLIGHT_RE, HIGHLIGHT_COLORS, parseHighlightContent, extractSvg, namespaceSvgIds, SVG_PURIFY, isExternalRef, parseRecall, isReferenceText, stripCitationMarks, normalizeMotion, ILLUSTRATION_SPEEDS, normalizeRole, normalizeModeTone, normalizeSpeed, looksCutOffMidSentence, detectDisjointSideBySideModes } from './booklet-pure.js';
 import { loadMermaid } from './lazy-lib.js';
 import { renderMedScene } from './medscene.js';
 
@@ -47,7 +47,9 @@ if (globalThis.window?.marked) {
       },
     },
   });
-  // Highlighter: ==clue== (yellow), ==g:clue== green, ==p:clue== pink, ==b:clue== blue.
+  // Highlighter + inline automated annotations:
+  // ==clue== (yellow), ==g:clue== (green pivot), ==p:clue== (pink distractor/red flag), ==b:clue== (blue mechanism)
+  // Optional inline note: ==g:clue | plain meaning → medical term → clinical reasoning==
   window.marked.use({
     extensions: [
       {
@@ -57,10 +59,21 @@ if (globalThis.window?.marked) {
         tokenizer(src) {
           const m = HIGHLIGHT_RE.exec(src);
           if (!m) return undefined;
-          return { type: 'highlight', raw: m[0], color: HIGHLIGHT_COLORS[m[1] || 'y'], tokens: this.lexer.inlineTokens(m[2]) };
+          const { text, note } = parseHighlightContent(m[2]);
+          return {
+            type: 'highlight',
+            raw: m[0],
+            color: HIGHLIGHT_COLORS[m[1] || 'y'],
+            note,
+            tokens: this.lexer.inlineTokens(text),
+          };
         },
         renderer(token) {
-          return `<mark class="hl hl-${token.color}">${this.parser.parseInline(token.tokens)}</mark>`;
+          const inner = this.parser.parseInline(token.tokens);
+          if (token.note) {
+            return `<mark class="hl hl-${token.color} hl-annotated" data-ann-note="${escapeHtml(token.note)}" data-ann-kind="${token.color}" tabindex="0" role="button" aria-expanded="false">${inner}</mark>`;
+          }
+          return `<mark class="hl hl-${token.color}">${inner}</mark>`;
         },
       },
     ],
@@ -139,6 +152,7 @@ export async function renderMessage(el, raw, { final = false, sources = [], echo
   }
 
   enhanceCallouts(el);
+  enhanceAnnotations(el, { final });
   enhanceTables(el);
   el._chainIdx = 0; // chains are counted afresh on every render
   el._web = null;
@@ -213,6 +227,106 @@ function pending(label) {
   d.className = 'diagram diagram-pending';
   d.textContent = label;
   return d;
+}
+
+const ANN_META = {
+  green: { label: 'Decisive pivot', cls: 'ann-green' },
+  yellow: { label: 'Supporting clue', cls: 'ann-yellow' },
+  pink: { label: 'Distractor / red flag', cls: 'ann-pink' },
+  blue: { label: 'Key mechanism', cls: 'ann-blue' },
+};
+
+/**
+ * Wires live Tap-to-Decode inline annotation cards + a collapsible clue summary & Hide-clues
+ * self-test toggle whenever the model emits inline `==g:clue | note==` highlights.
+ */
+function enhanceAnnotations(root, { final = false } = {}) {
+  const marks = [...root.querySelectorAll('mark.hl-annotated[data-ann-note]')];
+  if (!marks.length) return;
+
+  const closeOpenCard = () => {
+    root.querySelectorAll('.ann-card').forEach((c) => c.remove());
+    marks.forEach((m) => {
+      m.classList.remove('is-open');
+      m.setAttribute('aria-expanded', 'false');
+    });
+  };
+
+  const openFor = (mark) => {
+    const alreadyOpen = mark.classList.contains('is-open');
+    closeOpenCard();
+    if (alreadyOpen) return;
+    const kind = mark.dataset.annKind || 'yellow';
+    const meta = ANN_META[kind] || ANN_META.yellow;
+    const note = mark.dataset.annNote || '';
+    const phrase = mark.textContent.trim();
+    const card = document.createElement('div');
+    card.className = `ann-card ${meta.cls}`;
+    card.setAttribute('role', 'region');
+    card.setAttribute('aria-label', meta.label);
+    card.innerHTML = `<div class="ann-card-head">
+        <span class="ann-pill ${meta.cls}">${escapeHtml(meta.label)}</span>
+        <b class="ann-phrase">${escapeHtml(phrase)}</b>
+        <button type="button" class="ann-close" aria-label="Close annotation"><i class="bi bi-x-lg"></i></button>
+      </div>
+      <div class="ann-card-body">${escapeHtml(note)}</div>`;
+    card.querySelector('.ann-close').addEventListener('click', (e) => {
+      e.stopPropagation();
+      closeOpenCard();
+    });
+    const hostBlock = mark.closest('p, li, blockquote, h1, h2, h3, h4, h5, h6') || mark.parentElement;
+    hostBlock.insertAdjacentElement('afterend', card);
+    mark.classList.add('is-open');
+    mark.setAttribute('aria-expanded', 'true');
+  };
+
+  for (const mark of marks) {
+    mark.addEventListener('click', (e) => {
+      if (root.classList.contains('clues-hidden')) return;
+      e.stopPropagation();
+      openFor(mark);
+    });
+    mark.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        if (!root.classList.contains('clues-hidden')) openFor(mark);
+      }
+    });
+  }
+
+  if (!final) return;
+
+  // Insert one compact bar (collapsible clue list + 1-tap Hide clues self-test toggle) after the last annotated block.
+  const lastMark = marks[marks.length - 1];
+  const anchor = lastMark.closest('p, li, blockquote, ul, ol') || lastMark.parentElement;
+  const bar = document.createElement('div');
+  bar.className = 'ann-bar';
+  const countLabel = marks.length === 1 ? '1 decoded clue' : `${marks.length} decoded clues`;
+  const rowsHtml = marks
+    .map((m, i) => {
+      const kind = m.dataset.annKind || 'yellow';
+      const meta = ANN_META[kind] || ANN_META.yellow;
+      return `<div class="ann-row">
+        <span class="ann-pill ${meta.cls}">${i + 1} · ${escapeHtml(meta.label)}</span>
+        <div class="ann-row-text"><b>${escapeHtml(m.textContent.trim())}:</b> ${escapeHtml(m.dataset.annNote || '')}</div>
+      </div>`;
+    })
+    .join('');
+  bar.innerHTML = `<details class="ann-summary">
+      <summary class="ann-summary-head"><i class="bi bi-highlighter"></i><span>Annotated clues · ${escapeHtml(countLabel)}</span><i class="bi bi-chevron-down ann-chev" aria-hidden="true"></i></summary>
+      <div class="ann-summary-list">${rowsHtml}</div>
+    </details>
+    <button type="button" class="ann-toggle" aria-pressed="false" title="Hide highlights to test yourself on the raw vignette"><i class="bi bi-eye-slash"></i><span>Hide clues</span></button>`;
+  const toggleBtn = bar.querySelector('.ann-toggle');
+  toggleBtn.addEventListener('click', () => {
+    const hidden = root.classList.toggle('clues-hidden');
+    if (hidden) closeOpenCard();
+    toggleBtn.setAttribute('aria-pressed', String(hidden));
+    toggleBtn.innerHTML = hidden
+      ? '<i class="bi bi-eye"></i><span>Show clues</span>'
+      : '<i class="bi bi-eye-slash"></i><span>Hide clues</span>';
+  });
+  anchor.insertAdjacentElement('afterend', bar);
 }
 
 function enhanceCallouts(root) {
