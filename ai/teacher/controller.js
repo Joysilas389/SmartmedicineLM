@@ -245,13 +245,13 @@ export function prepareMemoryEchoes(raw) {
   if (!Array.isArray(raw) || !raw.length) return [];
   return raw
     .filter((e) => e && typeof e.excerpt === 'string' && e.excerpt.trim())
-    .slice(0, 3)
+    .slice(0, 2)
     .map((e, i) => ({
       tag: /^M\d+$/.test(String(e.tag || '')) ? String(e.tag) : `M${i + 1}`,
-      chatTitle: String(e.chatTitle || 'Earlier scenario').replace(/[\n\r"]/g, ' ').trim().slice(0, 90),
-      concept: String(e.concept || '').replace(/[\n\r"]/g, ' ').trim().slice(0, 70),
-      system: String(e.system || '').replace(/[\n\r"]/g, ' ').trim().slice(0, 50),
-      excerpt: String(e.excerpt).replace(/[\n\r]+/g, ' ').trim().slice(0, 260),
+      chatTitle: String(e.chatTitle || 'Earlier case').replace(/[\n\r"]/g, ' ').trim().slice(0, 75),
+      concept: String(e.concept || '').replace(/[\n\r"]/g, ' ').trim().slice(0, 60),
+      system: String(e.system || '').replace(/[\n\r"]/g, ' ').trim().slice(0, 40),
+      excerpt: String(e.excerpt).replace(/[\n\r]+/g, ' ').trim().slice(0, 180),
     }));
 }
 
@@ -260,11 +260,10 @@ function memoryEchoInstructions(echoes) {
   const block = echoes
     .map(
       (e) =>
-        `<memory tag="${e.tag}" scenario="${escapeAttr(e.chatTitle)}"${e.concept ? ` concept="${escapeAttr(e.concept)}"` : ''}${e.system ? ` system="${escapeAttr(e.system)}"` : ''}>\n${e.excerpt}\n</memory>`
+        `<memory tag="${e.tag}" case="${escapeAttr(e.chatTitle)}"${e.concept ? ` concept="${escapeAttr(e.concept)}"` : ''}>${e.excerpt}</memory>`
     )
     .join('\n');
-  return `MEMORY ECHO (earlier clinical scenarios this learner already studied):
-Whenever a mechanism, drug, receptor, or contrast in this question connects to one of the learner's earlier scenarios below, EXPLICITLY quote or reference it inline with its tag [M1], [M2], etc. (e.g., "Just like your earlier Rheumatoid Arthritis (Abatacept) scenario [M1], where blocking CD28–CD80 induced anergy — here tuberculin activates that exact same handshake.") so the learner links this new scenario directly to what they already learned. Only cite [M#] tags that genuinely connect; never invent tags.\n<memory_echoes>\n${block}\n</memory_echoes>`;
+  return `PRIOR STUDY NOTES (cite [M1]/[M2] inline ONLY when the core mechanism or concept genuinely connects; skip if tangential; never invent tags):\n<memory_echoes>\n${block}\n</memory_echoes>`;
 }
 
 /**
@@ -299,6 +298,7 @@ export function buildTeachingRequest(body = {}) {
 
   // Static/session-stable rules first (maximises prefix-cache hits across turns).
   const staticParts = [M.IDENTITY, P.PHILOSOPHY, M.FORMAT];
+  if (teaching && !lean) staticParts.push(P.CLINICAL_REASONING);
   if (teaching) staticParts.push(P.levelInstructions(level));
   if (policy.mermaid_diagrams && !['concise', 'recall', 'image_quiz'].includes(mode)) staticParts.push(M.MERMAID);
   if (['learn', 'standard', 'vignette', 'case', 'compare', 'reexplain'].includes(mode)) staticParts.push(M.CHAT_VISUAL_SVG);

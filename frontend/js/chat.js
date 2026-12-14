@@ -955,7 +955,7 @@ async function runAssistant(chat, userMsg, images, pinned) {
   let echoes = [];
   if (!bookletMode && !continuing && allMsgs.length) {
     try {
-      echoes = findMemoryEchoes(userMsg.content, { currentChatId: chat.id, chats: state.chats, messages: allMsgs, limit: 3 });
+      echoes = findMemoryEchoes(userMsg.content, { currentChatId: chat.id, chats: state.chats, messages: allMsgs, limit: 2 });
       if (echoes.length) {
         aiMsg.echoes = echoes;
         renderEchoes(node, aiMsg);
@@ -1392,6 +1392,7 @@ async function appendMessage(m, { streaming = false } = {}) {
         <button class="btn-icon" data-action="report" type="button" aria-label="Report an error" title="Report an error in this answer"><i class="bi bi-flag"></i></button><button class="btn-icon" data-action="copy" type="button" aria-label="Copy response" title="Copy"><i class="bi bi-copy"></i></button></div>
       <div class="synapse-bar" aria-label="Active study tools">
         <span class="synapse-bar-label"><i class="bi bi-diagram-3"></i> Study tools</span>
+        <button type="button" class="synapse-pill" data-action="synapse-reason" title="Walk through clinical reasoning: problem summary, pivot clue, differential rule-in/rule-out, and next clinical decision"><i class="bi bi-lightbulb"></i><span>Clinical reasoning</span></button>
         <button type="button" class="synapse-pill" data-action="synapse-flip" title="Change one clinical clue at a time to see how the diagnosis shifts"><i class="bi bi-shuffle"></i><span>Change 1 clue</span></button>
         <button type="button" class="synapse-pill" data-action="synapse-rewind" title="Start from the key lab or exam finding and trace backward to the root cause"><i class="bi bi-rewind"></i><span>Trace backward</span></button>
         <button type="button" class="synapse-pill" data-action="synapse-timelapse" title="Follow this patient before, during, untreated, and after treatment"><i class="bi bi-clock-history"></i><span>Disease timeline</span></button>
@@ -1662,6 +1663,12 @@ async function onThreadClick(e) {
     const bridge = act.dataset.bridge || '';
     composeAndSend(
       `Walk me through this ${lvl} connection${clue}: "${bridge}". Start with a plain-English mental picture of how both sides connect physically, link to the exact exam terminology, and show one exam twist that tests this exact connection.`,
+      { newChat: false },
+    );
+  } else if (act.dataset.action === 'synapse-reason') {
+    if (state.streaming) return;
+    composeAndSend(
+      'Walk me through this using Clinical Reasoning Discovery: (1) One-line problem representation (age, tempo, core syndrome), (2) The single pivot clue that splits the differential in two, (3) Hypothesis testing — how the underlying mechanism explains why the true diagnosis wins and why the #1 look-alike fails, and (4) The decisive next clinical action (diagnostic test, stabilization, or treatment) and why.',
       { newChat: false },
     );
   } else if (act.dataset.action === 'synapse-flip') {
