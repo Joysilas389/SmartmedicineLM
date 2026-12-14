@@ -71,3 +71,31 @@ test('landing.js and learn.js wire all 3 modes cleanly with zero inline handlers
   assert.ok(!/\bon(?:click|input)\s*=/i.test(read('frontend/js/cre-curriculum.js')));
   assert.ok(!/\bon(?:click|input)\s*=/i.test(learn));
 });
+
+test('docExamTrack and docsForExam keep USMLE sources (e.g. FA CPR Biochemistry, Mehlman) out of CRE retrieval', async () => {
+  const { docExamTrack, docsForExam } = await import('../frontend/js/exams.js');
+  const docs = [
+    { id: 'd_fa', title: 'FA CPR Biochemistry', status: 'ready' },
+    { id: 'd_mehlman', title: 'Mehlman Immunology PDF', status: 'ready' },
+    { id: 'd_firstaid', title: 'First Aid for the USMLE Step 1', status: 'ready' },
+    { id: 'd_mdc', title: 'MDC++ Obstetrics & Gynaecology Notes', status: 'ready' },
+    { id: 'd_stg', title: 'Ghana Standard Treatment Guidelines', status: 'ready' },
+    { id: 'd_harrison', title: 'Harrisons Principles of Internal Medicine', status: 'ready' },
+  ];
+
+  assert.equal(docExamTrack(docs[0]), 'usmle');
+  assert.equal(docExamTrack(docs[1]), 'usmle');
+  assert.equal(docExamTrack(docs[2]), 'usmle');
+  assert.equal(docExamTrack(docs[3]), 'cre');
+  assert.equal(docExamTrack(docs[4]), 'cre');
+  assert.equal(docExamTrack(docs[5]), 'all');
+
+  const creIds = docsForExam(docs, 'cre').map((d) => d.id);
+  assert.deepEqual(creIds, ['d_mdc', 'd_stg', 'd_harrison'], 'CRE mode excludes USMLE-only books');
+
+  const usmleIds = docsForExam(docs, 'step1').map((d) => d.id);
+  assert.deepEqual(usmleIds, ['d_fa', 'd_mehlman', 'd_firstaid', 'd_harrison'], 'USMLE mode excludes CRE-only books');
+
+  // Explicit override on a doc is respected
+  assert.equal(docExamTrack({ title: 'FA CPR Biochemistry', examTrack: 'all' }), 'all');
+});

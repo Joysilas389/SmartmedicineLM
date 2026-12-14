@@ -5,14 +5,18 @@ import { graph, records, loadKnowledge } from './knowledge-store.js';
 import { mastery } from './learner-model.js';
 import { buildOfflineAnswer, termsOf } from './offline-answer.js';
 import { scoreText } from './notebook-pure.js';
+import { docsForExam, currentExam } from './exams.js';
 
 export async function offlineAnswer(question, reason, { docIds = null } = {}) {
   await loadKnowledge();
-  let hits = [];
-  try {
-    hits = await search(question, { k: 10, docIds, minScore: 0.8 });
-  } catch { /* library search is optional */ }
   const docs = await db.all('documents');
+  const scopedIds = docIds ?? docsForExam(docs.filter((d) => d.status === 'ready'), currentExam()).map((d) => d.id);
+  let hits = [];
+  if (!scopedIds || scopedIds.length) {
+    try {
+      hits = await search(question, { k: 10, docIds: scopedIds, minScore: 0.8 });
+    } catch { /* library search is optional */ }
+  }
   const passages = hits.map((h, i) => ({
     tag: `S${i + 1}`,
     docId: h.chunk.docId,
