@@ -57,7 +57,7 @@ const SUBTITLE = {
   step1: 'Pick a topic to start a full lesson from zero: problem, mechanism, timeline, patient, investigations, treatment, differentials, Step 1 reasoning and recall.',
   step2ck: 'Pick a topic for a full lesson built for Step 2 CK: presentation, diagnosis, which test first, the next best step and management, with the mechanism only as deep as the decisions need.',
   step3: 'Pick a topic for a full lesson built for Step 3: management over time, disposition, follow-up, prevention, ethics and biostatistics, taught the way the case simulations test it.',
-  cre: 'Ghana MDC Common Registration Exam (200 MCQs) — organized by the 5 MDC++ clinical folders (Internal Medicine, Surgery, Obs & Gynae, Paediatrics, Community Health) using the exact same first-principles & Synapse engine.',
+  cre: 'Ghana MDC Common Registration Exam (200 MCQs) — organized by the 5 MDC++ clinical folders (Internal Medicine, Surgery, Obs & Gynae, Paediatrics, Community Health) using the exact same first-principles & active-recall engine.',
 };
 
 function modeBarHtml(exam) {

@@ -85,8 +85,8 @@ async function saveErrorDnaCards(misses, questions) {
   }
   toast(
     added
-      ? `Added ${added} Error-DNA discriminator card${added === 1 ? '' : 's'} to your FSRS deck.`
-      : 'Those discriminator cards are already in your deck.',
+      ? `Added ${added} comparison flashcard${added === 1 ? '' : 's'} to your review deck.`
+      : 'Those comparison flashcards are already in your deck.',
     added ? 'success' : 'dark',
     3000,
   );
@@ -116,9 +116,9 @@ async function renderMistakes(body) {
   const missesByQid = new Map(misses.map((a) => [a.questionId, a]));
 
   body.innerHTML = `
-    <div id="nbErrorDna" class="mb-3">${renderErrorDnaCard(dna, { compact: true, title: 'Error-DNA Root-Cause Coach' })}</div>
+    <div id="nbErrorDna" class="mb-3">${renderErrorDnaCard(dna, { compact: true, title: 'Mistake Analysis Coach' })}</div>
     ${misses.length ? `<div class="nb-actions"><button type="button" class="btn btn-primary btn-sm" data-retest="all"><i class="bi bi-arrow-repeat me-1"></i>Re-test all ${misses.length}</button>
-      <button type="button" class="btn btn-outline-primary btn-sm" data-edna-cards="1" title="Build offline FSRS contrast cards from your missed questions"><i class="bi bi-stack me-1"></i>Discriminator flashcards</button>
+      <button type="button" class="btn btn-outline-primary btn-sm" data-edna-cards="1" title="Build offline comparison flashcards from your missed questions"><i class="bi bi-stack me-1"></i>Comparison flashcards</button>
       <button type="button" class="btn btn-outline-primary btn-sm" data-repair="1" title="An illustrated page for each missed question, built around the option that caught you"><i class="bi bi-bandaid me-1"></i>Repair booklet (${Math.min(misses.length, REPAIR_MAX)} page${Math.min(misses.length, REPAIR_MAX) === 1 ? '' : 's'})</button></div>` : ''}
     ${[...groups.entries()]
       .map(
@@ -144,7 +144,7 @@ async function renderMistakes(body) {
   wireErrorDnaCard($('#nbErrorDna', body), dna, {
     onVisual: (prompt) => composeAndSend(prompt),
     onMakeCards: () => saveErrorDnaCards(misses, questions),
-    onRetest: () => startBankBlock([...new Set(misses.map((a) => a.questionId))].slice(0, 20), 'Error-DNA mistake re-test', 'tutor'),
+    onRetest: () => startBankBlock([...new Set(misses.map((a) => a.questionId))].slice(0, 20), 'Mistake review re-test', 'tutor'),
     onNavigate: (href) => {
       location.hash = href;
     },

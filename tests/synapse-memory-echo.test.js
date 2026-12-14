@@ -67,7 +67,7 @@ test('findMemoryEchoes matches related earlier clinical scenarios and quotes ver
 
   const html = renderMemoryEchoesHtml(echoes);
   assert.match(html, /href="#\/chat\/chat_ra\?msg=msg_ra_1"/);
-  assert.match(html, /Memory Echo/);
+  assert.match(html, /Prior study notes/);
   assert.ok(!html.includes('<script'), 'HTML is escaped');
 });
 
@@ -78,7 +78,7 @@ test('extractBestExcerpt strips markdown fences and selects the highest-overlap 
   assert.ok(!ex.includes('<svg>'));
 });
 
-test('buildTeachingRequest injects Memory Echoes and 4-way Synapse + Decoy X-Ray instructions for vignettes', () => {
+test('buildTeachingRequest injects Memory Echoes and 4-way concept linking + distractor analysis instructions for vignettes', () => {
   const echoes = prepareMemoryEchoes([
     {
       tag: 'M1',
@@ -105,7 +105,7 @@ test('buildTeachingRequest injects Memory Echoes and 4-way Synapse + Decoy X-Ray
   assert.equal(req.mode, 'vignette');
   assert.match(req.systemDynamic, /<memory_echoes>/);
   assert.match(req.systemDynamic, /\[M1\]/);
-  assert.match(req.systemStatic, /Decoy X-Ray/);
+  assert.match(req.systemStatic, /Distractor analysis/);
   assert.match(req.systemStatic, /```synapse/);
   assert.match(req.systemStatic, /In-concept/);
   assert.match(req.systemStatic, /Cross-subject/);
