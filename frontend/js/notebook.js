@@ -52,7 +52,7 @@ async function whereOf(target = '') {
     const chat = m ? await db.get('chats', m.chatId) : null;
     return { href: m ? `#/chat/${m.chatId}` : '#/chat', label: chat?.title || 'A lesson', message: m };
   }
-  if (kind === 'doc') {
+  if (kind === 'doc' || kind === 'pdf') {
     const d = await db.get('documents', id);
     return { href: `#/viewer/${id}/${page || 1}`, label: `${d?.title || 'Document'}, p. ${page || 1}`, docId: id, page: Number(page) || 1 };
   }

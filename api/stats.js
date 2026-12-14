@@ -55,7 +55,11 @@ export default async function handler(req) {
       `WITH days AS (SELECT generate_series((now() - interval '13 days')::date, now()::date, interval '1 day')::date AS d),
        rec AS (
          SELECT user_id, store, data->>'role' AS role,
-                to_timestamp(COALESCE(NULLIF(data->>'createdAt','')::bigint, NULLIF(data->>'at','')::bigint, updated_at) / 1000.0)::date AS d
+                to_timestamp(COALESCE(
+                  CASE WHEN (data->>'createdAt') ~ '^\d+$' THEN (data->>'createdAt')::bigint END,
+                  CASE WHEN (data->>'at') ~ '^\d+$' THEN (data->>'at')::bigint END,
+                  updated_at
+                ) / 1000.0)::date AS d
            FROM sync_records WHERE updated_at > $1 AND NOT deleted AND store IN ('messages','attempts','flashcards'))
        SELECT to_char(days.d, 'YYYY-MM-DD') AS day,
               (SELECT count(*) FROM users WHERE created_at::date = days.d)::int AS signups,

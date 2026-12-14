@@ -179,9 +179,13 @@ async function onListClick(e) {
   if (act === 'open') location.hash = `#/viewer/${id}/1`;
   else if (act === 'ask') {
     if (doc.fileType === 'image') {
-      const { imageFromLibrary } = await import('./viewer.js');
-      const img = await imageFromLibrary(doc);
-      composeAndSend('Explain this image from absolute zero.', { images: [img] });
+      try {
+        const { imageFromLibrary } = await import('./viewer.js');
+        const img = await imageFromLibrary(doc);
+        composeAndSend('Explain this image from absolute zero.', { images: [img] });
+      } catch (err) {
+        toast(err?.message || 'This image is not stored on this device.', 'warning', 4000);
+      }
     } else {
       location.hash = '#/chat';
       startNewChat({ focus: false });

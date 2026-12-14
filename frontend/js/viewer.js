@@ -75,8 +75,9 @@ export function initViewer() {
     const dy = t.clientY - touch.y;
     const zoomedIn = stage.scrollWidth > stage.clientWidth + 4; // panning a zoomed page is not a page turn
     const selecting = String(getSelection() || '').trim().length > 0;
+    const dt = Date.now() - touch.t;
     touch = null;
-    if (zoomedIn || selecting || Math.abs(dx) < 60 || Math.abs(dx) < Math.abs(dy) * 1.6 || Date.now() - t.t > 900) return;
+    if (zoomedIn || selecting || Math.abs(dx) < 60 || Math.abs(dx) < Math.abs(dy) * 1.6 || dt > 900) return;
     turn(dx < 0 ? 1 : -1);
   }, { passive: true });
   // Redraw only when the width changes (rotating the phone). On phones the address bar slides in
@@ -389,6 +390,7 @@ async function currentPageAsImage() {
 
 export async function imageFromLibrary(doc) {
   const rec = await db.get('files', doc.id);
+  if (!rec?.blob) throw new Error('This image is not stored on this device. Open it from the device where you added it, or upload it again.');
   return { ...(await imageForModel(rec.blob)), name: doc.title };
 }
 

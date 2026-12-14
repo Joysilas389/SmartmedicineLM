@@ -1,7 +1,7 @@
 /* SmartMedicineLM entry point: hash router, theme, sidebar, model status. */
 import { state, saveSettings, isOwnerView } from './state.js';
 import { requestPersistence } from './store.js';
-import { $, $$, toast, skeleton } from './ui.js';
+import { $, $$, toast, skeleton, escapeHtml } from './ui.js';
 import { initChat, loadChats, renderChatList, openChat, startNewChat, updateTopbar, closeOffcanvas, currentChat } from './chat.js';
 import { initLibrary, loadDocuments, renderLibrary, renderSourcesPage } from './library.js';
 import { initViewer, openViewer } from './viewer.js';
@@ -309,7 +309,7 @@ function showBanner(kind, err) {
   }
   el.hidden = false;
   document.body.classList.add('has-banner');
-  el.innerHTML = `<i class="bi ${b.icon}"></i><div><b>${b.title}</b><div class="small">${b.text}${err && !BANNERS[kind] ? ` (${String(err.message || err).slice(0, 80)})` : ''}</div></div>
+  el.innerHTML = `<i class="bi ${b.icon}"></i><div><b>${b.title}</b><div class="small">${b.text}${err && !BANNERS[kind] ? ` (${escapeHtml(String(err.message || err).slice(0, 80))})` : ''}</div></div>
     <button class="btn btn-sm btn-light ms-auto" type="button" id="bannerReload">Reload</button>`;
   $('#bannerReload').addEventListener('click', () => location.reload());
 }
@@ -423,7 +423,7 @@ async function boot() {
     }
     if (chatsChanged) renderChatList();
     if (cardsChanged) updateDueBadge().catch(() => {});
-    if (!document.querySelector('#view-chat:not([hidden]) .msg') && !document.querySelector('.q-card')) route();
+    if (!document.querySelector('#view-chat:not([hidden]) .msg') && !document.querySelector('.view:not([hidden]) .q-card')) route();
   });
   setTimeout(scheduleIndexing, 3000); // index existing documents by meaning in the background
   // Instant repeat visits and offline use: the app is served from the phone (sw.js); a new

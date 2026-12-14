@@ -124,7 +124,7 @@ export async function renderToday() {
 }
 
 const task = (n, icon, title, sub, actions) => `<section class="today-task"><div class="today-num">${n}</div>
-  <div class="today-main"><div class="today-title"><i class="bi ${icon} me-2"></i>${escapeHtml(title)}</div><div class="small text-body-secondary">${sub}</div>
+  <div class="today-main"><div class="today-title"><i class="bi ${icon} me-2"></i>${escapeHtml(title)}</div><div class="small text-body-secondary">${escapeHtml(sub)}</div>
   ${actions ? `<div class="today-actions">${actions}</div>` : ''}</div></section>`;
 
 /* ================================================================== SEARCH */
@@ -293,6 +293,7 @@ function renderCalc() {
   });
   $('#calcAi').addEventListener('click', () => newAiCalcCase());
   const check = async () => {
+    if ($('#calcCheck')?.disabled) return;
     const r = checkAnswer(p, $('#calcInput').value);
     if (!r.valid) return toast('Type a number.', 'warning', 1500);
     practice.done++;

@@ -13,7 +13,8 @@ export const today = (now = new Date()) => now.toISOString().slice(0, 10);
 export const invalidateAccess = () => (cache = { at: 0, value: null });
 
 export function normaliseAccess(v = {}, env = {}) {
-  const daily = Number(v.dailyLimit);
+  const hasDaily = v.dailyLimit !== '' && v.dailyLimit !== null && v.dailyLimit !== undefined;
+  const daily = hasDaily ? Number(v.dailyLimit) : NaN;
   const max = Number(v.maxAccounts);
   const code = typeof v.signupCode === 'string' ? v.signupCode.trim() : null;
   return {

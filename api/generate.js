@@ -59,24 +59,30 @@ export default async function handler(req) {
   if (!parsed.ok) return parsed.response;
   const body = parsed.body;
 
-  const isTool = Boolean(TOOL_TASKS[body?.task]);
-  if (!isTool && body?.task !== 'questions') return json({ error: 'Unknown task.' }, 400);
+  const taskName = typeof body?.task === 'string' ? body.task : '';
+  const isTool = Object.hasOwn(TOOL_TASKS, taskName);
+  if (!isTool && taskName !== 'questions') return json({ error: 'Unknown task.' }, 400);
 
-  const request = isTool ? TOOL_TASKS[body.task](body) : buildQuestionRequest(body);
+  const request = isTool ? TOOL_TASKS[taskName](body) : buildQuestionRequest(body);
   if (request.error) return json({ error: request.error }, 400);
 
-  const fast = isTool && FAST_TASKS.has(body.task);
-  let spendResult = { ok: true, over: null };
-  const [provider] = await Promise.all([
-    liveProvider(process.env, 'questions', { fast }),
-    auth.user
-      ? spendOne(getDb(), auth.user)
-          .then((over) => (spendResult = { ok: true, over }))
-          .catch(() => (spendResult = { ok: false, over: null }))
-      : Promise.resolve(),
-  ]);
-  if (!spendResult.ok) return json({ error: 'Usage service temporarily unavailable. Please try again in a moment.', code: 'USAGE_UNAVAILABLE' }, 503);
-  if (spendResult.over) return json(spendResult.over, 429);
+  const fast = isTool && FAST_TASKS.has(taskName);
+  const provider = await liveProvider(process.env, 'questions', { fast });
+
+  if (req.signal?.aborted) return new Response(null, { status: 499 });
+  if (isTool && provider.id === 'demo')
+    return json({ error: 'Connect an AI model to use this (Settings → AI explains how).', code: 'DEMO' }, 503);
+
+  if (auth.user && (isTool || provider.id !== 'demo')) {
+    let spendResult = { ok: true, over: null };
+    try {
+      spendResult.over = await spendOne(getDb(), auth.user);
+    } catch {
+      spendResult.ok = false;
+    }
+    if (!spendResult.ok) return json({ error: 'Usage service temporarily unavailable. Please try again in a moment.', code: 'USAGE_UNAVAILABLE' }, 503);
+    if (spendResult.over) return json(spendResult.over, 429);
+  }
 
   if (isTool) return runTool(request, provider, req);
 
@@ -96,10 +102,16 @@ export default async function handler(req) {
   req.signal?.addEventListener('abort', onReqAbort, { once: true });
 
   try {
+    const providerCap = Number(provider.maxOutput) || 0;
+    const effectiveMax = providerCap > 0 ? Math.min(request.maxTokens, providerCap) : request.maxTokens;
+    const capNote =
+      providerCap > 0 && providerCap < request.maxTokens
+        ? `\n\nOUTPUT CEILING (HARD LIMIT): this model stops at ${effectiveMax} tokens. Keep each explanation tight so the complete JSON array closes cleanly with ]} inside ${effectiveMax} tokens.`
+        : '';
     const stream = await provider.stream({
-      system: request.system,
+      system: `${request.system}${capNote}`,
       messages: request.messages,
-      maxTokens: request.maxTokens,
+      maxTokens: effectiveMax,
       temperature: request.temperature,
       signal: ac.signal,
     });

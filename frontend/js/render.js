@@ -141,6 +141,8 @@ export async function renderMessage(el, raw, { final = false, sources = [], book
   enhanceCallouts(el);
   enhanceTables(el);
   el._chainIdx = 0; // chains are counted afresh on every render
+  el._web = null;
+  el._spotErrors = null;
   for (const code of el.querySelectorAll('pre > code')) {
     const lang = (code.className.match(/language-([\w-]+)/) || [])[1];
     const pre = code.parentElement;
@@ -1978,17 +1980,21 @@ function buildSpot(root, errors) {
     span.setAttribute('aria-checked', String(flags.has(i)));
     panel.querySelector('.spot-count').textContent = `${flags.size} flagged · ${errors.length} hidden`;
   };
-  root.addEventListener('click', (e) => {
+  if (root._spotClick) root.removeEventListener('click', root._spotClick);
+  if (root._spotKey) root.removeEventListener('keydown', root._spotKey);
+  root._spotClick = (e) => {
     const s = e.target.closest('.spot-s');
     if (s && root.contains(s)) toggle(s);
-  });
-  root.addEventListener('keydown', (e) => {
+  };
+  root._spotKey = (e) => {
     const s = e.target.closest?.('.spot-s');
     if (s && (e.key === 'Enter' || e.key === ' ')) {
       e.preventDefault();
       toggle(s);
     }
-  });
+  };
+  root.addEventListener('click', root._spotClick);
+  root.addEventListener('keydown', root._spotKey);
   const mark = (revealOnly) => {
     marked = true;
     const g = gradeSpot(revealOnly ? new Set() : flags, errorAt);

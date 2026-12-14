@@ -57,7 +57,7 @@ function vitalsHtml(v = {}) {
     ['spo2', 'Oxygen saturation', v.spo2, '%'],
   ];
   return `<div class="sim-vitals">${items
-    .map(([k, l, val, u]) => `<div class="sim-vital ${vitalFlag(k, val)}"><span>${l}</span><b>${val ?? '—'}${val != null && val !== '' ? u : ''}</b></div>`)
+    .map(([k, l, val, u]) => `<div class="sim-vital ${vitalFlag(k, val)}"><span>${l}</span><b>${val != null && val !== '' ? `${escapeHtml(String(val))}${u}` : '—'}</b></div>`)
     .join('')}</div>`;
 }
 
@@ -225,7 +225,7 @@ function timeline() {
 function debriefHtml(d) {
   const list = (title, items, cls) => (items.length ? `<h4 class="sim-h ${cls}">${title}</h4><ul>${items.map((x) => `<li>${escapeHtml(x)}</li>`).join('')}</ul>` : '');
   return `<div class="sim-debrief"><div class="d-flex justify-content-between flex-wrap gap-2"><h3 class="section-title mb-0">Debrief: ${escapeHtml(d.diagnosis)}</h3><span class="sim-score">${d.score}/100</span></div>
-    ${d.yourDiagnosis ? `<div class="sim-verdict v-${d.yourDiagnosis.replace(/\s+/g, '-')}"><b>Your diagnosis: ${escapeHtml(d.yourDiagnosis)}</b>${sim.commit?.diagnosis ? ` <span>(“${escapeHtml(sim.commit.diagnosis)}”)</span>` : ''}${d.diagnosisFeedback ? `<p>${escapeHtml(d.diagnosisFeedback)}</p>` : ''}</div>` : ''}
+    ${d.yourDiagnosis ? `<div class="sim-verdict v-${escapeHtml(String(d.yourDiagnosis).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, ''))}"><b>Your diagnosis: ${escapeHtml(d.yourDiagnosis)}</b>${sim.commit?.diagnosis ? ` <span>(“${escapeHtml(sim.commit.diagnosis)}”)</span>` : ''}${d.diagnosisFeedback ? `<p>${escapeHtml(d.diagnosisFeedback)}</p>` : ''}</div>` : ''}
     <p>${escapeHtml(d.outcome)}</p>
     ${list('Good questions', d.historyAsked, 'ok')}${list('Questions you missed', d.historyMissed, 'warn')}
     ${d.reasoning.length ? `<h4 class="sim-h">Your reasoning, replayed</h4><ol class="sim-replay">${d.reasoning.map((r) => `<li class="${/off track/i.test(r.note) ? 'off' : 'on'}"><b>${escapeHtml(r.step)}</b>${r.learned ? `<span>${escapeHtml(r.learned)}</span>` : ''}${r.note ? `<em>${escapeHtml(r.note)}</em>` : ''}</li>`).join('')}</ol>` : ''}

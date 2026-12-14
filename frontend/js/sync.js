@@ -203,8 +203,7 @@ async function flushOnHide() {
     const res = await fetch('/api/sync', { method: 'POST', headers, body, keepalive: true });
     if (res.ok) {
       await db.ackOutbox(sent);
-      const r = await res.json().catch(() => null);
-      if (r?.cursor != null) await setMeta('cursor', r.cursor);
+      // Do not advance the pull cursor here without applying r.changes; the next syncNow() will pull and apply any remote changes safely.
       sync.lastSync = Date.now();
       sync.pending = await db.count('outbox');
     }

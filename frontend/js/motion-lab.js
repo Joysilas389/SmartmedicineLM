@@ -2279,6 +2279,10 @@ function renderCardiacCycleSvg({ mode = 'normal', step = 2, paused = false }) {
    Runtime State & Clean Teardown
    ========================================================================== */
 
+function prefersReducedMotion() {
+  return typeof window !== 'undefined' && Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches);
+}
+
 const labState = {
   sceneId: MOTION_SCENES[0].id,
   mode: MOTION_SCENES[0].defaultMode,
@@ -2287,16 +2291,12 @@ const labState = {
   speed: 1,
   spotlightMoving: false,
   playing: false,
-  motionPaused: false,
+  motionPaused: prefersReducedMotion(),
 };
 
 let playTimer = null;
 let hashHandler = null;
 let activeHost = null;
-
-function prefersReducedMotion() {
-  return typeof window !== 'undefined' && Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches);
-}
 
 function clearTimers() {
   if (playTimer) {
@@ -2395,7 +2395,7 @@ function updateDynamicRegion(host) {
   const sc = currentScene();
   const modeObj = sc.modes.find((m) => m.id === labState.mode) || sc.modes[0];
   const stepObj = sc.steps[labState.step] || sc.steps[0];
-  const paused = labState.motionPaused || prefersReducedMotion();
+  const paused = labState.motionPaused;
 
   const stage = $('[data-mlab-stage]', host);
   if (stage) {
@@ -2466,7 +2466,8 @@ function togglePlaySteps(host) {
 
 export function renderMotionLab(host, opts = {}) {
   if (!host) return;
-  if (opts.scene && MOTION_SCENES.some((s) => s.id === opts.scene) && opts.scene !== labState.sceneId) {
+  const isNewMount = activeHost !== host;
+  if (isNewMount && opts.scene && MOTION_SCENES.some((s) => s.id === opts.scene) && opts.scene !== labState.sceneId) {
     selectScene(opts.scene);
   }
   clearTimers();
@@ -2484,7 +2485,7 @@ export function renderMotionLab(host, opts = {}) {
   const modeObj = sc.modes.find((m) => m.id === labState.mode) || sc.modes[0];
   const stepObj = sc.steps[labState.step] || sc.steps[0];
   const speedMeta = currentSpeedMeta();
-  const paused = labState.motionPaused || prefersReducedMotion();
+  const paused = labState.motionPaused;
   const movingItems = sc.legend?.moving || [];
   const staticItems = sc.legend?.static || [];
 

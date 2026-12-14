@@ -93,7 +93,13 @@ Set "done": true only when the case has reached a natural end (definitive treatm
     end: `The case is over.${myDiagnosis ? ` The learner's final diagnosis: "${myDiagnosis}".` : ''}${myPlan ? ` Their next step: "${myPlan}".` : ''} Write the debrief. Judge the history-taking from the questions they asked the patient, if any. Shape:
 {"diagnosis":"the true diagnosis","your_diagnosis":"correct | partly correct | incorrect | not given","diagnosis_feedback":"one or two sentences on the learner's diagnosis and next step","history_asked":["key questions the learner asked that mattered, and what each revealed"],"history_missed":["key questions they did not ask, and what the answer would have revealed"],"reasoning":[{"step":"what the learner did, in order","learned":"what it showed","note":"on track, or off track and why"}],"outcome":"how the patient ended up and why","score":<0–100 for history, safety, timeliness and appropriateness>,"good":["orders that were right and timely"],"missed":["important actions that were missed or late, with why they mattered"],"harmful":["harmful or unnecessary orders, with why"],"ideal":["the ideal sequence of actions, in order, with timing"],"teaching":"3–5 sentences on the reasoning: the clues, the mechanism, and the decision points","high_yield":"one-sentence exam takeaway"}`,
   };
-  const messages = turn === 'start' ? [{ role: 'user', content: shapes.start }] : [...history, { role: 'user', content: shapes[turn] }];
+  const rawMessages = turn === 'start' ? [{ role: 'user', content: shapes.start }] : [...history, { role: 'user', content: shapes[turn] }];
+  const messages = [];
+  for (const m of rawMessages) {
+    const prev = messages[messages.length - 1];
+    if (prev && prev.role === m.role) prev.content += `\n\n${m.content}`;
+    else messages.push({ role: m.role, content: m.content });
+  }
   return { system, messages, maxTokens, temperature: turn === 'start' ? 0.8 : 0.4 };
 }
 

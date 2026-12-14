@@ -202,6 +202,7 @@ async function renderReview() {
       }
     </div>`;
   $('#endReview').addEventListener('click', () => {
+    if ('speechSynthesis' in window) speechSynthesis.cancel();
     session = null;
     renderFlashcards();
   });
@@ -218,8 +219,11 @@ async function renderReview() {
     session.shown = true;
     renderReview();
   });
-  page.querySelectorAll('[data-grade]').forEach((b) =>
+  const gradeBtns = [...page.querySelectorAll('[data-grade]')];
+  gradeBtns.forEach((b) =>
     b.addEventListener('click', async () => {
+      if (b.disabled) return;
+      gradeBtns.forEach((btn) => (btn.disabled = true));
       const grade = Number(b.dataset.grade);
       const now = Date.now();
       const next = scheduler().next(migrateCard(card), grade, now);

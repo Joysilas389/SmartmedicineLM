@@ -14,7 +14,7 @@ import { ERROR_TYPES, mastery, status, bottlenecks, errorBreakdown } from './lea
 import { SYSTEMS } from './graph-seed.js';
 import { subjectsFor } from './subjects.js';
 import { search } from './retrieval.js';
-import { renderMessage } from './render.js';
+import { renderMessage, markDeckAdded } from './render.js';
 import { addCards } from './flashcards.js';
 import { composeAndSend } from './chat.js';
 import { EXAMS, examKey, examShort, currentExam } from './exams.js';
@@ -933,7 +933,13 @@ async function renderReveal(host, q, a) {
 
   if (q.mechanism) {
     const steps = q.mechanism.split(/\s*(?:→|->|⟶)\s*/).filter(Boolean);
-    await renderMessage($('#rvChain', host), steps.length > 1 ? '```chain\n' + steps.join('\n') + '\n```' : q.mechanism, { final: true });
+    const chainEl = $('#rvChain', host);
+    await renderMessage(chainEl, steps.length > 1 ? '```chain\n' + steps.join('\n') + '\n```' : q.mechanism, { final: true });
+    chainEl?.addEventListener('chain:step', (e) => {
+      const { step, prev } = e.detail || {};
+      if (!step) return;
+      composeAndSend(prev ? `Why does "${prev}" lead to "${step}" in ${q.concept}? Explain from first principles.` : `Explain "${step}" in ${q.concept} from first principles.`);
+    });
   } else $('#rvChain', host).closest('.rv-section').remove();
   // "Show me the case where B is right": the same patient, with the clues changed so B wins.
   host.querySelectorAll('[data-flip]').forEach((b) =>
@@ -980,7 +986,15 @@ async function renderReveal(host, q, a) {
   );
   if (q.recall?.length) {
     const block = q.recall.map((r) => `Q: ${r.q.replace(/\n/g, ' ')}\nA: ${r.a.replace(/\n/g, ' ')}`).join('\n');
-    await renderMessage($('#rvRecall', host), '```recall\n' + block + '\n```', { final: true });
+    const recallHost = $('#rvRecall', host);
+    await renderMessage(recallHost, '```recall\n' + block + '\n```', { final: true });
+    recallHost?.querySelector('[data-action="save-cards"]')?.addEventListener('click', async (e) => {
+      const deck = e.currentTarget.closest('.fc-deck, .recall-box');
+      if (!deck?._cards?.length) return;
+      const n = await addCards(deck._cards, { concept: q.concept, system: q.system, source: 'question' });
+      markDeckAdded(deck, n);
+      toast(`${n} card${n === 1 ? '' : 's'} added to your deck.`, 'success', 2000);
+    });
   }
 
   $$('[data-err]', host).forEach((b) => b.addEventListener('click', () => classifyError(q, a, b.dataset.err, host)));
@@ -1044,7 +1058,7 @@ async function classifyError(q, a, type, host) {
 function startTimer() {
   const tick = () => {
     const el = $('#qTimer');
-    if (!block || !el) return clearInterval(timer);
+    if (!block || !el || $('#view-questions')?.hidden) return clearInterval(timer);
     if (block.timer === 'up') {
       const s = Math.max(0, Math.round((Date.now() - (block.startedAt || Date.now())) / 1000));
       el.textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;

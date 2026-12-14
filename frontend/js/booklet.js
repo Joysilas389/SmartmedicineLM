@@ -164,13 +164,16 @@ export function printPages(pages, { title = 'SmartMedicineLM notes', subtitle = 
   const prevTitle = document.title;
   const html = document.documentElement;
   const prevTheme = html.getAttribute('data-bs-theme');
+  const hadNight = html.classList.contains('night');
   html.setAttribute('data-bs-theme', 'light'); // paper is white whatever the screen theme
+  html.classList.remove('night');
   document.title = title; // becomes the suggested PDF file name
   const done = () => {
     document.body.classList.remove('print-booklet');
     root.remove();
     document.title = prevTitle;
     if (prevTheme) html.setAttribute('data-bs-theme', prevTheme);
+    if (hadNight) html.classList.add('night');
     window.removeEventListener('afterprint', done);
   };
   window.addEventListener('afterprint', done);

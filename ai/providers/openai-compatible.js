@@ -66,7 +66,7 @@ export function createOpenAICompatibleProvider(env, opts = {}) {
     model,
     maxOutput,
     supportsVision,
-    configured: Boolean(apiKey),
+    configured: Boolean(apiKey || /localhost|127\.0\.0\.1/.test(baseUrl)),
     stream,
     vision: (args) => stream(args),
     async generate(args) {

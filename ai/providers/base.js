@@ -53,6 +53,7 @@ export function sseToText(body, extract, onFlush = null) {
         }
       },
       flush(controller) {
+        buffer += decoder.decode();
         if (buffer) handleLine(buffer, controller);
         const tail = typeof onFlush === 'function' ? onFlush() : '';
         if (tail) controller.enqueue(encoder.encode(tail));
@@ -71,6 +72,7 @@ export async function streamToString(stream, signal) {
   if (signal) {
     if (signal.aborted) {
       onAbort();
+      reader.releaseLock();
       throw signal.reason || Object.assign(new Error('Aborted'), { name: 'AbortError' });
     }
     signal.addEventListener('abort', onAbort, { once: true });
@@ -86,6 +88,7 @@ export async function streamToString(stream, signal) {
     return out + decoder.decode();
   } finally {
     signal?.removeEventListener('abort', onAbort);
+    try { reader.releaseLock(); } catch { /* already released */ }
   }
 }
 

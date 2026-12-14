@@ -43,7 +43,7 @@ export function createAnthropicProvider(env) {
     if (!apiKey) throw new ProviderError('ANTHROPIC_API_KEY is not set.', 500);
     const headers = { 'content-type': 'application/json', 'x-api-key': apiKey, 'anthropic-version': '2023-06-01' };
     const formattedSystem = formatSystem(system, systemStatic, systemDynamic);
-    const body = { model, ...(formattedSystem ? { system: formattedSystem } : {}), max_tokens: maxTokens, temperature, stream: true, messages: toAnthropic(messages) };
+    const body = { model, ...(formattedSystem ? { system: formattedSystem } : {}), max_tokens: Math.min(maxTokens, maxOutput), temperature, stream: true, messages: toAnthropic(messages) };
     let res;
     if (web && Date.now() >= webUnavailableUntil) {
       try {
