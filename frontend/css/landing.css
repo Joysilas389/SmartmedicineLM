@@ -1944,6 +1944,107 @@
   .ld-foot-links { margin-left: 0; }
 }
 
+/* ---- Three Exam Modes selector (USMLE · CRE MDC Ghana · Primaries) ---- */
+.ld-mode-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+}
+.ld-mode-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 20px 20px 18px;
+  border-radius: 20px;
+  background: var(--sm-paper);
+  border: 1px solid var(--sm-rule);
+  box-shadow: var(--ld-card-shadow);
+  transition: transform .2s ease, box-shadow .2s ease, border-color .2s ease;
+}
+.ld-mode-card:hover:not(.is-soon) {
+  transform: translateY(-3px);
+  box-shadow: var(--ld-card-shadow-hover);
+  border-color: var(--sm-hema);
+}
+.ld-mode-card.mode-cre {
+  border-color: color-mix(in srgb, var(--sm-green) 42%, var(--sm-rule));
+}
+.ld-mode-card.is-soon {
+  opacity: .84;
+  background: var(--sm-panel);
+  border-style: dashed;
+}
+.ld-mode-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.ld-mode-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: .74rem;
+  font-weight: 800;
+  background: var(--sm-hema-soft);
+  color: var(--sm-hema);
+}
+.ld-mode-card.mode-cre .ld-mode-badge {
+  background: var(--sm-green-soft);
+  color: var(--sm-green);
+}
+.ld-mode-badge.soon {
+  background: var(--sm-amber-soft);
+  color: var(--sm-amber);
+}
+.ld-mode-region {
+  font-size: .74rem;
+  font-weight: 600;
+  color: var(--sm-muted);
+}
+.ld-mode-card h3 {
+  margin: 2px 0 0;
+  font-size: 1.28rem;
+  font-weight: 800;
+  letter-spacing: -.02em;
+  color: var(--sm-ink);
+}
+.ld-mode-sub {
+  font-size: .86rem;
+  font-weight: 700;
+  color: var(--sm-hema);
+}
+.ld-mode-card.mode-cre .ld-mode-sub { color: var(--sm-green); }
+.ld-mode-card.is-soon .ld-mode-sub { color: var(--sm-amber); }
+.ld-mode-card p {
+  margin: 0;
+  font-size: .9rem;
+  line-height: 1.5;
+  color: var(--sm-muted);
+}
+.ld-mode-pillars {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 2px;
+}
+.ld-mode-pillars span {
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: .75rem;
+  font-weight: 600;
+  background: var(--sm-panel);
+  border: 1px solid var(--sm-rule);
+  color: var(--sm-ink);
+}
+.ld-mode-foot { margin-top: auto; padding-top: 8px; }
+@media (max-width: 960px) {
+  .ld-mode-grid { grid-template-columns: minmax(0, 1fr); }
+}
+
 /* ---- reduced motion ---- */
 @media (prefers-reduced-motion: reduce) {
   .landing *, .landing *::before, .landing *::after, .install-help * {

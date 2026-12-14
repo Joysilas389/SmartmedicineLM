@@ -70,6 +70,7 @@ export const EXAMS = {
   step1: { label: 'USMLE Step 1', short: 'Step 1' },
   step2ck: { label: 'USMLE Step 2 CK', short: 'Step 2 CK' },
   step3: { label: 'USMLE Step 3', short: 'Step 3' },
+  cre: { label: 'CRE (MDC Ghana · 200 MCQs)', short: 'CRE (MDC)' },
 };
 export const examOf = (exam) => (EXAMS[exam] ? exam : 'step1');
 
@@ -77,6 +78,7 @@ const EXAM_FOCUS = {
   step1: `TARGET EXAM: USMLE Step 1 (basic science applied to medicine). Emphasise first-principles pathophysiology, molecular/pharmacologic mechanisms, illness scripts, and 2nd/3rd-order leaps (bedside clue → unstated diagnosis → molecular defect, histology, receptor, or predicted lab shift).`,
   step2ck: `TARGET EXAM: USMLE Step 2 CK (clinical knowledge). Keep mechanisms concise—just enough to make clinical decisions logical. Prioritise: most likely diagnosis; diagnostic algorithm (best initial vs confirmatory test, when to image); NEXT BEST STEP vs definitive treatment; stabilising an unstable patient first (ABCDE) before diagnosis; first-line vs alternative therapy and contraindications (pregnancy, allergy, organ failure); fatal complications; screening/prevention; and why the #1 tempting wrong step fails. Follow current US guidelines (USPSTF, ACC/AHA, ADA, ACOG).`,
   step3: `TARGET EXAM: USMLE Step 3 (independent practice). Emphasise longitudinal management across settings: initial ED/ward/clinic orders, disposition (ICU/admit/observe/discharge) and why, monitoring and reassessment triggers, escalation if not improving, follow-up, prevention/screening/vaccines, counselling, ethics/law, patient safety, biostatistics applied to studies, and cost-conscious care. Think like Computer-based Case Simulations (first orders, setting, evolution over time, closing orders). Follow current US practice.`,
+  cre: `TARGET EXAM: Common Registration Examination (CRE — 200 MCQs) by the Medical and Dental Council (MDC) Ghana for medical graduates who have completed medical school and passed Final Part 1 & Part 2. Cover all 5 core clinical pillars (Internal Medicine, Surgery, Obstetrics & Gynaecology, Paediatrics, Community Health) using the exact same first-principles and Synapse reasoning. Prioritise: clinical diagnosis & differentials, immediate emergency stabilisation ("call for help, assign roles, 2 wide-bore IV cannulae, IV fluids, FBC, BUE & Cr, grouping & cross-matching [GCM], urinary catheter, monitor vitals"), Ghana/West African protocols & Standard Treatment Guidelines (e.g., GAM IV antibiotics [Gentamicin + Ampicillin + Metronidazole] in septic abortion/intra-abdominal sepsis, Manual Vacuum Aspiration, blood film for malaria parasites, avoiding pethidine in sickle cell vaso-occlusive crisis, typhoid ileal perforation, Burkitt lymphoma, DOTS TB control, Kangaroo Mother Care, outbreak attack-rate calculations & levels of prevention), complications, and why the #1 tempting distractor fails.`,
 };
 export const examFocus = (exam) => EXAM_FOCUS[examOf(exam)];
 
@@ -84,6 +86,7 @@ const EXAM_HIGH_YIELD = {
   step1: `High-yield points go in [!HIGHYIELD] callouts with four bold-labelled lines: **The fact**, **Why it is true**, **Common distractor**, **Why the distractor is wrong** (naming the single finding or pertinent negative that rules out the #1 look-alike). Teach clue → mechanism → diagnosis → 2nd/3rd-order prediction, never buzzword matching.`,
   step2ck: `High-yield points go in [!HIGHYIELD] callouts with four bold-labelled lines: **The clue**, **Next best step**, **Why this step first**, **The tempting wrong step and why it is wrong** (plus what single change would make it right). Teach presentation → diagnosis → decision, never buzzword matching.`,
   step3: `High-yield points go in [!HIGHYIELD] callouts with four bold-labelled lines: **The situation**, **The management decision**, **Why now and in this setting**, **The common error and its consequence**.`,
+  cre: `High-yield points go in [!HIGHYIELD] callouts with four bold-labelled lines: **The clinical clue**, **Most likely diagnosis / next priority step**, **Why (mechanism & Ghana/MDC protocol)**, **The tempting wrong option and why it fails** (plus the single finding that would flip it).`,
 };
 export const examHighYield = (exam) => EXAM_HIGH_YIELD[examOf(exam)];
 export const STEP1 = EXAM_HIGH_YIELD.step1; // kept for compatibility
