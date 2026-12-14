@@ -3,7 +3,7 @@ import { state, saveSettings, POLICY_TOGGLES, isOwnerView } from './state.js';
 import { db } from './store.js';
 import { $, $$, uid, escapeHtml, safeImageSrc, toast, confirmDialog, promptDialog, selectDialog, downloadText, debounce } from './ui.js';
 import { CHAT_TOPICS, OTHER_TOPIC, classifyChatTopic, topicIcon, shortTopicLabel } from './chat-classifier.js';
-import { renderMessage, handleDiagramAction, extractConceptBlock } from './render.js';
+import { renderMessage, handleDiagramAction, extractConceptBlock, markDeckAdded } from './render.js';
 import { planFor, mergeLessonBlock, recordEvidence } from './knowledge-store.js';
 import { enableHighlighting } from './highlights.js';
 import { suggestPrompts, classifyInput, PROMPT_LIBRARY, firstPlaceholder } from './prompt-coach.js';
@@ -2030,12 +2030,4 @@ export async function startExplainBack(concept) {
   els.input.focus();
   els.input.setSelectionRange(els.input.value.length, els.input.value.length);
   toast('Explain it as if teaching a classmate, then send it to be graded.', 'info', 4000);
-}
-
-/** Shows that a lesson's cards are already in the deck. */
-function markDeckAdded(deckEl, n = null) {
-  const btn = deckEl?.querySelector('[data-action="save-cards"]');
-  if (!btn) return;
-  btn.disabled = true;
-  btn.innerHTML = `<i class="bi bi-check2 me-1"></i>${n == null ? 'In your deck' : n ? `Added ${n} to your deck` : 'Already in your deck'}`;
 }

@@ -2195,3 +2195,12 @@ function enhanceMemoryCitations(root, echoes = []) {
   }
 }
 
+/** Shows that a lesson, question, or ECG deck's cards are already in the user's deck. */
+export function markDeckAdded(deckEl, n = null) {
+  const btn = deckEl?.querySelector('[data-action="save-cards"]');
+  if (!btn) return;
+  btn.disabled = true;
+  btn.innerHTML = `<i class="bi bi-check2 me-1"></i>${n == null ? 'In your deck' : n ? `Added ${n} to your deck` : 'Already in your deck'}`;
+}
+
+
