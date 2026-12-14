@@ -154,13 +154,13 @@ export function dot(a, b) {
  * Nearest passages by meaning: [{ id, score }] best first, or null when semantic search
  * is off or the model is not ready within `waitMs` (callers then use BM25 alone).
  */
-export async function vectorSearch(query, { docIds = null, k = 40, minScore = 0.3, waitMs = 4000 } = {}) {
-  if (!enabled()) return null;
+export async function vectorSearch(query, { docIds = null, k = 40, minScore = 0.3, waitMs = 500 } = {}) {
+  if (!enabled() || status.state !== 'ready' || indexing) return null;
   const all = await vectors();
   if (!all.size) return null;
   let qv;
   try {
-    const timeout = new Promise((_, rej) => setTimeout(() => rej(new Error('model not ready')), status.state === 'ready' ? 15000 : waitMs));
+    const timeout = new Promise((_, rej) => setTimeout(() => rej(new Error('vector search timeout')), waitMs));
     [qv] = await Promise.race([embed([query.slice(0, 1000)]), timeout]);
   } catch {
     return null;

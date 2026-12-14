@@ -170,10 +170,37 @@ function learnFrom(body, detail) {
   return true;
 }
 
-export async function postWithFallback(url, headers, body, providerName, signal) {
+export const DEFAULT_HEADERS_TIMEOUT_MS = 15_000;
+
+export async function postWithFallback(url, headers, body, providerName, signal, { timeoutMs = DEFAULT_HEADERS_TIMEOUT_MS } = {}) {
   for (let attempt = 0; attempt < 4; attempt++) {
     const sent = applyAdjustments(body);
-    const res = await fetch(url, { method: 'POST', headers, body: JSON.stringify(sent), ...(signal ? { signal } : {}) });
+    let timer = null;
+    let timedOut = false;
+    const fetchPromise = fetch(url, { method: 'POST', headers, body: JSON.stringify(sent), ...(signal ? { signal } : {}) });
+    let res;
+    try {
+      if (timeoutMs > 0) {
+        res = await Promise.race([
+          fetchPromise,
+          new Promise((_, reject) => {
+            timer = setTimeout(() => {
+              timedOut = true;
+              reject(new ProviderError(`${providerName} took too long to respond.`, 504, 'TIMEOUT'));
+            }, timeoutMs);
+          }),
+        ]);
+      } else {
+        res = await fetchPromise;
+      }
+    } catch (err) {
+      if (timedOut) {
+        fetchPromise.then((late) => late?.body?.cancel?.().catch(() => {})).catch(() => {});
+      }
+      throw err;
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
     if (res.ok && res.body) return res;
     if (res.status !== 400) throw await upstreamError(res, providerName);
     let text = '';
@@ -185,6 +212,75 @@ export async function postWithFallback(url, headers, body, providerName, signal)
     if (!learnFrom(sent, errorDetail(text))) throw errorFromBody(res.status, text, providerName);
   }
   throw new ProviderError(`${providerName} rejected the request parameters.`, 502);
+}
+
+/**
+ * Races the first non-empty chunk of a ReadableStream against `timeoutMs`.
+ * If the first byte arrives in time, returns a new ReadableStream that immediately emits
+ * that chunk and pipes the rest with zero extra buffering. If the stream stalls silently
+ * past `timeoutMs`, cancels the reader and throws a 504 ProviderError so callers can
+ * disable web search or fail over to the next provider immediately.
+ */
+export async function withFirstByteTimeout(stream, timeoutMs, signal, label = 'Model') {
+  if (!stream || typeof stream.getReader !== 'function' || !(timeoutMs > 0)) return stream;
+  const reader = stream.getReader();
+  let timer = null;
+  let onAbort = null;
+  const readFirst = async () => {
+    for (;;) {
+      const res = await reader.read();
+      if (res.done) return { done: true, value: null };
+      if (res.value && res.value.byteLength > 0) return { done: false, value: res.value };
+    }
+  };
+  let first;
+  try {
+    first = await new Promise((resolve, reject) => {
+      if (signal?.aborted) {
+        reject(signal.reason || Object.assign(new Error('Aborted'), { name: 'AbortError' }));
+        return;
+      }
+      if (signal) {
+        onAbort = () => reject(signal.reason || Object.assign(new Error('Aborted'), { name: 'AbortError' }));
+        signal.addEventListener('abort', onAbort, { once: true });
+      }
+      timer = setTimeout(() => reject(new ProviderError(`${label} stalled before first token.`, 504, 'TTFT_TIMEOUT')), timeoutMs);
+      readFirst().then(resolve, reject);
+    });
+  } catch (err) {
+    reader.cancel().catch(() => {});
+    try { reader.releaseLock(); } catch { /* ignore */ }
+    throw err;
+  } finally {
+    if (timer) clearTimeout(timer);
+    if (onAbort && signal) signal.removeEventListener('abort', onAbort);
+  }
+
+  return new ReadableStream({
+    start(controller) {
+      if (!first.done && first.value) controller.enqueue(first.value);
+      if (first.done) {
+        try { reader.releaseLock(); } catch { /* ignore */ }
+        controller.close();
+      }
+    },
+    async pull(controller) {
+      try {
+        const { value, done } = await reader.read();
+        if (done) {
+          try { reader.releaseLock(); } catch { /* ignore */ }
+          controller.close();
+        } else if (value) {
+          controller.enqueue(value);
+        }
+      } catch (err) {
+        controller.error(err);
+      }
+    },
+    cancel(reason) {
+      return reader.cancel(reason).catch(() => {});
+    },
+  });
 }
 
 /** Test helper. */
