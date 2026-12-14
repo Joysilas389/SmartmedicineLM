@@ -129,3 +129,98 @@ test('frontend wires Synapse 4-way renderer, [M#] clickable links, ?msg= deep-li
   assert.match(css, /\.mem-echo-card/);
   assert.match(css, /\.synapse-pill/);
 });
+
+test('Memory Echo rejects generic "From zero / Syndrome" false positives and renders compact collapsible details', () => {
+  const chats = [
+    { id: 'c_lesch', title: 'Lesch-Nyhan Syndrome — From zero', subject: 'Biochemistry' },
+    { id: 'c_neph', title: 'Nephrotic syndrome — From zero', subject: 'Renal' },
+    { id: 'c_boy', title: 'A 10-month-old boy is hospitalized for…', subject: 'Pediatrics' },
+    { id: 'c_acs', title: 'ST-elevation myocardial infarction ECG leads', subject: 'Cardiovascular' },
+  ];
+  const messages = [
+    {
+      id: 'm_lesch',
+      chatId: 'c_lesch',
+      role: 'assistant',
+      concept: 'Lesch-Nyhan Syndrome',
+      system: 'Biochemistry',
+      createdAt: 1000,
+      content: 'Let us start from absolute zero. Lesch-Nyhan syndrome is an X-linked deficiency of HGPRT causing hyperuricemia, gout, and self-mutilation in boys.',
+    },
+    {
+      id: 'm_neph',
+      chatId: 'c_neph',
+      role: 'assistant',
+      concept: 'Nephrotic syndrome',
+      system: 'Renal',
+      createdAt: 2000,
+      content: 'Start from absolute zero: Nephrotic syndrome damages the glomerular filtration barrier causing massive proteinuria, hypoalbuminemia, edema, and hyperlipidemia.',
+    },
+    {
+      id: 'm_boy',
+      chatId: 'c_boy',
+      role: 'assistant',
+      concept: 'Acute febrile illness',
+      system: 'Pediatrics',
+      createdAt: 3000,
+      content: 'Let us start from absolute zero with this acute presentation in a 10-month-old boy with fever, rash, and systemic syndrome features.',
+    },
+    {
+      id: 'm_acs',
+      chatId: 'c_acs',
+      role: 'assistant',
+      concept: 'Acute coronary syndrome',
+      system: 'Cardiovascular',
+      createdAt: 4000,
+      content: 'In acute coronary syndrome, plaque rupture causes coronary thrombus occlusion; ECG shows ST-segment elevation in contiguous territorial leads reflecting transmural ischemia.',
+    },
+  ];
+
+  const echoes = findMemoryEchoes('Teach me Acute coronary syndrome & ECG from absolute zero.', {
+    currentChatId: 'c_new',
+    chats,
+    messages,
+    limit: 3,
+  });
+  assert.equal(echoes.length, 1, 'only genuine ACS/ECG scenario should match');
+  assert.equal(echoes[0].chatId, 'c_acs');
+
+  const html = renderMemoryEchoesHtml(echoes);
+  assert.match(html, /^<details class="mem-echo-box"/);
+  assert.match(html, /<summary class="mem-echo-head">/);
+  assert.ok(!html.includes(' open'), 'collapsed by default so mobile answer stays in view');
+});
+
+test('Speed performance: foundational learn skips slow web search unless guidelines are asked, and server recovers from web EMPTY_MARK', async () => {
+  const { wantsWeb } = await import('../ai/teacher/web.js');
+  const { streamWithContinuation } = await import('../api/_continue.js');
+  const { EMPTY_MARK, streamToString } = await import('../ai/providers/base.js');
+
+  // Foundational "from absolute zero" skips slow web search in fallback mode
+  assert.equal(wantsWeb({}, 'hybrid', [], 'learn', 'Teach me Acute coronary syndrome & ECG from absolute zero.'), false);
+  // Explicit guideline/latest request or webMode=always still uses web search
+  assert.equal(wantsWeb({}, 'hybrid', [], 'learn', 'What are the latest 2026 ACC/AHA guidelines for acute coronary syndrome?'), true);
+  assert.equal(wantsWeb({ webMode: 'always' }, 'hybrid', [], 'learn', 'Teach me Acute coronary syndrome & ECG from absolute zero.'), true);
+
+  // Server-side recovery when web search hits pause_turn / EMPTY_MARK on round 0
+  const enc = new TextEncoder();
+  const streamOf = (s) => new ReadableStream({ start(c) { c.enqueue(enc.encode(s)); c.close(); } });
+  let retriedArgs = null;
+  const provider = {
+    maxOutput: 8000,
+    async stream(args) {
+      retriedArgs = args;
+      return streamOf('Acute coronary syndrome starts with unstable plaque rupture.');
+    },
+  };
+  const out = streamWithContinuation({
+    initialStream: streamOf(EMPTY_MARK),
+    provider,
+    originalBody: { messages: [{ role: 'user', content: 'Teach me ACS' }], controls: { exam: 'cre' } },
+    teaching: { mode: 'learn', depth: 'standard' },
+    retryWithoutWeb: true,
+  });
+  const text = await streamToString(out);
+  assert.equal(text, 'Acute coronary syndrome starts with unstable plaque rupture.');
+  assert.equal(retriedArgs.web, false, 'server recovery disables web search');
+});

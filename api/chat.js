@@ -133,6 +133,7 @@ export default async function handler(req) {
       originalBody: body,
       teaching,
       signal: ac.signal,
+      retryWithoutWeb: wantWeb,
       onCleanup: () => req.signal?.removeEventListener('abort', onReqAbort),
       onCancel: () => ac.abort(),
     });

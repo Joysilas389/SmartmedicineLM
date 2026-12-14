@@ -55,12 +55,19 @@ export function domainsFrom(env = {}) {
   return custom.length ? custom.slice(0, 40) : REPUTABLE_DOMAINS;
 }
 
+const FAST_FOUNDATIONAL_MODES = new Set(['learn', 'reexplain', 'compare', 'case', 'vignette', 'explainback', 'review']);
+const VOLATILE_CLINICAL_RE =
+  /\b(guideline|guidelines|latest|current|recent|update|updated|2024|2025|2026|2027|protocol|who|nice|acc|aha|esc|cdc|uspstf|fda|stg|ghana stg|dose|dosing|regimen|first[- ]line (drug|therapy|agent))\b/i;
+
 /** Should this turn use the web? Never when source-locked to the library, never for continuations. */
-export function wantsWeb(controls = {}, knowledgeMode = 'hybrid', sources = [], mode = '') {
+export function wantsWeb(controls = {}, knowledgeMode = 'hybrid', sources = [], mode = '', queryText = '') {
   const webMode = WEB_MODES.includes(controls.webMode) ? controls.webMode : 'fallback';
   if (webMode === 'off' || knowledgeMode === 'library' || mode === 'continue' || mode === 'image_quiz') return false;
   if (webMode === 'always') return true;
   if (mode === 'recall' || mode === 'spoterror') return false;
+  // Foundational concept teaching ("from absolute zero", case breakdowns, comparisons, reviews)
+  // answers much faster and avoids web_search pause_turn stalls unless current guidelines/dosing are asked.
+  if (FAST_FOUNDATIONAL_MODES.has(mode) && !VOLATILE_CLINICAL_RE.test(String(queryText || ''))) return false;
   return !sources.length;
 }
 

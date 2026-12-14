@@ -35,6 +35,16 @@ const IMAGE_KIND_OPTIONS = [
   ['diagram', 'Diagram / notes'],
 ];
 let lastRequest = null;
+let allMessagesCache = null;
+if (typeof document !== 'undefined') {
+  const clearMsgCache = () => { allMessagesCache = null; };
+  document.addEventListener('db:changed', clearMsgCache);
+  document.addEventListener('sync:applied', clearMsgCache);
+}
+async function cachedAllMessages() {
+  if (!allMessagesCache) allMessagesCache = await db.all('messages');
+  return allMessagesCache;
+}
 
 const BRAND_SVG = document.querySelector('.brand-mark')?.innerHTML || '';
 const MODE_LABEL = { auto: 'Auto', learn: 'Learn', review: 'Review', recall: 'Active recall', booklet: 'Illustrated', spoterror: 'Spot the error', vignette: 'Case breakdown' };
@@ -850,42 +860,64 @@ async function runAssistant(chat, userMsg, images, pinned) {
   const body = node.querySelector('.prose');
   scrollToBottom(true);
 
-  // ---- retrieval ----
+  // ---- parallel pre-fetch (retrieval + history + prerequisites + reports + memory echoes) ----
   let sources = [];
   let errCode = null;
   let netFail = false;
-  if (s.knowledgeMode !== 'general') {
-    try {
-      const readyIds = new Set(state.documents.filter((d) => d.status === 'ready').map((d) => d.id));
-      const scope = (chat.docIds || null)?.filter((id) => readyIds.has(id)) ?? null;
-      const previousUser = [...els.thread.querySelectorAll('.msg-user .bubble')].slice(-2, -1)[0]?.textContent || '';
-      const followUp = userMsg.content.split(/\s+/).length < 8;
-      const query = followUp ? `${userMsg.content} ${chat.title.replace(/ — .*/, '')} ${previousUser}` : userMsg.content;
-      const hits = await search(query, { docIds: scope, k: s.retrievalK, pinned });
-      const titles = new Map(state.documents.map((d) => [d.id, d.title]));
-      sources = hits.map((h, i) => ({
-        tag: `S${i + 1}`,
-        docId: h.chunk.docId,
-        docName: titles.get(h.chunk.docId) || 'Document',
-        page: h.chunk.page,
-        section: h.chunk.section || '',
-        text: h.chunk.text,
-      }));
-    } catch (err) {
-      console.warn('Retrieval failed', err);
-    }
-  }
+  const continuing = /^(please )?(continue|carry on|keep going|go on)\b/i.test(userMsg.content.trim()) && userMsg.content.split(/\s+/).length <= 12;
+  const bookletMode = Boolean(userMsg.bookletTurn) || (s.mode === 'booklet' && !images.length);
+  const needRetrieval = s.knowledgeMode !== 'general' && state.documents.some((d) => d.status === 'ready');
+
+  const retrievalTask = needRetrieval
+    ? (async () => {
+        try {
+          const readyIds = new Set(state.documents.filter((d) => d.status === 'ready').map((d) => d.id));
+          const scope = (chat.docIds || null)?.filter((id) => readyIds.has(id)) ?? null;
+          const previousUser = [...els.thread.querySelectorAll('.msg-user .bubble')].slice(-2, -1)[0]?.textContent || '';
+          const followUp = userMsg.content.split(/\s+/).length < 8;
+          const query = followUp ? `${userMsg.content} ${chat.title.replace(/ — .*/, '')} ${previousUser}` : userMsg.content;
+          const hits = await search(query, { docIds: scope, k: s.retrievalK, pinned });
+          const titles = new Map(state.documents.map((d) => [d.id, d.title]));
+          return hits.map((h, i) => ({
+            tag: `S${i + 1}`,
+            docId: h.chunk.docId,
+            docName: titles.get(h.chunk.docId) || 'Document',
+            page: h.chunk.page,
+            section: h.chunk.section || '',
+            text: h.chunk.text,
+          }));
+        } catch (err) {
+          console.warn('Retrieval failed', err);
+          return [];
+        }
+      })()
+    : Promise.resolve([]);
+
+  const historyTask = chatMessages(chat.id);
+  const prereqTask = planFor(userMsg.content).catch((err) => {
+    console.warn('Prerequisite engine failed', err);
+    return null;
+  });
+  const reportsTask = db.all('reports').catch(() => []);
+  const allMsgsTask = !bookletMode && !continuing ? cachedAllMessages().catch(() => []) : Promise.resolve([]);
+
+  const [retrievedSources, allChatMsgs, foundPrereq, allReports, allMsgs] = await Promise.all([
+    retrievalTask,
+    historyTask,
+    prereqTask,
+    reportsTask,
+    allMsgsTask,
+  ]);
+  sources = retrievedSources;
 
   // ---- request ----
-  const earlier = (await chatMessages(chat.id)).filter((m) => m.id !== userMsg.id && !m.error && m.content).slice(-10);
+  const earlier = allChatMsgs.filter((m) => m.id !== userMsg.id && !m.error && m.content).slice(-10);
   // Image practice: if the learner is answering an image question, resend that image so it can be checked.
   const lastAi = earlier.filter((m) => m.role === 'assistant').at(-1);
   const imageEval = !images.length && lastAi?.mode === 'image_quiz';
   const imageSource = imageEval ? earlier.filter((m) => m.role === 'user' && m.imageData?.length).at(-1) : null;
   // Illustrated notes / booklets: every page stands alone, so a new batch sends only the request
   // (plus the titles already written); "Continue" sends the END of the answer that was cut off.
-  const continuing = /^(please )?(continue|carry on|keep going|go on)\b/i.test(userMsg.content.trim()) && userMsg.content.split(/\s+/).length <= 12;
-  const bookletMode = Boolean(userMsg.bookletTurn) || (s.mode === 'booklet' && !images.length);
   const lastAiId = lastAi?.id;
   const history = (bookletMode && !continuing ? [] : earlier).map((m) => ({
     role: m.role,
@@ -894,33 +926,24 @@ async function runAssistant(chat, userMsg, images, pinned) {
   }));
   let bookletControls = null;
   if (bookletMode && chat.booklet && userMsg.bookletTurn && userMsg.bookletTurn !== true) {
-    const all = await chatMessages(chat.id);
-    const covered = all.filter((m) => m.role === 'assistant' && m.mode === 'booklet' && m.id !== aiMsg.id).flatMap((m) => questionHeadings(m.content).map((h) => h.title));
+    const covered = allChatMsgs.filter((m) => m.role === 'assistant' && m.mode === 'booklet' && m.id !== aiMsg.id).flatMap((m) => questionHeadings(m.content).map((h) => h.title));
     bookletControls = { ...chat.booklet, topic: chat.booklet.topic, start: userMsg.bookletTurn.start, end: userMsg.bookletTurn.end, covered };
   } else if (bookletMode && chat.booklet) bookletControls = { ...chat.booklet, total: 1, start: 1, end: 1, covered: [] };
   // ---- prerequisite engine (spec §29) ----
   let prereq = null;
-  try {
-    const found = await planFor(userMsg.content);
-    if (found) {
-      prereq = { concept: found.concept.name, items: found.plan.map(({ name, decision }) => ({ name, decision })) };
-      aiMsg.prereq = { concept: found.concept.name, items: found.plan.filter((p) => p.decision !== 'skip').map(({ name, decision }) => ({ name, decision })) };
-      renderPrereq(node, aiMsg);
-    }
-  } catch (err) {
-    console.warn('Prerequisite engine failed', err);
+  if (foundPrereq) {
+    prereq = { concept: foundPrereq.concept.name, items: foundPrereq.plan.map(({ name, decision }) => ({ name, decision })) };
+    aiMsg.prereq = { concept: foundPrereq.concept.name, items: foundPrereq.plan.filter((p) => p.decision !== 'skip').map(({ name, decision }) => ({ name, decision })) };
+    renderPrereq(node, aiMsg);
   }
 
   let corrections = [];
   if (prereq?.concept) {
-    try {
-      corrections = (await db.all('reports')).filter((r) => r.status !== 'resolved' && r.concept === prereq.concept).map((r) => ({ note: r.note }));
-    } catch { /* optional */ }
+    corrections = allReports.filter((r) => r.status !== 'resolved' && r.concept === prereq.concept).map((r) => ({ note: r.note }));
   }
   let echoes = [];
-  if (!bookletMode && !continuing) {
+  if (!bookletMode && !continuing && allMsgs.length) {
     try {
-      const allMsgs = await db.all('messages');
       echoes = findMemoryEchoes(userMsg.content, { currentChatId: chat.id, chats: state.chats, messages: allMsgs, limit: 3 });
       if (echoes.length) {
         aiMsg.echoes = echoes;
@@ -962,17 +985,26 @@ async function runAssistant(chat, userMsg, images, pinned) {
   let text = '';
   let serverContinued = false;
   let renderTimer = null;
+  let slowTimer = null;
   const paint = async (final) => {
     const stick = nearBottom();
     await renderMessage(body, text, { final, sources, echoes, booklet: aiMsg.mode === 'booklet', spot: aiMsg.mode === 'spoterror' });
     if (stick) scrollToBottom();
   };
 
-  // One automatic retry when the model used its whole budget before writing anything
-  // (typically on reasoning). "Continue" would have nothing to continue in that case.
+  // Up to 3 attempts: at most 1 transient network retry + 1 empty-budget retry.
+  // Any retry disables slow server-side web search so the learner gets a fast, reliable reply.
   const offlineChosen = s.answerMode === 'offline';
-  for (let attempt = 1; attempt <= 2 && !offlineChosen; attempt++) {
+  let netRetried = false;
+  let emptyRetried = false;
+  for (let attempt = 1; attempt <= 3 && !offlineChosen; attempt++) {
     try {
+      clearTimeout(slowTimer);
+      slowTimer = setTimeout(() => {
+        if (!text && !ac.signal.aborted) {
+          body.innerHTML = '<p class="text-body-secondary small"><span class="spinner-border spinner-border-sm me-2"></span>Still working on your lesson…</p>';
+        }
+      }, 7000);
       const res = await fetch('/api/chat', {
         method: 'POST',
         headers: { 'content-type': 'application/json', ...(s.accessCode ? { 'x-access-code': s.accessCode } : {}) },
@@ -1004,6 +1036,7 @@ async function runAssistant(chat, userMsg, images, pinned) {
       for (;;) {
         const { value, done } = await reader.read();
         if (done) break;
+        clearTimeout(slowTimer);
         text += decoder.decode(value, { stream: true });
         if (!renderTimer)
           renderTimer = setTimeout(async () => {
@@ -1021,26 +1054,31 @@ async function runAssistant(chat, userMsg, images, pinned) {
       }
     } finally {
       clearTimeout(renderTimer);
+      clearTimeout(slowTimer);
       state.streaming = null;
       setSending(false);
     }
     const stripEmptyCheck = (t) => String(t || '').replace(/```websources[\s\S]*?```/gi, '').replace(/\[\[SM:[A-Z]+\]\]/g, '').trim();
     const onlyEmpty = /\[\[SM:EMPTY\]\]/.test(text) && !stripEmptyCheck(text);
-    const transientNet = netFail && !text && attempt === 1 && !ac.signal.aborted && navigator.onLine !== false;
+    const transientNet = netFail && !text && !netRetried && !ac.signal.aborted && navigator.onLine !== false;
     if (transientNet) {
+      netRetried = true;
       aiMsg.error = undefined;
       netFail = false;
+      payload.controls.webMode = 'off';
       body.innerHTML = `<p class="text-body-secondary small"><span class="spinner-border spinner-border-sm me-2"></span>Connection hiccup — retrying…</p>`;
       state.streaming = ac;
       setSending(true);
-      await new Promise((r) => setTimeout(r, 1200));
+      await new Promise((r) => setTimeout(r, 800));
       if (ac.signal.aborted) break;
       continue;
     }
-    if (!onlyEmpty || attempt === 2 || ac.signal.aborted) break;
+    if (!onlyEmpty || emptyRetried || ac.signal.aborted) break;
+    emptyRetried = true;
     payload.controls.budgetBoost = 2.5;
+    payload.controls.webMode = 'off';
     text = '';
-    body.innerHTML = `<p class="text-body-secondary small"><span class="spinner-border spinner-border-sm me-2"></span>That needed more room than the first attempt allowed. Retrying with a larger answer budget…</p>`;
+    body.innerHTML = `<p class="text-body-secondary small"><span class="spinner-border spinner-border-sm me-2"></span>Retrying for a faster, fuller answer…</p>`;
     state.streaming = ac;
     setSending(true);
   }

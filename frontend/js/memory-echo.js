@@ -19,6 +19,21 @@ const STOPWORDS = new Set([
   'options', 'correct', 'wrong', 'vignette', 'scenario', 'concept', 'topic', 'step', 'usmle',
   'year', 'years', 'old', 'man', 'woman', 'boy', 'girl', 'male', 'female', 'day', 'days',
   'week', 'weeks', 'month', 'months', 'past', 'normal', 'other', 'symptoms', 'associated',
+  // Generic learning / clinical framing words that otherwise cause false-positive echoes
+  // (e.g. "Teach me Acute coronary syndrome from absolute zero" matching "Lesch-Nyhan Syndrome — From zero")
+  'absolute', 'zero', 'scratch', 'start', 'basics', 'basic', 'first', 'principles', 'principle',
+  'acute', 'chronic', 'syndrome', 'disease', 'disorder', 'condition', 'management', 'treatment',
+  'therapy', 'clinical', 'approach', 'review', 'mechanism', 'pathway', 'severe', 'mild', 'moderate',
+  'primary', 'secondary', 'system', 'common', 'general', 'type', 'stage', 'grade', 'class', 'level',
+  'part', 'note', 'notes', 'case', 'cases', 'exam', 'board', 'high', 'yield', 'body', 'blood',
+  'cell', 'cells', 'pain', 'fever', 'picture', 'story', 'know', 'nothing', 'understand', 'core',
+  'clarity', 'head', 'need', 'want', 'give', 'tell', 'show', 'help', 'let', 'lets', 'real',
+  'main', 'key', 'major', 'minor', 'best', 'next', 'last', 'new', 'same', 'different', 'early',
+  'late', 'long', 'short', 'large', 'small', 'good', 'bad', 'well', 'still', 'back', 'down',
+  'out', 'off', 'because', 'since', 'until', 'every', 'each', 'both', 'here', 'today', 'now',
+  'cre', 'mdc', 'ghana', 'primaries', 'mcq', 'mcqs', 'presenting', 'presents', 'presentation',
+  'sign', 'signs', 'finding', 'findings', 'test', 'tests', 'lab', 'labs', 'result', 'results',
+  'patient\'s', 'using', 'used', 'take', 'takes', 'look', 'looks', 'seen', 'find', 'found',
 ]);
 
 /** Extracts meaningful medical/domain tokens (preserving hyphenated markers like il-2, cd28, hla-b). */
@@ -30,10 +45,14 @@ export function medicalTokens(text = '') {
   const raw = clean.match(/[a-z0-9]+(?:-[a-z0-9]+)*/g) || [];
   const out = [];
   for (const tok of raw) {
-    if (tok.length < 3 && !/^(cd|il|ig|b7|bp|hr|rr|t3|t4|ph|k|na|ca|cl|mg|tb|ra|ms)$/.test(tok)) continue;
+    if (tok.length < 3 && !/^(cd|il|ig|b7|bp|hr|rr|t3|t4|ph|k|na|ca|cl|mg|tb|ra|ms|mi|pe|hf|dm)$/.test(tok)) continue;
     if (/^\d+$/.test(tok)) continue;
-    if (STOPWORDS.has(tok)) continue;
-    out.push(tok);
+    if (!STOPWORDS.has(tok)) out.push(tok);
+    if (tok.includes('-')) {
+      for (const part of tok.split('-')) {
+        if (part.length >= 3 && !/^\d+$/.test(part) && !STOPWORDS.has(part)) out.push(part);
+      }
+    }
   }
   return out;
 }
@@ -85,6 +104,8 @@ export function extractBestExcerpt(content = '', querySet = new Set(), maxChars 
   return excerpt;
 }
 
+const MAX_SCAN_MESSAGES = 150;
+
 /**
  * Finds up to `limit` past assistant explanations across the learner's history that
  * share meaningful medical concepts/mechanisms with `query`.
@@ -95,16 +116,24 @@ export function findMemoryEchoes(query, { currentChatId = null, chats = [], mess
   if (querySet.size < 2) return [];
 
   const chatMap = new Map(chats.map((c) => [c.id, c]));
-  const candidates = [];
-
+  const eligible = [];
   for (const m of messages) {
     if (!m || m.role !== 'assistant' || m.error || !m.content || m.content.length < 140) continue;
     if (m.mode === 'offline') continue;
     if (currentChatId && m.chatId === currentChatId) continue; // quote earlier separate scenarios
     const chat = chatMap.get(m.chatId);
     if (chat?.archived) continue;
+    eligible.push(m);
+  }
+  if (eligible.length > MAX_SCAN_MESSAGES) {
+    eligible.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+    eligible.length = MAX_SCAN_MESSAGES;
+  }
 
-    const hay = `${chat?.title || ''} ${m.concept || ''} ${m.system || ''} ${m.content.slice(0, 4000)}`;
+  const candidates = [];
+  for (const m of eligible) {
+    const chat = chatMap.get(m.chatId);
+    const hay = `${chat?.title || ''} ${m.concept || ''} ${m.system || ''} ${m.content.slice(0, 3200)}`;
     const docTokens = new Set(medicalTokens(hay));
     let shared = 0;
     const matchedTerms = [];
@@ -167,7 +196,7 @@ export function findMemoryEchoes(query, { currentChatId = null, chats = [], mess
   return picked;
 }
 
-/** Renders the clickable Memory Echo card strip under/above an AI lesson. */
+/** Renders a compact collapsible Memory Echo strip so it never pushes the streaming answer off-screen. */
 export function renderMemoryEchoesHtml(echoes = []) {
   if (!Array.isArray(echoes) || !echoes.length) return '';
   const items = echoes
@@ -183,8 +212,9 @@ export function renderMemoryEchoesHtml(echoes = []) {
       </a>`
     )
     .join('');
-  return `<section class="mem-echo-box" aria-label="Connected earlier scenarios">
-    <div class="mem-echo-head"><i class="bi bi-diagram-3"></i><span>Memory Echo · linked from your earlier scenarios</span></div>
+  const label = echoes.length === 1 ? '1 linked earlier scenario' : `${echoes.length} linked earlier scenarios`;
+  return `<details class="mem-echo-box" aria-label="Connected earlier scenarios">
+    <summary class="mem-echo-head"><i class="bi bi-diagram-3"></i><span>Memory Echo · ${escapeHtml(label)}</span><i class="bi bi-chevron-down mem-echo-chev" aria-hidden="true"></i></summary>
     <div class="mem-echo-list">${items}</div>
-  </section>`;
+  </details>`;
 }

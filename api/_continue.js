@@ -146,6 +146,7 @@ export function streamWithContinuation({
   originalBody,
   teaching,
   signal,
+  retryWithoutWeb = false,
   onCleanup = null,
   onCancel = null,
   maxRounds = DEFAULT_MAX_CONTINUATIONS,
@@ -169,6 +170,7 @@ export function streamWithContinuation({
       let emitted = '';
       let currentStream = initialStream;
       let round = 0;
+      let retriedNoWeb = false;
       const startedAt = now();
 
       const push = (str) => {
@@ -259,6 +261,35 @@ export function streamWithContinuation({
           if (cancelled || signal?.aborted || result.aborted) break;
 
           if (result.hadEmpty) {
+            if (round === 0 && retryWithoutWeb && !retriedNoWeb && !emitted && provider?.stream) {
+              retriedNoWeb = true;
+              const noWebBody = {
+                ...originalBody,
+                controls: { ...(originalBody?.controls || {}), webMode: 'off' },
+              };
+              const retryTeaching = buildTeachingRequest(noWebBody);
+              if (!retryTeaching.refusal && retryTeaching.messages?.length) {
+                const { effectiveMax, capNote } = applyProviderCap(retryTeaching.maxTokens, provider?.maxOutput);
+                const systemDynamic = [retryTeaching.systemDynamic || '', capNote].filter(Boolean).join('\n\n');
+                const system = [retryTeaching.system, capNote].filter(Boolean).join('\n\n');
+                try {
+                  currentStream = await provider.stream({
+                    system,
+                    systemStatic: retryTeaching.systemStatic,
+                    systemDynamic,
+                    web: false,
+                    messages: retryTeaching.messages,
+                    maxTokens: effectiveMax,
+                    temperature: retryTeaching.temperature,
+                    signal,
+                    meta: { mode: retryTeaching.mode, depth: retryTeaching.depth, sourceCount: retryTeaching.sources.length, retryNoWeb: true },
+                  });
+                  continue;
+                } catch (err) {
+                  if (isAbortError(err, signal) || cancelled) break;
+                }
+              }
+            }
             if (round === 0) push(EMPTY_MARK);
             break;
           }
