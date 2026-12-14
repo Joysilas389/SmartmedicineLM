@@ -16,6 +16,7 @@ import { scheduleIndexing, invalidateVectors } from './embeddings.js';
 import { invalidateIndex } from './retrieval.js';
 import { initNav, updateNav } from './nav.js';
 import { initInstall } from './install.js';
+import { initAmbientRecall } from './ambient-recall.js';
 import { navFor } from './nav-items.js';
 
 const TITLES = { library: 'Library', learn: 'Learn', flashcards: 'Flashcards', settings: 'Settings', questions: 'Questions', progress: 'Progress', whiteboard: 'Whiteboard', today: 'Today', notebook: 'Notebook', practice: 'Practice', search: 'Search', import: 'Shared with you', feedback: 'Owner dashboard', knowledge: 'Progress', sources: 'Library' };
@@ -352,6 +353,7 @@ async function boot() {
   initLibrary();
   initNav();
   initInstall();
+  initAmbientRecall();
   initViewer();
   initLearn();
 
