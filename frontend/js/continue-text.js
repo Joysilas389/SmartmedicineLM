@@ -47,6 +47,8 @@ export function stitch(base = '', cont = '') {
     }
   }
   if (!base) return rest.replace(/^\s+/, '');
+  // a dangling heading at the end of base must be followed by a paragraph break before body text
+  if (/(?:^|\n) {0,3}#{1,6}\s+[^\n]+$/.test(base) && !/^\n/.test(rest)) return `${base}\n\n${rest.replace(/^\s+/, '')}`;
   // a new block or heading starts on its own paragraph; a word or sentence just carries on
   if (/^\s*(```|#{1,6}\s|>\s|\|)/.test(rest) && !/\n\n$/.test(base)) return `${base.replace(/\s+$/, '')}\n\n${rest.replace(/^\s+/, '')}`;
   if (/^\s*[-*]\s|^\s*\d+[.)]\s/.test(rest) && !/\n$/.test(base)) return `${base}\n${rest.replace(/^\s+/, '')}`;

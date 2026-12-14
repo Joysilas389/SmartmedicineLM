@@ -339,3 +339,24 @@ test('api/chat.js seamlessly continues an Anthropic max_tokens stream in one HTT
     else process.env.APP_ACCESS_CODE = prevAccess;
   }
 });
+
+test('continuationDelta and stitch insert paragraph break after a dangling markdown heading', async () => {
+  const { stitch } = await import('../frontend/js/continue-text.js');
+  const base = 'Intro paragraph.\n\n### One Diagram to Fuse It All';
+  const cont = "Good — let's nail down the exact missing piece.";
+  assert.equal(continuationDelta(base, cont), `\n\n${cont}`);
+  assert.equal(stitch(base, cont), `${base}\n\n${cont}`);
+});
+
+test('pedagogy and modules enforce plain-English margin notes, contrast-pair unpacking, specialty-matched societies, and zero raw Mermaid node IDs', async () => {
+  const M = await import('../ai/teacher/modules.js');
+  const P = await import('../ai/teacher/pedagogy.js');
+  assert.match(M.NOTEBOOK_STYLE, /everyday meaning first/i);
+  assert.match(M.MERMAID, /NEVER reference raw node IDs/i);
+  assert.match(M.PLAIN_LANGUAGE, /unpack BOTH sides in plain English/i);
+  assert.match(P.VIGNETTE_BREAKDOWN, /everyday plain English first/i);
+  assert.match(P.VIGNETTE_BREAKDOWN, /zero-jargon/i);
+  assert.match(P.EVIDENCE, /match any guideline body strictly to its real specialty/i);
+  assert.match(P.QUALITY_CHECK, /never vague phrases like "certain HLA alleles"/i);
+});
+

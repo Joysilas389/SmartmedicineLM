@@ -76,6 +76,9 @@ export function continuationDelta(emitted = '', cont = '') {
   }
   if (!rest) return '';
   if (!emitted) return rest.replace(/^\s+/, '');
+  if (/(?:^|\n) {0,3}#{1,6}\s+[^\n]+$/.test(emitted) && !/^\n/.test(rest)) {
+    return `\n\n${rest.replace(/^\s+/, '')}`;
+  }
   if (/^\s*(```|#{1,6}\s|>\s|\|)/.test(rest)) {
     const cleanRest = rest.replace(/^\s+/, '');
     if (/\n\n$/.test(emitted)) return cleanRest;

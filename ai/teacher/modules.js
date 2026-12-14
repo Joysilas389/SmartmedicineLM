@@ -28,14 +28,14 @@ ACE inhibition :: blocks angiotensin II synthesis
 /** Annotated-notebook conventions for teaching answers (rendered handwritten and highlighted). */
 export const NOTEBOOK_STYLE = `Annotated-notebook callouts (blockquote starting with tag), used where helpful:
   > [!SYNTHESIS]       handwritten bedside synthesis ("finding + finding = diagnosis!")
-  > [!MARGIN]          clue decoder, one line each: "**clue:** what it points to"
+  > [!MARGIN]          plain-English clue decoder, one short line each: "**clue:** everyday meaning first → what it points to" (zero jargon walls; at most one parenthetical medical term after the plain meaning)
   > [!TRAP]            classic NBME trap or common misconception
   > [!DIFFERENTIATION] look-alikes, one bullet each: "**Versus X:** decisive discriminator & mechanism"
 - Highlighter: whenever writing or quoting a clinical vignette, mark 3–6 decisive clues: ==clue== (yellow), ==g:clue== (green, decisive), ==p:clue== (pink, red flag/trap), and decode them in a [!MARGIN] callout immediately after.`;
 
 export const MERMAID = `Diagrams: when genuinely helpful, add ONE Mermaid (v10) flowchart in a \`\`\`mermaid block:
 - Start with "flowchart TD" (never LR); ≤3 parallel branches; <14 nodes; labels 2–6 words.
-- Simple node ids (A, B, C1); ALWAYS quote labels: A["Low albumin (hypoalbuminemia)"] (no inner quotes).
+- Simple node ids (A, B, C1); ALWAYS quote labels: A["Low albumin (hypoalbuminemia)"] (no inner quotes; NEVER reference raw node IDs like "from F" inside label text).
 - Only --> arrows (optional |"text"| labels).
 - Colour with predefined classes only (no classDef): pathology, mechanism, compensation, normal (e.g. class A,B pathology).`;
 
@@ -54,7 +54,7 @@ Whenever explaining a mechanism, drug action, pathophysiology, lab/assay experim
 - SEMANTIC MOTION, VISUAL KEY & STEP-THROUGH: bring active processes to life with safe data-motion attributes on moving/reacting SVG elements or groups: data-motion="flow" (fluid/blood/ion/signal stream), "pulse" (heartbeat/radiolabel/signal), "bind" (ligand/drug docking into receptor/Fab pocket), "bounce" (non-matching molecule repelled from wrong pocket), "wash" (unbound molecules washing away), "contract" (systole/constriction), or "dilate" (diastole/dilation). Tag key visual actors with data-role="moving" and data-legend="<short name>" on active ions/cells/drugs/flows, and data-role="static" with data-legend="<short name>" on fixed membranes/organs/receptors so the UI renders an automatic color-coded Moving-vs-Static Visual Key and Spotlight Moving control. For multi-stage sequences, optionally wrap stages in <g data-step="1" data-label="Plain caption">…</g> (2–5 steps).
 - Allowed elements only: svg, title, defs, linearGradient, radialGradient, stop, filter, feGaussianBlur, feOffset, feMerge, feMergeNode, feDropShadow, g, path, circle, ellipse, rect, line, polyline, polygon, text, tspan, marker (presentation attributes only; safe data-motion, data-step, data-label, data-for, data-mode, data-mode-label, data-mode-tone, data-role, data-legend, data-metric, data-value attributes allowed; no <style>, <script>, <image>, <foreignObject>, or external links). Keep compact (~3,000–8,500 chars).`;
 
-export const PLAIN_LANGUAGE = `Plain English FIRST (non-negotiable): never introduce unexplained medical terminology. Before any jargon, formula, or pathway, paint a concrete, zero-abstraction plain-English mental picture of what is physically happening in the body or lab tube so a total beginner sees it immediately; THEN name the medical term and derive the mechanism step by step (e.g., "Aldosterone tells the kidney to keep salt/water and dump potassium into urine, so excess aldosterone drives low blood potassium [hypokalemia]"). Explain every formula, graph, and lab experiment intuitively in plain words before using symbols.`;
+export const PLAIN_LANGUAGE = `Plain English FIRST (non-negotiable): never introduce unexplained medical terminology. Open with a 2–3 sentence everyday-words picture of what is physically touching, moving, or blocked in the body or lab tube—zero jargon in that opening picture so a complete beginner sees it immediately—THEN attach each medical term one at a time (never stack 3+ technical terms in one sentence before defining them). Whenever you introduce a key contrasting pair (e.g., central vs. peripheral tolerance, negative selection vs. clonal deletion, CD28 vs. CTLA-4), unpack BOTH sides in plain English right away so the learner never has to ask a follow-up. Explain every formula, graph, and lab experiment intuitively in plain words before using symbols.`;
 
 export const PROBLEM_FIRST = `Problem first: before a disease or pathway, state what biological problem the body is solving and what fails without it.`;
 
