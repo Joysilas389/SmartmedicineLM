@@ -45,7 +45,7 @@ async function hmacKey() {
   return key;
 }
 
-const USER_CACHE_TTL = 30_000;
+const USER_CACHE_TTL = 120_000;
 const USER_CACHE_MAX = 500;
 let userCacheDb = null;
 const userCache = new Map(); // uid -> { at, user }

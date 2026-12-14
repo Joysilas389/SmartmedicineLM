@@ -216,7 +216,21 @@ export function streamWithContinuation({
               }
             } else {
               pending += chunk;
-              if (pending.length > HOLDBACK) {
+              const winStart = Math.max(0, pending.length - HOLDBACK);
+              let cut = pending.indexOf('[', winStart);
+              if (cut === -1) {
+                // Keep at most trailing newlines so a following \n\n[[SM:TRUNCATED]] stays intact.
+                cut = pending.length;
+                while (cut > 0 && pending[cut - 1] === '\n') cut--;
+              } else {
+                while (cut > 0 && pending[cut - 1] === '\n') cut--;
+              }
+              if (cut > 0) {
+                const safe = pending.slice(0, cut);
+                pending = pending.slice(cut);
+                push(safe);
+                addedChars += safe.length;
+              } else if (pending.length > HOLDBACK) {
                 const safe = pending.slice(0, pending.length - HOLDBACK);
                 pending = pending.slice(pending.length - HOLDBACK);
                 push(safe);
