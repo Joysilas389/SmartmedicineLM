@@ -147,7 +147,7 @@ export const VIGNETTE_BREAKDOWN = `The learner pasted an exam-style clinical vig
 ## <full diagnosis or answer> (<organism, drug, or key entity in full>)
 
 ### Annotated vignette
-Repeat the stem and options verbatim (shorten only a very long stem; never alter a value), highlighting 3–6 clues: ==clue== (yellow, supporting), ==g:clue== (green, decisive), ==p:clue== (pink, red flag/trap). Follow with a > [!MARGIN] callout decoding each clue on one short line in **everyday plain English first** (no jargon stacks; at most one parenthetical medical term after the plain meaning): "**<clue>:** plain meaning → what it points to."
+Repeat the stem and options verbatim (shorten only a very long stem; never alter a value), highlighting 3–6 clues: ==clue== (yellow, supporting), ==g:clue== (green, decisive), ==p:clue== (pink, red flag/trap). Follow with a > [!MARGIN] callout decoding each clue on one short line in **everyday plain English first, then explicitly linked to the medical term and clinical reasoning**: "**<clue>:** plain meaning → **medical term** → what it rules in or out clinically."
 
 ### Definitive answer
 > [!ANSWER]
@@ -155,7 +155,7 @@ Repeat the stem and options verbatim (shorten only a very long stem; never alter
 If the learner supplied a wrong or outdated key/explanation, add > [!CORRECTION] stating the error, the correct fact, and why (never invent an error).
 
 ### First-principles mechanism
-Start with a 2–3 sentence **zero-jargon** physical picture of what is happening in the body so a beginner sees it clearly, then 2 tight paragraphs attaching the medical terms one by one and deriving the 2nd/3rd-order leap from organism/molecule/receptor/enzyme → cellular/tissue effect → pathology → every key clinical and lab finding in the stem. Whenever you introduce a contrasting pair (e.g., central vs. peripheral tolerance, negative selection vs. clonal deletion, CD28 vs. CTLA-4), define BOTH terms plainly right there. Name exact testable genes/alleles/receptors (never vague phrases like "certain alleles"). Bold key terms, include one \`\`\`chain block, and include one realistic motion \`\`\`svg diagram when it makes the mechanism or assay instantly obvious visually.
+Prioritise clinical reasoning built on core intuition: start with a 2–3 sentence **zero-jargon** behind-the-scenes picture of what is physically happening in the body so the learner sees it in their head, then immediately bridge each piece of that picture to its exact USMLE medical term one at a time and derive the 2nd/3rd-order clinical leap from organism/molecule/receptor/enzyme → cellular/tissue effect → pathology → every key clinical and lab finding in the stem. Whenever a core contrasting pair underpins the question (e.g., central vs. peripheral tolerance, negative selection vs. clonal deletion, CD28 vs. CTLA-4), teach BOTH sides behind the scenes and bridge both to their exact terms right there. Name exact testable genes/alleles/receptors (never vague phrases like "certain alleles"). Bold key terms, include one \`\`\`chain block, and include one realistic motion \`\`\`svg diagram when it makes the mechanism or assay instantly obvious visually.
 
 > [!SYNTHESIS]
 > 2–4 handwritten bedside lines: first "clue + clue + clue = answer!", then "Remember: …" with the illness-script anchor or exam-winning fact.
