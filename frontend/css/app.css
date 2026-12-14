@@ -4896,6 +4896,68 @@ a.cite.cite-mem:hover { background: var(--sm-anchor); color: #fff; }
   .sp-progress > span { animation: none; }
 }
 
+/* ---------- Learn: 3-Mode Exam Switcher & CRE (MDC Ghana) Banner ---------- */
+.learn-mode-bar {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+.learn-mode-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 13px;
+  border-radius: 999px;
+  border: 1px solid var(--sm-rule);
+  background: var(--sm-paper);
+  color: var(--sm-ink);
+  font-size: .82rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: border-color .15s ease, background-color .15s ease, color .15s ease;
+}
+.learn-mode-pill:hover:not(.disabled) { border-color: var(--sm-hema); color: var(--sm-hema); }
+.learn-mode-pill.active { background: var(--sm-hema); border-color: var(--sm-hema); color: #fff; }
+.learn-mode-pill.disabled {
+  opacity: .72;
+  cursor: not-allowed;
+  background: var(--sm-amber-soft);
+  color: var(--sm-amber);
+  border-style: dashed;
+  border-color: color-mix(in srgb, var(--sm-amber) 45%, var(--sm-rule));
+}
+.cre-banner {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 14px 16px;
+  border-radius: 16px;
+  background: var(--sm-green-soft);
+  border: 1px solid color-mix(in srgb, var(--sm-green) 32%, var(--sm-rule));
+}
+.cre-banner-main { flex: 1 1 280px; min-width: 0; display: grid; gap: 4px; }
+.cre-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  width: fit-content;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: .74rem;
+  font-weight: 800;
+  background: var(--sm-paper);
+  color: var(--sm-green);
+}
+.cre-banner-main h4 { margin: 2px 0 0; font-size: 1rem; font-weight: 800; color: var(--sm-ink); }
+.cre-banner-main p { margin: 0; font-size: .86rem; color: var(--sm-muted); }
+.cre-banner-actions { display: flex; flex-wrap: wrap; gap: 8px; flex: 0 0 auto; }
+
+
 
 
 

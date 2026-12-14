@@ -2,6 +2,8 @@
 import { $, escapeHtml } from './ui.js';
 import { composeAndSend, openBooklet } from './chat.js';
 import { currentExam, examShort } from './exams.js';
+import { saveSettings } from './state.js';
+import { CRE_FOLDERS, CRE_BLUEPRINT, CRE_DRIVE_URL } from './cre-curriculum.js';
 
 const STEP1_GROUPS = [
   { name: 'Foundations', icon: 'bi-bricks', topics: ['Cell membrane and ion channels', 'Resting membrane potential', 'Enzyme kinetics', 'Cell injury and necrosis vs apoptosis', 'Acute inflammation', 'Wound healing'] },
@@ -40,27 +42,63 @@ const STEP3_GROUPS = [
   { name: 'Patient safety & special populations', icon: 'bi-people', topics: ['Root cause analysis', 'Medication errors and handoffs', 'Medications in pregnancy', 'Polypharmacy in older adults', 'Palliative care and pain management', 'Quality improvement cycles'] },
 ];
 
-const GROUPS = { step1: STEP1_GROUPS, step2ck: STEP2CK_GROUPS, step3: STEP3_GROUPS };
+/* CRE (MDC Ghana · 200 MCQs): 5-folder MDC++ curriculum. */
+const CRE_GROUPS = CRE_FOLDERS.map((f) => ({
+  name: `${f.name} (${f.resourceCount} notes · ${f.mocks} mocks)`,
+  icon: f.icon,
+  subject: f.subject,
+  summary: f.summary,
+  topics: f.topics,
+}));
+
+const GROUPS = { step1: STEP1_GROUPS, step2ck: STEP2CK_GROUPS, step3: STEP3_GROUPS, cre: CRE_GROUPS };
 
 const SUBTITLE = {
   step1: 'Pick a topic to start a full lesson from zero: problem, mechanism, timeline, patient, investigations, treatment, differentials, Step 1 reasoning and recall.',
   step2ck: 'Pick a topic for a full lesson built for Step 2 CK: presentation, diagnosis, which test first, the next best step and management, with the mechanism only as deep as the decisions need.',
   step3: 'Pick a topic for a full lesson built for Step 3: management over time, disposition, follow-up, prevention, ethics and biostatistics, taught the way the case simulations test it.',
+  cre: 'Ghana MDC Common Registration Exam (200 MCQs) — organized by the 5 MDC++ clinical folders (Internal Medicine, Surgery, Obs & Gynae, Paediatrics, Community Health) using the exact same first-principles & Synapse engine.',
 };
+
+function modeBarHtml(exam) {
+  const isCre = exam === 'cre';
+  return `<div class="learn-mode-bar" role="group" aria-label="Exam mode">
+    <button type="button" class="learn-mode-pill${!isCre ? ' active' : ''}" data-set-exam="step1"><i class="bi bi-mortarboard-fill"></i><span>USMLE Mode</span></button>
+    <button type="button" class="learn-mode-pill${isCre ? ' active' : ''}" data-set-exam="cre"><i class="bi bi-award-fill"></i><span>CRE Mode · MDC Ghana</span></button>
+    <span class="learn-mode-pill disabled" title="Ghana & West African College Primaries database under construction"><i class="bi bi-cone-striped"></i><span>PRIMARIES · Under construction</span></span>
+  </div>`;
+}
+
+function creBannerHtml() {
+  return `<div class="cre-banner">
+    <div class="cre-banner-main">
+      <span class="cre-pill"><i class="bi bi-patch-check-fill"></i> Inaugural 200-MCQ CRE Format · MDC Ghana</span>
+      <h4>${escapeHtml(CRE_BLUEPRINT.driveFolderName)} Resource Curriculum · ${CRE_BLUEPRINT.totalResources} Curated Notes &amp; 15 Mocks</h4>
+      <p>Tap any topic across the 5 clinical folders below to learn from first principles, practice CRE-style MCQs, or open the shared Drive folder to upload PDFs directly into your Library.</p>
+    </div>
+    <div class="cre-banner-actions">
+      <a class="btn btn-sm btn-primary" href="#/questions"><i class="bi bi-ui-checks-grid me-1"></i>Practice CRE MCQs</a>
+      <a class="btn btn-sm btn-outline-primary" href="${escapeHtml(CRE_DRIVE_URL)}" target="_blank" rel="noopener noreferrer"><i class="bi bi-folder2-open me-1"></i>Open MDC++ Drive</a>
+    </div>
+  </div>`;
+}
 
 function renderGrid() {
   const exam = currentExam();
   const sub = document.querySelector('#view-learn .page-sub');
-  if (sub) sub.textContent = SUBTITLE[exam];
-  $('#learnSystems').innerHTML = GROUPS[exam]
+  if (sub) sub.textContent = SUBTITLE[exam] || SUBTITLE.step1;
+  const host = $('#learnSystems');
+  const groups = GROUPS[exam] || STEP1_GROUPS;
+  host.innerHTML = `${modeBarHtml(exam)}${exam === 'cre' ? creBannerHtml() : ''}${groups
     .map(
       (s) => `
     <div class="system">
       <h3><i class="bi ${s.icon}"></i>${escapeHtml(s.name)}</h3>
+      ${s.summary ? `<p class="small text-body-secondary mb-2">${escapeHtml(s.summary)}</p>` : ''}
       <ul>${s.topics.map((t) => `<li><button type="button" data-topic="${escapeHtml(t)}">${escapeHtml(t)}</button></li>`).join('')}</ul>
     </div>`
     )
-    .join('');
+    .join('')}`;
   const label = document.getElementById('learnExamLabel');
   if (label) label.textContent = examShort(exam);
 }
@@ -85,6 +123,11 @@ export function initLearn() {
   renderGrid();
   document.addEventListener('settings:changed', renderGrid);
   grid.addEventListener('click', (e) => {
+    const sw = e.target.closest('[data-set-exam]');
+    if (sw) {
+      saveSettings({ exam: sw.dataset.setExam });
+      return;
+    }
     const b = e.target.closest('[data-topic]');
     if (b) startLesson(b.dataset.topic);
   });

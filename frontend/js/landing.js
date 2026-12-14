@@ -9,7 +9,8 @@ import { mountMonitor } from './monitor.js';
 import { mountReviews } from './review-carousel.js';
 import { refreshInstallButtons } from './install.js';
 import { shareButtonsHtml, initShare, wireShare } from './social-share.js';
-import { USMLE_SUBJECTS, CLINICAL_SUBJECTS } from './subjects.js';
+import { USMLE_SUBJECTS, CLINICAL_SUBJECTS, CRE_SUBJECTS } from './subjects.js';
+import { EXAM_MODES } from './exams.js';
 import { renderStrip, annotateStrip } from './ecg-gen.js';
 import { stripSvg } from './ecg-draw.js';
 import { escapeHtml, safeHref } from './ui.js';
@@ -506,11 +507,12 @@ export function renderLanding(el, { onAuth, donate = null } = {}) {
     <a class="ld-brand" href="#top" aria-label="SmartMedicineLM">
       <img src="assets/icons/icon.svg" width="30" height="30" alt=""><span class="wm">SmartMedicine<span class="lm">LM</span></span></a>
     <nav class="ld-links" aria-label="Page sections">
+      <a href="#modes">Exam modes</a>
       <a href="#plate">Interactive plate</a>
       <a href="#try">Try it</a>
       <a href="#why">Why</a>
       <a href="#how">How it works</a>
-      <a href="#subjects">Step 1 · 2 · 3</a>
+      <a href="#subjects">Subjects</a>
       <a href="#reviews">Reviews</a>
     </nav>
     <div class="ld-head-actions">
@@ -529,20 +531,20 @@ export function renderLanding(el, { onAuth, donate = null } = {}) {
           <span class="ld-pill"><span class="dot"></span>Early access · Built with medical students</span>
         </div>
         <h1 class="reveal">Understand it first.<br><span class="ld-grad">The memorising gets easier.</span></h1>
-        <p class="ld-lead reveal">USMLE review books squeeze a whole lecture into one line. SmartMedicineLM unpacks it from first principles—using <em>your</em> notes and PDFs, with interactive diagrams when words aren't enough.</p>
+        <p class="ld-lead reveal">Review books squeeze a whole lecture into one line. SmartMedicineLM unpacks it from first principles—for <b>USMLE</b>, <b>Ghana MDC CRE (200 MCQs)</b>, and upcoming <b>College Primaries</b>—using <em>your</em> notes and PDFs, with interactive diagrams when words aren't enough.</p>
         <div class="ld-trust-strip reveal" aria-label="Exams and platform highlights">
-          <span><i class="bi bi-mortarboard-fill"></i> Step 1</span>
+          <span><i class="bi bi-mortarboard-fill"></i> USMLE Step 1 · 2 CK · 3</span>
           <span class="sep" aria-hidden="true">·</span>
-          <span>Step 2 CK</span>
+          <span>CRE · MDC Ghana (200 MCQs)</span>
           <span class="sep" aria-hidden="true">·</span>
-          <span>Step 3</span>
+          <span>Primaries (Soon)</span>
           <span class="sep" aria-hidden="true">·</span>
           <span class="accent"><i class="bi bi-stars"></i> Free · Offline review + AI online</span>
         </div>
         <div class="ld-ctas reveal">
           <button class="btn btn-primary btn-lg" type="button" data-auth="signup">Create free account <i class="bi bi-arrow-right ms-1"></i></button>
           <button class="btn btn-lg ld-ghost" type="button" data-auth="login">Sign in</button>
-          <a class="ld-jump" href="#plate">Explore interactive diagram <i class="bi bi-arrow-down-short"></i></a>
+          <a class="ld-jump" href="#modes">Choose your exam mode <i class="bi bi-arrow-down-short"></i></a>
         </div>
         <div class="ld-pulse" id="ldPulse" hidden aria-live="polite"></div>
         <div class="ld-meta reveal">
@@ -570,6 +572,37 @@ export function renderLanding(el, { onAuth, donate = null } = {}) {
             <div class="ld-demo-body" id="ldDemo" aria-live="polite"></div>
           </div>
         </div>
+      </div>
+    </section>
+
+    <section class="ld-section ld-modes" id="modes" aria-labelledby="modesTitle">
+      <div class="ld-section-head">
+        <div>
+          <div class="ld-kicker reveal">Three exam tracks · One Synapse engine</div>
+          <h2 class="reveal wipe" id="modesTitle">Choose your <span class="ld-mark">exam mode</span>.</h2>
+        </div>
+        <p class="ld-section-sub reveal">The exact same first-principles teaching, Synapse Method linking, Memory Echo, and spaced repetition—tailored locally for Ghana &amp; West Africa and internationally for USMLE.</p>
+      </div>
+      <div class="ld-mode-grid">
+        ${EXAM_MODES.map(
+          (m) => `<article class="ld-mode-card mode-${escapeHtml(m.id)}${m.ready ? '' : ' is-soon'} reveal">
+            <div class="ld-mode-top">
+              <span class="ld-mode-badge${m.ready ? '' : ' soon'}"><i class="bi ${m.id === 'usmle' ? 'bi-mortarboard-fill' : m.id === 'cre' ? 'bi-award-fill' : 'bi-cone-striped'}"></i> ${escapeHtml(m.badge)}</span>
+              <span class="ld-mode-region">${escapeHtml(m.region)}</span>
+            </div>
+            <h3>${escapeHtml(m.name)}</h3>
+            <div class="ld-mode-sub">${escapeHtml(m.subtitle)}</div>
+            <p>${escapeHtml(m.description)}</p>
+            <div class="ld-mode-pillars">${m.pillars.map((p) => `<span>${escapeHtml(p)}</span>`).join('')}</div>
+            <div class="ld-mode-foot">
+              ${
+                m.ready
+                  ? `<button type="button" class="btn btn-primary w-100" data-auth="signup" data-mode-exam="${escapeHtml(m.defaultExam)}">${escapeHtml(m.cta)} <i class="bi bi-arrow-right ms-1"></i></button>`
+                  : `<button type="button" class="btn ld-ghost w-100" disabled aria-disabled="true"><i class="bi bi-tools me-1"></i>${escapeHtml(m.cta)}</button>`
+              }
+            </div>
+          </article>`
+        ).join('')}
       </div>
     </section>
 
@@ -798,8 +831,9 @@ export function renderLanding(el, { onAuth, donate = null } = {}) {
         <article class="ld-exam reveal"><span class="ld-exam-tag">Residency</span><b>Step 3</b><p>Longitudinal patient care, disposition, follow-up, and clinical prognosis.</p></article>
       </div>
       <div class="ld-subject-panel reveal">
-        <div class="ld-subject-group"><b>Step 1 · Foundational Sciences</b><div class="ld-subject-chips">${USMLE_SUBJECTS.map((s) => `<span>${s}</span>`).join('')}</div></div>
-        <div class="ld-subject-group"><b>Step 2 CK &amp; Step 3 · Clinical Disciplines</b><div class="ld-subject-chips">${CLINICAL_SUBJECTS.map((s) => `<span>${s}</span>`).join('')}</div></div>
+        <div class="ld-subject-group"><b>USMLE Step 1 · Foundational Sciences</b><div class="ld-subject-chips">${USMLE_SUBJECTS.map((s) => `<span>${s}</span>`).join('')}</div></div>
+        <div class="ld-subject-group"><b>USMLE Step 2 CK &amp; Step 3 · Clinical Disciplines</b><div class="ld-subject-chips">${CLINICAL_SUBJECTS.map((s) => `<span>${s}</span>`).join('')}</div></div>
+        <div class="ld-subject-group"><b>CRE · MDC Ghana (200 MCQs) · 5 Core Clinical Pillars</b><div class="ld-subject-chips">${CRE_SUBJECTS.map((s) => `<span>${s}</span>`).join('')}</div></div>
       </div>
     </section>
 
@@ -887,6 +921,7 @@ export function renderLanding(el, { onAuth, donate = null } = {}) {
     const a = e.target.closest('[data-auth]');
     if (a) {
       e.preventDefault();
+      if (a.dataset.modeExam) saveSettings({ exam: a.dataset.modeExam });
       onAuth?.(a.dataset.auth);
       return;
     }
