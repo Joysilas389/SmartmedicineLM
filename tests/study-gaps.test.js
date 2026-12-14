@@ -1,0 +1,125 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { detectIntent, buildTeachingRequest } from '../ai/teacher/controller.js';
+import { REPUTABLE_DOMAINS } from '../ai/teacher/web.js';
+import { looksCutOffMidSentence } from '../frontend/js/booklet-pure.js';
+import { renderMedScene, layoutCalloutRail } from '../frontend/js/medscene.js';
+import { lessonForDialogue } from '../frontend/js/dialogue-pure.js';
+
+const read = (p) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
+
+const VIGNETTE =
+  'A 36-year-old woman comes to the clinic due to a rash for the past 3 days after starting carbamazepine 2 weeks ago. ' +
+  'Examination shows a diffuse blanching rash on the trunk as shown in the exhibit. This patient\'s rash is most likely caused by which of the following? ' +
+  'A. Adverse drug reaction B. Measles C. Scarlet fever D. Toxic shock syndrome';
+
+test('Gap 1: pasted vignette with attached image routes to vignette mode while retaining image instructions', () => {
+  assert.equal(detectIntent(VIGNETTE, true), 'vignette');
+  assert.equal(detectIntent('Explain this rash photo.', true), 'image');
+
+  const built = buildTeachingRequest({
+    messages: [{ role: 'user', content: VIGNETTE, images: [{ mediaType: 'image/jpeg', data: 'abc' }] }],
+    controls: { mode: 'auto' },
+  });
+  assert.equal(built.mode, 'vignette');
+  assert.match(built.system, /MODE: CASE BREAKDOWN/);
+  assert.match(built.system, /IMAGE/i);
+  assert.ok(built.maxTokens >= 6000);
+});
+
+test('Gap 2: looksCutOffMidSentence catches mid-sentence cutoffs ending on [W#] or [S#] citations', () => {
+  const cutOnWebCite =
+    'Complete T-cell activation requires two distinct receptor interactions with antigen-presenting cells — ' +
+    'the encounter between MHC class II and the T-cell receptor, and a second costimulatory signal mediated mainly by C [W1]';
+  assert.equal(looksCutOffMidSentence(cutOnWebCite), true);
+
+  const completeWithWebCite =
+    'Complete T-cell activation requires two distinct receptor interactions with antigen-presenting cells — ' +
+    'the encounter between MHC class II and the T-cell receptor, and a second costimulatory signal mediated mainly by CD28. [W1]';
+  assert.equal(looksCutOffMidSentence(completeWithWebCite), false);
+});
+
+test('Gap 3 & 6: chat.js auto-saves vignette recall cards, retries transient network drops, and shows Retry with AI on offline fallback', () => {
+  const chatSrc = read('frontend/js/chat.js');
+  assert.match(chatSrc, /aiMsg\.mode === 'booklet' \|\| aiMsg\.mode === 'vignette'/);
+  assert.match(chatSrc, /transientNet/);
+  assert.match(chatSrc, /offline-retry-bar/);
+  assert.match(chatSrc, /Retry with AI/);
+});
+
+test('Gap 4: reexplain mode receives SVG/medscene instructions and prompts prioritize SVG/medscene over Mermaid', () => {
+  const built = buildTeachingRequest({
+    messages: [{ role: 'user', content: "I don't understand that explanation, explain it more simply so I can picture it." }],
+    controls: { mode: 'auto' },
+  });
+  assert.equal(built.mode, 'reexplain');
+  assert.match(built.system, /VISUAL MOTION ILLUSTRATION/);
+  assert.match(built.system, /```medscene/);
+  assert.match(built.system, /ONLY for pure clinical decision trees/);
+});
+
+test('Gap 5: specialty guideline domains expanded, Grounding badge and Verify facts button wired with dark-mode styles', () => {
+  for (const d of ['rheumatology.org', 'eular.org', 'hematology.org', 'neurology.org', 'gastro.org', 'thoracic.org', 'psychiatry.org', 'endocrine.org', 'asco.org']) {
+    assert.ok(REPUTABLE_DOMAINS.includes(d), `REPUTABLE_DOMAINS missing ${d}`);
+  }
+  assert.ok(REPUTABLE_DOMAINS.length <= 40);
+
+  const chatSrc = read('frontend/js/chat.js');
+  assert.match(chatSrc, /function renderGroundingBadge/);
+  assert.match(chatSrc, /data-action="verify"/);
+  assert.match(chatSrc, /webMode:\s*'always'/);
+
+  const css = read('frontend/css/app.css');
+  assert.match(css, /\.grounding-tag\.grounding-general/);
+  assert.match(css, /\[data-bs-theme="dark"\]\s*\.grounding-tag\.grounding-web/);
+});
+
+test('Gap 7: medscene declarative compiler produces zero-overlap 3-column SVGs for synapse, membrane, and vessel templates', () => {
+  // Zero-overlap callout rail layout even when all targets cluster at the exact same y
+  const rail = layoutCalloutRail([
+    { id: 'a', label: 'First long anatomical label', tx: 300, ty: 260 },
+    { id: 'b', label: 'Second clustered label', tx: 300, ty: 262 },
+    { id: 'c', label: 'Third clustered label', tx: 300, ty: 264 },
+  ]);
+  for (let i = 1; i < rail.length; i++) {
+    assert.ok(rail[i].y >= rail[i - 1].y + rail[i - 1].h + 10, 'rail pills must never overlap');
+  }
+
+  const synapseSvg = renderMedScene({
+    template: 'synapse',
+    title: 'Costimulation Blockade (Abatacept)',
+    leftCell: 'Antigen-Presenting Cell',
+    rightCell: 'CD4+ T Cell',
+    bridges: [
+      { id: 'sig1', left: 'MHC II + Peptide', right: 'TCR', label: 'Signal 1', tone: 'accent' },
+      { id: 'sig2', left: 'CD80 / CD86', right: 'CD28', label: 'Signal 2', blocked: true, blocker: 'CTLA4-Ig' },
+    ],
+    output: '↓ IL-2 → Anergy',
+  });
+  assert.match(synapseSvg, /^<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg" viewBox="0 0 800 600">/);
+  assert.match(synapseSvg, /data-for="sig2"/);
+  assert.match(synapseSvg, /data-motion="bind"/);
+  assert.match(synapseSvg, /Blocked: CTLA4-Ig/);
+
+  const membraneSvg = renderMedScene(
+    JSON.stringify({
+      template: 'membrane',
+      title: 'Carbamazepine Na+ Channel Block',
+      targets: [{ id: 'nav', name: 'Voltage-gated Na+ channel', drug: 'Carbamazepine', blocked: true, ions: [{ symbol: 'Na+', dir: 'in' }] }],
+    }),
+  );
+  assert.match(membraneSvg, /data-for="nav"/);
+  assert.match(membraneSvg, /data-motion="flow"/);
+
+  const vesselSvg = renderMedScene({ template: 'vessel', title: 'Starling Forces' });
+  assert.match(vesselSvg, /id="capillary"/);
+  assert.match(vesselSvg, /id="tissue-cells"/);
+
+  assert.equal(renderMedScene('not json'), '');
+  assert.equal(renderMedScene({ template: 'unknown' }), '');
+
+  // Wired in render.js and stripped in dialogue-pure.js
+  assert.match(read('frontend/js/render.js'), /renderMedScene/);
+  assert.doesNotMatch(lessonForDialogue('Intro.\n```medscene\n{"template":"synapse"}\n```\nOutro.'), /medscene|synapse/);
+});

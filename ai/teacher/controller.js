@@ -56,8 +56,8 @@ export function detectIntent(text = '', hasImages = false) {
   if (/\b(test|quiz|examine|drill|grill) me\b|\bask me (some |a few )?questions\b|\bactive recall\b/.test(t)) return 'recall';
   if (/absolute zero|from zero|from scratch|know nothing|from the (very )?(beginning|start)|first principles|\bteach me\b/.test(t)) return 'learn';
   if (/\b\d+[- ]?min(ute)?s?\b|\bquick (review|recap|summary)\b|\brecap\b|\breview\b|\brevise\b|\bsummar(y|ise|ize)\b|\bhigh[- ]yield (points|facts)\b/.test(t)) return 'review';
-  if (hasImages) return 'image';
   if (isPastedVignette(t)) return 'vignette';
+  if (hasImages) return 'image';
   // "I don't understand" must never get the same explanation again (master spec §46).
   if (
     /\b(i (still )?(do not|don'?t) (understand|get it|follow)|i ?(am|'m|'?m)? ?(still )?(confused|lost)|still (confused|lost|don'?t get)|makes? no sense|not clear|too (complicated|complex|hard to follow)|explain (it |this |that )?(again|differently|another way|more simply|in simpler)|simpler|say (it|that) (again|differently))\b/.test(t)
@@ -274,7 +274,7 @@ export function buildTeachingRequest(body = {}) {
   const staticParts = [M.IDENTITY, P.PHILOSOPHY, M.FORMAT];
   if (teaching) staticParts.push(P.levelInstructions(level));
   if (policy.mermaid_diagrams && !['concise', 'recall', 'image_quiz'].includes(mode)) staticParts.push(M.MERMAID);
-  if (['learn', 'standard', 'vignette', 'case', 'compare'].includes(mode)) staticParts.push(M.CHAT_VISUAL_SVG);
+  if (['learn', 'standard', 'vignette', 'case', 'compare', 'reexplain'].includes(mode)) staticParts.push(M.CHAT_VISUAL_SVG);
   if (policy.plain_language_first) staticParts.push(M.PLAIN_LANGUAGE);
   if (policy.problem_first && (mode === 'learn' || mode === 'image')) staticParts.push(M.PROBLEM_FIRST);
   if (policy.mechanism_first) {
@@ -310,7 +310,7 @@ export function buildTeachingRequest(body = {}) {
   staticParts.push(modeInstructions(mode, depth, policy, imageKind, exam));
   if (mode === 'learn' || (mode === 'standard' && (depth === 'deep' || depth === 'comprehensive'))) staticParts.push(M.CONCEPTS);
 
-  const hasSvg = ['learn', 'standard', 'vignette', 'case', 'compare'].includes(mode);
+  const hasSvg = ['learn', 'standard', 'vignette', 'case', 'compare', 'reexplain'].includes(mode);
   const temperature = clamp(Number(controls.temperature ?? 0.4), 0, 1);
   const maxTokens = maxTokensFor(mode, depth, controls.budgetBoost);
   const pace = lengthGuide(mode, maxTokens, { hasSvg });

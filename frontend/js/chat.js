@@ -682,7 +682,7 @@ export function updateTopbar() {
 }
 
 /** Used by Learn, the viewer and the library to start a prompt programmatically. */
-export async function composeAndSend(text, { pinned = null, images = [], newChat = true, docIds = null, imageTask = null, imageKind = null, explainBack = false, booklet = null, bookletTurn = null } = {}) {
+export async function composeAndSend(text, { pinned = null, images = [], newChat = true, docIds = null, imageTask = null, imageKind = null, explainBack = false, booklet = null, bookletTurn = null, webMode = null } = {}) {
   if (!newChat && state.currentChatId) location.hash = `#/chat/${state.currentChatId}`;
   else location.hash = '#/chat';
   await new Promise((r) => setTimeout(r, 0));
@@ -695,6 +695,7 @@ export async function composeAndSend(text, { pinned = null, images = [], newChat
   if (imageTask) composer.imageTask = imageTask;
   if (imageKind) composer.imageKind = imageKind;
   composer.explainBack = explainBack;
+  composer.webMode = webMode;
   els.input.value = text;
   autosize();
   renderChips();
@@ -790,6 +791,8 @@ async function send() {
   composer.pinned = null;
   const explainBack = Boolean(composer.explainBack);
   composer.explainBack = false;
+  const webModeOverride = composer.webMode || null;
+  composer.webMode = null;
   const imageKind = composer.imageKind;
   const imageTask = images.length ? composer.imageTask : null;
   composer.imageTask = 'explain';
@@ -804,6 +807,7 @@ async function send() {
     imageKind: images.length ? imageKind : undefined,
     imageTask: imageTask || undefined,
     explainBack: explainBack || undefined,
+    webMode: webModeOverride || undefined,
     bookletTurn: composer.bookletTurn || undefined,
     context: pinned
       ? `${pinned.title}, p. ${pinned.page}`
@@ -910,7 +914,7 @@ async function runAssistant(chat, userMsg, images, pinned) {
       booklet: bookletControls || undefined,
       depth: s.depth,
       knowledgeMode: s.knowledgeMode,
-      webMode: s.webMode || 'fallback',
+      webMode: userMsg.webMode || s.webMode || 'fallback',
       exam: s.exam || 'step1',
       level: s.level || 'auto',
       temperature: s.temperature,
@@ -995,6 +999,17 @@ async function runAssistant(chat, userMsg, images, pinned) {
     }
     const stripEmptyCheck = (t) => String(t || '').replace(/```websources[\s\S]*?```/gi, '').replace(/\[\[SM:[A-Z]+\]\]/g, '').trim();
     const onlyEmpty = /\[\[SM:EMPTY\]\]/.test(text) && !stripEmptyCheck(text);
+    const transientNet = netFail && !text && attempt === 1 && !ac.signal.aborted && navigator.onLine !== false;
+    if (transientNet) {
+      aiMsg.error = undefined;
+      netFail = false;
+      body.innerHTML = `<p class="text-body-secondary small"><span class="spinner-border spinner-border-sm me-2"></span>Connection hiccup — retrying…</p>`;
+      state.streaming = ac;
+      setSending(true);
+      await new Promise((r) => setTimeout(r, 1200));
+      if (ac.signal.aborted) break;
+      continue;
+    }
     if (!onlyEmpty || attempt === 2 || ac.signal.aborted) break;
     payload.controls.budgetBoost = 2.5;
     text = '';
@@ -1049,6 +1064,9 @@ async function runAssistant(chat, userMsg, images, pinned) {
 
   if (aiMsg.mode === 'booklet') aiMsg.bookletTurn = userMsg.bookletTurn || true;
   await finishAnswer({ chat, node, aiMsg, text, sources, inputChars: JSON.stringify(payload.messages).length });
+  if (fallback && !offlineChosen) {
+    body.insertAdjacentHTML('afterbegin', '<div class="offline-retry-bar mb-2"><button class="btn btn-sm btn-outline-primary" data-action="retry" type="button"><i class="bi bi-arrow-clockwise me-1"></i>Retry with AI</button></div>');
+  }
   const hasOpenFence = Boolean(continuationBase(text).openLang);
   const startRound = serverContinued && !hasOpenFence ? Math.max(0, AUTO_ROUNDS - 1) : 0;
   autoContinue(node, text, startRound, { booklet: aiMsg.mode === 'booklet', mode: aiMsg.mode || '' });
@@ -1080,6 +1098,7 @@ async function finishAnswer({ chat, node, aiMsg, text, sources, inputChars, outC
   aiMsg.sources = (used.length ? used : sources).map(({ tag, docId, docName, page, section, text: t }) => ({ tag, docId, docName, page, section, snippet: t.slice(0, 280) }));
   aiMsg.sourcesCited = used.length > 0;
   aiMsg.invalidCitations = check.invalid;
+  renderGroundingBadge(node, aiMsg);
   renderSources(node, aiMsg);
   const block = extractConceptBlock(text);
   if (block) {
@@ -1101,7 +1120,7 @@ async function finishAnswer({ chat, node, aiMsg, text, sources, inputChars, outC
     markDeckAdded(deckEl, n);
     if (n) toast(`${n} flashcard${n === 1 ? '' : 's'} added to your deck.`, 'success', 2500);
   }
-  if (aiMsg.mode === 'booklet' && state.settings.autoAddCards !== false) {
+  if ((aiMsg.mode === 'booklet' || aiMsg.mode === 'vignette') && state.settings.autoAddCards !== false) {
     const boxes = [...node.querySelectorAll('.recall-box')].filter((b) => b._cards?.length);
     let n = 0;
     for (const b of boxes) {
@@ -1270,7 +1289,7 @@ async function appendMessage(m, { streaming = false } = {}) {
       <div class="bubble"></div>${m.context ? `<div class="msg-context"><i class="bi bi-pin-angle me-1"></i>${escapeHtml(m.context)}</div>` : ''}`;
     el.querySelector('.bubble').textContent = formatPastedQuestionDisplay(m.content);
   } else {
-    el.innerHTML = `<div class="msg-head"><span class="brand-mark">${BRAND_SVG}</span>SmartMedicineLM<span class="mode-tag d-none"></span></div>
+    el.innerHTML = `<div class="msg-head"><span class="brand-mark">${BRAND_SVG}</span>SmartMedicineLM<span class="mode-tag d-none"></span><span class="grounding-tag d-none"></span></div>
       <div class="msg-prereq"></div>
       <div class="prose">${streaming ? '<div class="thinking" aria-label="Thinking"><span></span><span></span><span></span></div>' : ''}</div>
       <div class="msg-sources"></div>
@@ -1279,6 +1298,7 @@ async function appendMessage(m, { streaming = false } = {}) {
       <div class="msg-actions">
         <button class="msg-act" data-action="reexplain" title="Explain this differently"><i class="bi bi-arrow-repeat"></i><span>Explain differently</span></button>
         <button class="msg-act" data-action="explainback" title="Explain it back in your own words and get graded"><i class="bi bi-chat-square-quote"></i><span>Explain it back</span></button>
+        <button class="msg-act" data-action="verify" title="Cross-check facts, alleles, targets, and guidelines against reputable sources"><i class="bi bi-shield-check"></i><span>Verify facts</span></button>
         <button class="btn-icon" data-action="listen" type="button" aria-label="Listen" title="Listen"><i class="bi bi-volume-up"></i></button>
         <button class="btn-icon" data-action="dialogue" type="button" aria-label="Listen as a tutor dialogue" title="Listen as a tutor–student dialogue"><i class="bi bi-headphones"></i></button>
         <button class="btn-icon" data-action="print" type="button" aria-label="Print summary" title="Print a one-page summary"><i class="bi bi-printer"></i></button>
@@ -1288,6 +1308,7 @@ async function appendMessage(m, { streaming = false } = {}) {
       const body = el.querySelector('.prose');
       if (m.error && !m.content) body.innerHTML = `<div class="msg-error"><strong>Couldn't get a response.</strong> ${escapeHtml(m.error)}</div>`;
       else await renderMessage(body, m.content, { final: true, sources: m.sources || [], booklet: m.mode === 'booklet', spot: m.mode === 'spoterror' });
+      renderGroundingBadge(el, m);
       renderSources(el, m);
       renderPrereq(el, m);
       renderLessonCheck(el, m);
@@ -1383,6 +1404,34 @@ function setModeTag(el, mode) {
   if (!tag || !mode) return;
   tag.textContent = TAG_LABEL[mode] || mode;
   tag.classList.remove('d-none');
+}
+
+function renderGroundingBadge(el, m) {
+  const badge = el.querySelector('.grounding-tag');
+  if (!badge) return;
+  if (!m || m.error || m.mode === 'offline') {
+    badge.className = 'grounding-tag d-none';
+    return;
+  }
+  const hasLib = Boolean(m.sourcesCited && m.sources?.length);
+  const hasWeb = Boolean(m.web || /```websources\b/i.test(m.content || ''));
+  if (hasLib && hasWeb) {
+    badge.className = 'grounding-tag grounding-verified';
+    badge.textContent = `Library (${m.sources.length}) + Web`;
+    badge.title = 'Grounded in your uploaded library passages and cross-checked with reputable medical web sources.';
+  } else if (hasLib) {
+    badge.className = 'grounding-tag grounding-library';
+    badge.textContent = `Library (${m.sources.length})`;
+    badge.title = 'Grounded in citations from your uploaded study library.';
+  } else if (hasWeb) {
+    badge.className = 'grounding-tag grounding-web';
+    badge.textContent = 'Web verified';
+    badge.title = 'Grounded in reputable medical web sources (NCBI/StatPearls, CDC, WHO, specialty societies).';
+  } else {
+    badge.className = 'grounding-tag grounding-general';
+    badge.textContent = 'AI memory · verify';
+    badge.title = 'Generated from general medical knowledge without a retrieved source — tap Verify facts below to cross-check.';
+  }
 }
 
 function renderSources(el, m) {
@@ -1492,7 +1541,12 @@ async function onThreadClick(e) {
     els.input.value = `${act.dataset.dir === 'deeper' ? 'Go deeper on' : 'Explain more simply'} the section "${act.dataset.heading}" of your last answer.`;
     send();
   } else if (act.dataset.action === 'reexplain') {
-    composeAndSend("I don't understand that explanation. Please explain it differently, from first principles.");
+    composeAndSend("I don't understand that explanation. Please explain it differently, from first principles.", { newChat: false });
+  } else if (act.dataset.action === 'verify') {
+    composeAndSend(
+      'Audit your previous answer for USMLE accuracy: cross-check every key medical claim, exact gene/HLA allele, receptor/drug target, diagnostic threshold, and specialty guideline against reputable sources. List what is confirmed, flag anything imprecise or outdated, and give the exact correction.',
+      { newChat: false, webMode: 'always' },
+    );
   } else if (act.dataset.action === 'rate') {
     const node = act.closest('.msg');
     const msg = await db.get('messages', node.dataset.id);
