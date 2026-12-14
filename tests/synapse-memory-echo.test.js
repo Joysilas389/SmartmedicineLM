@@ -224,3 +224,42 @@ test('Speed performance: foundational learn skips slow web search unless guideli
   assert.equal(text, 'Acute coronary syndrome starts with unstable plaque rupture.');
   assert.equal(retriedArgs.web, false, 'server recovery disables web search');
 });
+
+test('Clinical Reasoning Discovery methodology is prioritized in teaching prompts and Study tools, and generic prompts produce 0 echoes', () => {
+  const req = buildTeachingRequest({
+    messages: [{ role: 'user', content: 'Teach me Acute coronary syndrome from absolute zero.' }],
+    controls: { exam: 'cre', knowledgeMode: 'general' },
+  });
+  assert.match(req.systemStatic, /CLINICAL REASONING METHODOLOGY/);
+  assert.match(req.systemStatic, /Problem representation/);
+  assert.match(req.systemStatic, /Pivot clue/);
+
+  const chatSrc = read('frontend/js/chat.js');
+  assert.match(chatSrc, /data-action="synapse-reason"/);
+  assert.match(chatSrc, /Clinical reasoning/);
+
+  // Generic prompt ("Explain this from absolute zero") must return 0 echoes (zero wasted tokens)
+  const chats = [
+    { id: 'c1', title: 'Nephrotic syndrome — From zero', subject: 'Renal' },
+    { id: 'c2', title: 'Lesch-Nyhan Syndrome — From zero', subject: 'Biochemistry' },
+  ];
+  const messages = [
+    {
+      id: 'm1',
+      chatId: 'c1',
+      role: 'assistant',
+      concept: 'Nephrotic syndrome',
+      content: 'Explain this from absolute zero. Nephrotic syndrome causes heavy proteinuria, hypoalbuminemia, and edema due to podocyte effacement.',
+    },
+    {
+      id: 'm2',
+      chatId: 'c2',
+      role: 'assistant',
+      concept: 'Lesch-Nyhan Syndrome',
+      content: 'Explain this from absolute zero. Lesch-Nyhan syndrome is an X-linked HGPRT deficiency causing hyperuricemia and self-mutilation.',
+    },
+  ];
+  assert.deepEqual(findMemoryEchoes('Explain this from absolute zero', { currentChatId: 'c_new', chats, messages }), []);
+  assert.deepEqual(findMemoryEchoes('Teach me Asthma from absolute zero', { currentChatId: 'c_new', chats, messages }), []);
+  assert.equal(prepareMemoryEchoes([{ excerpt: 'a'.repeat(300) }, { excerpt: 'b'.repeat(300) }, { excerpt: 'c'.repeat(300) }]).length, 2);
+});

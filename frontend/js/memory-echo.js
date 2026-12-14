@@ -34,11 +34,21 @@ const STOPWORDS = new Set([
   'cre', 'mdc', 'ghana', 'primaries', 'mcq', 'mcqs', 'presenting', 'presents', 'presentation',
   'sign', 'signs', 'finding', 'findings', 'test', 'tests', 'lab', 'labs', 'result', 'results',
   'patient\'s', 'using', 'used', 'take', 'takes', 'look', 'looks', 'seen', 'find', 'found',
+  'breakdown', 'similar', 'previous', 'candidate', 'highlight', 'clues', 'clue', 'important',
+  'prior', 'knowledge', 'jargon', 'jargons', 'clearly', 'happening', 'explaining', 'explanation',
+  'explanations', 'differently', 'remember', 'assume', 'follow', 'study', 'studying', 'learn',
+  'learning', 'lesson', 'lessons', 'student', 'students', 'doctor', 'clinician', 'response',
+  'responses', 'answers', 'questions', 'tissue', 'organ', 'fluid', 'muscle', 'nerve', 'vessel',
+  'protein', 'pressure', 'symptom', 'topic', 'topics', 'idea', 'ideas', 'core', 'point', 'points',
 ]);
+
+const PROMPT_BOILERPLATE_RE =
+  /\b(from absolute zero|from zero|from scratch|no prior knowledge|like i have no knowledge|first principles|step by step|simpler terms|plain english|follow similar breakdown|do not assume i know|remember i am an exam candidate)\b/gi;
 
 /** Extracts meaningful medical/domain tokens (preserving hyphenated markers like il-2, cd28, hla-b). */
 export function medicalTokens(text = '') {
   const clean = String(text || '')
+    .replace(PROMPT_BOILERPLATE_RE, ' ')
     .toLowerCase()
     .replace(/```[\s\S]*?```/g, ' ')
     .replace(/[#*_>`~[\]()]/g, ' ');
@@ -74,7 +84,7 @@ function cleanProse(md = '') {
 }
 
 /** Picks the 1–2 highest-overlap verbatim sentences from an earlier explanation. */
-export function extractBestExcerpt(content = '', querySet = new Set(), maxChars = 240) {
+export function extractBestExcerpt(content = '', querySet = new Set(), maxChars = 180) {
   const prose = cleanProse(content);
   if (!prose) return '';
   const sentences = prose
@@ -97,7 +107,7 @@ export function extractBestExcerpt(content = '', querySet = new Set(), maxChars 
   });
 
   let excerpt = sentences[bestIdx];
-  if (excerpt.length < 130 && sentences[bestIdx + 1] && excerpt.length + sentences[bestIdx + 1].length + 1 <= maxChars) {
+  if (excerpt.length < 110 && sentences[bestIdx + 1] && excerpt.length + sentences[bestIdx + 1].length + 1 <= maxChars) {
     excerpt = `${excerpt} ${sentences[bestIdx + 1]}`;
   }
   if (excerpt.length > maxChars) excerpt = `${excerpt.slice(0, maxChars - 1).trim()}…`;
@@ -108,9 +118,9 @@ const MAX_SCAN_MESSAGES = 150;
 
 /**
  * Finds up to `limit` past assistant explanations across the learner's history that
- * share meaningful medical concepts/mechanisms with `query`.
+ * share a genuine core medical concept or mechanism with `query` (never generic framing words).
  */
-export function findMemoryEchoes(query, { currentChatId = null, chats = [], messages = [], limit = 3 } = {}) {
+export function findMemoryEchoes(query, { currentChatId = null, chats = [], messages = [], limit = 2 } = {}) {
   const qTokens = medicalTokens(query);
   const querySet = new Set(qTokens);
   if (querySet.size < 2) return [];
@@ -133,37 +143,39 @@ export function findMemoryEchoes(query, { currentChatId = null, chats = [], mess
   const candidates = [];
   for (const m of eligible) {
     const chat = chatMap.get(m.chatId);
-    const hay = `${chat?.title || ''} ${m.concept || ''} ${m.system || ''} ${m.content.slice(0, 3200)}`;
+    const coreIdentity = `${chat?.title || ''} ${m.concept || ''}`;
+    const coreTokens = new Set(medicalTokens(coreIdentity));
+    const hay = `${coreIdentity} ${m.system || ''} ${m.content.slice(0, 2800)}`;
     const docTokens = new Set(medicalTokens(hay));
+
     let shared = 0;
+    let coreHits = 0;
     const matchedTerms = [];
     for (const t of querySet) {
       if (docTokens.has(t)) {
         shared++;
         matchedTerms.push(t);
+        if (coreTokens.has(t)) coreHits++;
       }
     }
     if (shared < 2) continue;
 
-    // Bonus when the stored concept name directly overlaps the new query.
-    let conceptBonus = 0;
-    if (m.concept) {
-      const cToks = medicalTokens(m.concept);
-      const cHits = cToks.filter((t) => querySet.has(t)).length;
-      if (cHits > 0) conceptBonus = cHits * 2.5;
-    }
+    const overlapRatio = shared / Math.max(4, Math.min(querySet.size, 16));
+    // Core-concept gate: must either match the earlier lesson's core concept/title directly
+    // OR share >= 3 specific medical terms (so incidental word overlap never wastes tokens).
+    if (coreHits === 0 && (shared < 3 || overlapRatio < 0.2)) continue;
 
-    const overlapRatio = shared / Math.max(4, Math.min(querySet.size, 18));
+    const conceptBonus = coreHits * 2.5;
     const score = shared + conceptBonus + overlapRatio * 4;
-    if (score < 3.0) continue;
+    if (score < 3.5) continue;
 
-    const excerpt = extractBestExcerpt(m.content, querySet);
+    const excerpt = extractBestExcerpt(m.content, querySet, 180);
     if (!excerpt) continue;
 
     candidates.push({
       chatId: m.chatId,
       msgId: m.id,
-      chatTitle: (chat?.title || m.concept || 'Earlier scenario').slice(0, 90),
+      chatTitle: (chat?.title || m.concept || 'Earlier case').slice(0, 75),
       concept: m.concept || '',
       system: m.system || chat?.subject || '',
       createdAt: m.createdAt || 0,
