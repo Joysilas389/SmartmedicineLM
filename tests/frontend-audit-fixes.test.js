@@ -157,3 +157,20 @@ test('modified frontend modules contain zero inline onclick or oninput handlers'
     assert.ok(!/\bon(?:click|input)\s*=/i.test(src), `${f} must not contain inline onclick=/oninput= handlers`);
   }
 });
+
+test('every frontend/js module links cleanly with zero missing named exports', async () => {
+  const dir = path.resolve('frontend/js');
+  const files = fs.readdirSync(dir).filter((f) => f.endsWith('.js'));
+  const broken = [];
+  for (const f of files) {
+    try {
+      await import(path.join(dir, f));
+    } catch (err) {
+      if (err instanceof SyntaxError || err?.code === 'ERR_MODULE_NOT_FOUND') {
+        broken.push(`${f}: ${err.message}`);
+      }
+    }
+  }
+  assert.deepEqual(broken, [], `Broken frontend ES module imports:\n${broken.join('\n')}`);
+});
+
