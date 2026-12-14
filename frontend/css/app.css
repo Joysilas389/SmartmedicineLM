@@ -4508,9 +4508,9 @@ body.sidebar-collapsed .chat-group-badge {
 /* ---------- Memory Echo (cross-scenario recall quotes) ---------- */
 .msg-echoes:empty { display: none; }
 .mem-echo-box {
-  margin: 8px 0 12px;
-  padding: 10px 12px;
-  border-radius: 14px;
+  margin: 6px 0 10px;
+  padding: 8px 12px;
+  border-radius: 12px;
   background: var(--sm-anchor-soft);
   border: 1px solid color-mix(in srgb, var(--sm-anchor) 28%, var(--sm-rule));
 }
@@ -4522,9 +4522,18 @@ body.sidebar-collapsed .chat-group-badge {
   font-weight: 700;
   letter-spacing: .02em;
   color: var(--sm-anchor);
-  margin-bottom: 8px;
+  cursor: pointer;
+  list-style: none;
+  user-select: none;
 }
-.mem-echo-list { display: grid; gap: 8px; }
+.mem-echo-head::-webkit-details-marker { display: none; }
+.mem-echo-chev {
+  margin-left: auto;
+  font-size: .75rem;
+  transition: transform .16s ease;
+}
+.mem-echo-box[open] .mem-echo-chev { transform: rotate(180deg); }
+.mem-echo-list { display: grid; gap: 8px; margin-top: 8px; }
 .mem-echo-card {
   display: grid;
   gap: 5px;
