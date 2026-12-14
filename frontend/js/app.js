@@ -2,7 +2,7 @@
 import { state, saveSettings, isOwnerView } from './state.js';
 import { requestPersistence } from './store.js';
 import { $, $$, toast, skeleton, escapeHtml } from './ui.js';
-import { initChat, loadChats, renderChatList, openChat, startNewChat, updateTopbar, closeOffcanvas, currentChat } from './chat.js';
+import { initChat, loadChats, renderChatList, openChat, scrollToMessage, startNewChat, updateTopbar, closeOffcanvas, currentChat } from './chat.js';
 import { initLibrary, loadDocuments, renderLibrary, renderSourcesPage } from './library.js';
 import { initViewer, openViewer } from './viewer.js';
 import { renderFlashcards, updateDueBadge } from './flashcards.js';
@@ -130,7 +130,8 @@ async function routeView() {
     case 'chat': {
       showView('chat');
       if (a) {
-        if (a !== state.currentChatId) await openChat(a);
+        if (a !== state.currentChatId) await openChat(a, { focusMsgId: params.msg || null });
+        else if (params.msg) scrollToMessage(params.msg);
       } else if (state.currentChatId) {
         // Returning to the workspace keeps the open conversation; "New chat" resets explicitly.
         history.replaceState(null, '', `#/chat/${state.currentChatId}`);
