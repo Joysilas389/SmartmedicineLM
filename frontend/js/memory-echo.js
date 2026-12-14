@@ -212,9 +212,9 @@ export function renderMemoryEchoesHtml(echoes = []) {
       </a>`
     )
     .join('');
-  const label = echoes.length === 1 ? '1 linked earlier scenario' : `${echoes.length} linked earlier scenarios`;
-  return `<details class="mem-echo-box" aria-label="Connected earlier scenarios">
-    <summary class="mem-echo-head"><i class="bi bi-diagram-3"></i><span>Memory Echo · ${escapeHtml(label)}</span><i class="bi bi-chevron-down mem-echo-chev" aria-hidden="true"></i></summary>
+  const label = echoes.length === 1 ? '1 related earlier case' : `${echoes.length} related earlier cases`;
+  return `<details class="mem-echo-box" aria-label="Related earlier study notes">
+    <summary class="mem-echo-head"><i class="bi bi-diagram-3"></i><span>Prior study notes · ${escapeHtml(label)}</span><i class="bi bi-chevron-down mem-echo-chev" aria-hidden="true"></i></summary>
     <div class="mem-echo-list">${items}</div>
   </details>`;
 }

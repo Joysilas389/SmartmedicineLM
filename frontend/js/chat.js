@@ -1370,13 +1370,13 @@ async function appendMessage(m, { streaming = false } = {}) {
         <button class="btn-icon" data-action="dialogue" type="button" aria-label="Listen as a tutor dialogue" title="Listen as a tutor–student dialogue"><i class="bi bi-headphones"></i></button>
         <button class="btn-icon" data-action="print" type="button" aria-label="Print summary" title="Print a one-page summary"><i class="bi bi-printer"></i></button>
         <button class="btn-icon" data-action="report" type="button" aria-label="Report an error" title="Report an error in this answer"><i class="bi bi-flag"></i></button><button class="btn-icon" data-action="copy" type="button" aria-label="Copy response" title="Copy"><i class="bi bi-copy"></i></button></div>
-      <div class="synapse-bar" aria-label="The Synapse Method tools">
-        <span class="synapse-bar-label"><i class="bi bi-diagram-3"></i> Synapse</span>
-        <button type="button" class="synapse-pill" data-action="synapse-flip" title="Change 1 clue at a time in this same patient to see how the diagnosis flips"><i class="bi bi-shuffle"></i><span>Flip 1 clue</span></button>
-        <button type="button" class="synapse-pill" data-action="synapse-rewind" title="Start from the decisive lab or sign and walk backward to the molecule"><i class="bi bi-rewind"></i><span>Rewind</span></button>
-        <button type="button" class="synapse-pill" data-action="synapse-timelapse" title="Scrub this patient backward and forward in time"><i class="bi bi-clock-history"></i><span>Time-Lapse</span></button>
-        <button type="button" class="synapse-pill" data-action="synapse-phantom" title="Given only the molecular defect, build the patient vignette yourself"><i class="bi bi-person-bounding-box"></i><span>Phantom Patient</span></button>
-        <button type="button" class="synapse-pill" data-action="synapse-xray" title="Separate load-bearing clues from planted exam decoys"><i class="bi bi-eyeglasses"></i><span>Decoy X-Ray</span></button>
+      <div class="synapse-bar" aria-label="Active study tools">
+        <span class="synapse-bar-label"><i class="bi bi-diagram-3"></i> Study tools</span>
+        <button type="button" class="synapse-pill" data-action="synapse-flip" title="Change one clinical clue at a time to see how the diagnosis shifts"><i class="bi bi-shuffle"></i><span>Change 1 clue</span></button>
+        <button type="button" class="synapse-pill" data-action="synapse-rewind" title="Start from the key lab or exam finding and trace backward to the root cause"><i class="bi bi-rewind"></i><span>Trace backward</span></button>
+        <button type="button" class="synapse-pill" data-action="synapse-timelapse" title="Follow this patient before, during, untreated, and after treatment"><i class="bi bi-clock-history"></i><span>Disease timeline</span></button>
+        <button type="button" class="synapse-pill" data-action="synapse-phantom" title="Given only the mechanism, predict the patient's presentation yourself"><i class="bi bi-person-bounding-box"></i><span>Build the case</span></button>
+        <button type="button" class="synapse-pill" data-action="synapse-xray" title="Separate key diagnostic clues from planted exam distractors"><i class="bi bi-eyeglasses"></i><span>Distractor check</span></button>
       </div>`;
     setModeTag(el, m.mode);
     if (!streaming) {
@@ -1637,41 +1637,41 @@ async function onThreadClick(e) {
     );
   } else if (act.dataset.action === 'synapse-ask') {
     if (state.streaming) return;
-    const lvl = act.dataset.level || 'Synapse';
-    const clue = act.dataset.clue ? ` from the scenario clue "${act.dataset.clue}"` : '';
+    const lvl = act.dataset.level || 'Concept';
+    const clue = act.dataset.clue ? ` from the case clue "${act.dataset.clue}"` : '';
     const bridge = act.dataset.bridge || '';
     composeAndSend(
-      `Walk me through this ${lvl} Synapse bridge${clue}: "${bridge}". Start with a plain-English mental picture of how both sides connect physically, bridge to the exact USMLE terminology, and show one exam twist that tests this exact link.`,
+      `Walk me through this ${lvl} connection${clue}: "${bridge}". Start with a plain-English mental picture of how both sides connect physically, link to the exact exam terminology, and show one exam twist that tests this exact connection.`,
       { newChat: false },
     );
   } else if (act.dataset.action === 'synapse-flip') {
     if (state.streaming) return;
     composeAndSend(
-      'Run a 3-knob Synapse Flip on this exact patient: keep the same patient in front of me and turn ONE single biological clue at a time (3 flips). For each flip show: (1) the single clue changed, (2) the new diagnosis or mechanism that takes over, and (3) the plain-English physical reason the diagnosis flips.',
+      'Compare 3 clinical variations on this exact patient: keep the same patient in front of me and change ONE single clinical clue at a time (3 variations). For each change show: (1) the single clue changed, (2) the new diagnosis or mechanism that takes over, and (3) the plain-English physical reason the diagnosis shifts.',
       { newChat: false },
     );
   } else if (act.dataset.action === 'synapse-rewind') {
     if (state.streaming) return;
     composeAndSend(
-      'Run Synapse Rewind on this scenario: start ONLY from the single most decisive lab value or physical exam finding, and trace strictly backward step-by-step from bedside finding → tissue/organ → cell → exact molecule/receptor, showing why each alternative pathway is blocked.',
+      'Trace backward from the key finding in this case: start ONLY from the single most decisive lab value or physical exam finding, and walk strictly backward step-by-step from bedside finding → tissue/organ → cell → exact molecule/receptor, showing why each alternative pathway is ruled out.',
       { newChat: false },
     );
   } else if (act.dataset.action === 'synapse-timelapse') {
     if (state.streaming) return;
     composeAndSend(
-      'Run a Clinical Time-Lapse on this exact patient across 4 frames: (1) Before presentation (silent/prodromal biology), (2) Right now (peak exam & lab snapshot), (3) +48 hours to +2 weeks untreated (classic complication & histology/lab shift), and (4) After first-line treatment (what normalizes first vs. last).',
+      'Walk through the disease timeline for this exact patient across 4 stages: (1) Before presentation (early/subclinical changes), (2) Right now (current exam & lab picture), (3) +48 hours to +2 weeks untreated (classic complication & histology/lab shift), and (4) After first-line treatment (what normalizes first vs. last).',
       { newChat: false },
     );
   } else if (act.dataset.action === 'synapse-phantom') {
     if (state.streaming) return;
     composeAndSend(
-      'Run Phantom Patient mode on this topic: give me ONLY the underlying molecular defect, receptor, or drug target (hide the diagnosis and clinical story), and challenge me to construct the patient (age, chief complaint, decisive physical/lab finding, and the #1 decoy an NBME writer would plant). Stop and wait for my reply, then grade my constructed patient.',
+      'Let me build the case from first principles: give me ONLY the underlying molecular defect, receptor, or drug target (hide the diagnosis and clinical story), and challenge me to predict the patient (age, chief complaint, decisive physical/lab finding, and the #1 distractor an exam writer would include). Stop and wait for my reply, then grade my predicted case.',
       { newChat: false },
     );
   } else if (act.dataset.action === 'synapse-xray') {
     if (state.streaming) return;
     composeAndSend(
-      'Run a Decoy X-Ray on this clinical scenario: sort every clinical detail into two clear lists — (1) Load-bearing clues (remove one and the diagnosis collapses) vs. (2) Planted decoys (naming the exact wrong answer choice each decoy was engineered to lure a student toward, and why it fails here).',
+      'Run a distractor check on this clinical case: sort every clinical detail into two clear lists — (1) Essential diagnostic clues (remove one and the diagnosis collapses) vs. (2) Exam distractors (naming the exact wrong answer choice each detail was included to tempt a student toward, and why it fails here).',
       { newChat: false },
     );
   } else if (act.dataset.action === 'rate') {

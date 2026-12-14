@@ -102,7 +102,7 @@ export function renderSettings() {
       ${row('setDepth', 'Default depth', 'Used when a full lesson is requested.',
         select('setDepth', s.depth, [['quick', 'Quick'], ['standard', 'Standard'], ['deep', 'Deep'], ['comprehensive', 'Comprehensive']]))}
       ${row('setAutoCards', 'Add lesson flashcards to my deck automatically', 'Cards at the end of an answer go straight into Flashcards (duplicates are skipped). Turn off to add them yourself with "Add to my deck".', toggle('setAutoCards', s.autoAddCards !== false))}
-      ${row('setAmbientRecall', 'Synapse Pulse (ambient recall cards)', 'Quietly displays a sleek recall card (due flashcards, past vignette answers, and Synapse links) at spaced intervals when you are not busy typing or testing.', toggle('setAmbientRecall', s.ambientRecall !== false))}
+      ${row('setAmbientRecall', 'Study Reminders (spaced recall cards)', 'Quietly displays a recall card (due flashcards, past case answers, and concept links) at spaced intervals when you are not busy typing or testing.', toggle('setAmbientRecall', s.ambientRecall !== false))}
     </section>
 
     <section class="settings-section">

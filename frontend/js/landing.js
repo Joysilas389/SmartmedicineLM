@@ -578,10 +578,10 @@ export function renderLanding(el, { onAuth, donate = null } = {}) {
     <section class="ld-section ld-modes" id="modes" aria-labelledby="modesTitle">
       <div class="ld-section-head">
         <div>
-          <div class="ld-kicker reveal">Three exam tracks · One Synapse engine</div>
+          <div class="ld-kicker reveal">Three exam tracks · One active-learning engine</div>
           <h2 class="reveal wipe" id="modesTitle">Choose your <span class="ld-mark">exam mode</span>.</h2>
         </div>
-        <p class="ld-section-sub reveal">The exact same first-principles teaching, Synapse Method linking, Memory Echo, and spaced repetition—tailored locally for Ghana &amp; West Africa and internationally for USMLE.</p>
+        <p class="ld-section-sub reveal">The exact same first-principles teaching, concept linking, prior-case recall, and spaced repetition—tailored locally for Ghana &amp; West Africa and internationally for USMLE.</p>
       </div>
       <div class="ld-mode-grid">
         ${EXAM_MODES.map(

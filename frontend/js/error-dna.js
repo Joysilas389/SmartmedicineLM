@@ -588,7 +588,7 @@ export function analyzeErrorDna(opts = {}) {
  * Renders the Adaptive Error-DNA Coach card as sanitized HTML.
  * Strictly escapes all dynamic strings and emits zero inline event handlers.
  */
-export function renderErrorDnaCard(report, { compact = false, title = 'Adaptive Error-DNA Coach' } = {}) {
+export function renderErrorDnaCard(report, { compact = false, title = 'Mistake Analysis Coach' } = {}) {
   const r = report || {};
   const hasData = (r.totalMisses || 0) > 0 || (r.lostCount || 0) > 0;
   const safeTitle = escapeHtml(title);
@@ -597,12 +597,12 @@ export function renderErrorDnaCard(report, { compact = false, title = 'Adaptive 
     return `<div class="edna-card${compact ? ' edna-compact' : ''} edna-empty" data-edna-card="1">
       <div class="edna-head">
         <div class="edna-head-main">
-          <span class="edna-eyebrow"><i class="bi bi-fingerprint me-1"></i>Error-DNA Coach</span>
+          <span class="edna-eyebrow"><i class="bi bi-fingerprint me-1"></i>Mistake Coach</span>
           <h3 class="edna-title">${safeTitle}</h3>
         </div>
         <span class="edna-badge">Ready</span>
       </div>
-      <p class="edna-empty-copy">As you answer questions or flag confusing lessons, Error-DNA diagnoses whether misses come from mechanism gaps, look-alike confusion, data/ECG/imaging misreads, or premature closure — and builds 1-tap interactive visuals, offline FSRS discriminator cards, and lab drills.</p>
+      <p class="edna-empty-copy">As you answer questions or flag confusing lessons, Mistake Coach diagnoses whether misses come from mechanism gaps, look-alike confusion, data/ECG/imaging misreads, or premature closure — and builds 1-tap interactive visuals, offline spaced-repetition cards, and lab drills.</p>
       <div class="edna-rx-grid">
         <button type="button" class="edna-rx-btn edna-rx-lab" data-edna-action="lab" data-edna-href="#/practice?tab=visuals">
           <i class="bi bi-play-circle"></i>
@@ -673,7 +673,7 @@ export function renderErrorDnaCard(report, { compact = false, title = 'Adaptive 
   return `<div class="edna-card${compact ? ' edna-compact' : ''}" data-edna-card="1">
     <div class="edna-head">
       <div class="edna-head-main">
-        <span class="edna-eyebrow"><i class="bi bi-fingerprint me-1"></i>Error-DNA Coach</span>
+        <span class="edna-eyebrow"><i class="bi bi-fingerprint me-1"></i>Mistake Coach</span>
         <h3 class="edna-title">${safeTitle}</h3>
       </div>
       ${dom ? `<span class="edna-badge edna-tone-${domTone}">${escapeHtml(String(dom.pct))}% ${domLabel}</span>` : `<span class="edna-badge">${escapeHtml(String(r.lostCount))} flagged</span>`}

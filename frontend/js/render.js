@@ -172,7 +172,7 @@ export async function renderMessage(el, raw, { final = false, sources = [], echo
         pre.replaceWith(compiled ? buildIllustration(compiled) : pending('Illustration spec could not be rendered.'));
       }
     }
-    else if (lang === 'synapse') pre.replaceWith(final ? buildSynapse(code.textContent) : pending('Wiring Synapse links…'));
+    else if (lang === 'synapse') pre.replaceWith(final ? buildSynapse(code.textContent) : pending('Building concept connections…'));
     else if (lang === 'recall') pre.replaceWith(final ? buildRecall(code.textContent) : pending('Writing the recall check…'));
     else if (lang === 'mermaid') {
       if (!final) pre.replaceWith(pending('Drawing diagram…'));
@@ -189,7 +189,7 @@ export async function renderMessage(el, raw, { final = false, sources = [], echo
   if (el._web?.length) enhanceWebCitations(el, el._web);
   if (echoes?.length) enhanceMemoryCitations(el, echoes);
   if (final && truncated && cutBlock !== 'concepts') {
-    const what = { mermaid: 'a diagram', chain: 'a causal chain', flashcards: 'the flashcards', svg: 'an illustration', medscene: 'an illustration', recall: 'the recall check', synapse: 'the Synapse links' }[cutBlock];
+    const what = { mermaid: 'a diagram', chain: 'a causal chain', flashcards: 'the flashcards', svg: 'an illustration', medscene: 'an illustration', recall: 'the recall check', synapse: 'the concept connections' }[cutBlock];
     const box = document.createElement('div');
     box.className = 'callout callout-note truncated-note';
     box.innerHTML = `<div class="callout-title"><i class="bi bi-scissors"></i>Answer cut off</div>
@@ -2138,12 +2138,12 @@ export function buildSynapse(raw = '') {
 
   const box = document.createElement('section');
   box.className = 'synapse-box';
-  box.setAttribute('aria-label', 'Synapse links from this scenario');
+  box.setAttribute('aria-label', 'Concept connections from this case');
   if (!rows.length) {
     box.textContent = String(raw || '').trim();
     return box;
   }
-  box.innerHTML = `<div class="synapse-head"><i class="bi bi-share"></i><span>Synapse links · wired directly from this scenario</span><small>Tap any bridge to explore</small></div>
+  box.innerHTML = `<div class="synapse-head"><i class="bi bi-share"></i><span>Concept connections · linked from this case</span><small>Tap any connection to explore</small></div>
     <div class="synapse-grid">${rows
       .map(
         (r) => `<button type="button" class="synapse-row" data-action="synapse-ask" data-level="${escapeHtml(r.label)}" data-clue="${escapeHtml(r.clue)}" data-bridge="${escapeHtml(r.link)}">

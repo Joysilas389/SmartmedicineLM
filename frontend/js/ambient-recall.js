@@ -113,7 +113,7 @@ export function buildAmbientPool({ flashcards = [], messages = [], chats = [], q
       synapseItems.push({
         id: `syn:${m.id}`,
         kind: 'synapse',
-        badge: `Synapse · ${pick.level}`,
+        badge: `Concept link · ${pick.level}`,
         meta,
         prompt: `“${pick.clue}”`,
         answer: pick.bridge,
@@ -348,7 +348,7 @@ function renderCard(item) {
                 <button type="button" class="sp-grade sp-again" data-sp="grade" data-grade="1">Again</button>
                 <button type="button" class="sp-grade sp-good" data-sp="grade" data-grade="3">Got it</button>
               </div>`
-            : `<span class="sp-brand"><i class="bi bi-sparkles"></i> Synapse Pulse</span>`
+            : `<span class="sp-brand"><i class="bi bi-sparkles"></i> Study Reminder</span>`
         }
         <a class="sp-open" href="${escapeHtml(item.href)}" data-sp="open">${escapeHtml(item.hrefLabel || 'Open')} <i class="bi bi-arrow-right-short"></i></a>
       </div>
@@ -367,7 +367,7 @@ async function onCardClick(e) {
   } else if (act === 'snooze') {
     setSnooze(30 * 60_000);
     hideCard();
-    toast('Synapse Pulse snoozed for 30 minutes.', 'info', 2200);
+    toast('Study Reminders snoozed for 30 minutes.', 'info', 2200);
   } else if (act === 'open') {
     hideCard();
   } else if (act === 'reveal') {
