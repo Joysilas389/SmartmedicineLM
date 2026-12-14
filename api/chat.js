@@ -63,7 +63,8 @@ export default async function handler(req) {
 
   const hasImages = Boolean(teaching.messages.at(-1)?.images?.length);
   const needsImprovements = !['continue', 'image_quiz'].includes(teaching.mode);
-  const fast = FAST_MODES.has(teaching.mode) && !hasImages;
+  const fast =
+    (FAST_MODES.has(teaching.mode) || (teaching.depth === 'quick' && ['review', 'reexplain', 'standard'].includes(teaching.mode))) && !hasImages;
 
   const ac = new AbortController();
   const onReqAbort = () => ac.abort();

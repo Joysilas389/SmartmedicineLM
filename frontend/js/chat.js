@@ -922,7 +922,7 @@ async function runAssistant(chat, userMsg, images, pinned) {
   sources = retrievedSources;
 
   // ---- request ----
-  const earlier = allChatMsgs.filter((m) => m.id !== userMsg.id && !m.error && m.content).slice(-10);
+  const earlier = allChatMsgs.filter((m) => m.id !== userMsg.id && !m.error && m.content).slice(-6);
   // Image practice: if the learner is answering an image question, resend that image so it can be checked.
   const lastAi = earlier.filter((m) => m.role === 'assistant').at(-1);
   const imageEval = !images.length && lastAi?.mode === 'image_quiz';
@@ -930,9 +930,20 @@ async function runAssistant(chat, userMsg, images, pinned) {
   // Illustrated notes / booklets: every page stands alone, so a new batch sends only the request
   // (plus the titles already written); "Continue" sends the END of the answer that was cut off.
   const lastAiId = lastAi?.id;
+  const compactEarlierAssistant = (txt = '') =>
+    String(txt)
+      .replace(/```(?:svg|medscene|mermaid|flashcards|concepts|synapse|websources)\b[\s\S]*?```/gi, '')
+      .replace(/\n{3,}/g, '\n\n')
+      .trim()
+      .slice(0, 2000);
   const history = (bookletMode && !continuing ? [] : earlier).map((m) => ({
     role: m.role,
-    content: m.role === 'assistant' ? (continuing && m.id === lastAiId ? `[…earlier part omitted…]\n${m.content.slice(-9000)}` : m.content.slice(0, 6000)) : m.content,
+    content:
+      m.role === 'assistant'
+        ? continuing && m.id === lastAiId
+          ? `[…earlier part omitted…]\n${m.content.slice(-9000)}`
+          : compactEarlierAssistant(m.content)
+        : m.content,
     ...(imageSource && m.id === imageSource.id ? { images: m.imageData } : {}),
   }));
   let bookletControls = null;

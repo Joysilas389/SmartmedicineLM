@@ -123,3 +123,48 @@ test('Gap 7: medscene declarative compiler produces zero-overlap 3-column SVGs f
   assert.match(read('frontend/js/render.js'), /renderMedScene/);
   assert.doesNotMatch(lessonForDialogue('Intro.\n```medscene\n{"template":"synapse"}\n```\nOutro.'), /medscene|synapse/);
 });
+
+test('Token economy v2: pathway & curve medscene templates, compressed CHAT_VISUAL_SVG, history compaction, and quick fast-routing', async () => {
+  const { CHAT_VISUAL_SVG } = await import('../ai/teacher/modules.js');
+  assert.ok(CHAT_VISUAL_SVG.length < 3500, `Expected CHAT_VISUAL_SVG < 3500 chars, got ${CHAT_VISUAL_SVG.length}`);
+  for (const tpl of ['synapse', 'membrane', 'vessel', 'pathway', 'curve']) {
+    assert.ok(CHAT_VISUAL_SVG.includes(tpl), `CHAT_VISUAL_SVG should mention ${tpl} template`);
+  }
+
+  const pathwaySvg = renderMedScene({
+    template: 'pathway',
+    title: 'RAAS Cascade & ACE Inhibition',
+    steps: [
+      { id: 'ang1', label: 'Angiotensin I', enzyme: 'ACE', blocker: 'Lisinopril' },
+      { id: 'ang2', label: 'Angiotensin II', tone: 'pathology' },
+      { id: 'aldo', label: 'Aldosterone & Vasoconstriction', tone: 'accent' },
+    ],
+  });
+  assert.match(pathwaySvg, /^<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg" viewBox="0 0 800 600">/);
+  assert.match(pathwaySvg, /id="ang1-enz"/);
+  assert.match(pathwaySvg, /Blocked: Lisinopril/);
+
+  const curveSvg = renderMedScene({
+    template: 'curve',
+    title: 'Oxyhemoglobin Dissociation Curve',
+    xLabel: 'PaO2 (mm Hg)',
+    yLabel: 'SaO2 (%)',
+    shape: 'sigmoid',
+    baselineLabel: 'Normal pH 7.4',
+    shiftedLabel: 'Acidosis (right shift)',
+    shiftDir: 'right',
+  });
+  assert.match(curveSvg, /^<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg" viewBox="0 0 800 600">/);
+  assert.match(curveSvg, /id="base-curve"/);
+  assert.match(curveSvg, /id="shift-curve"/);
+  assert.match(curveSvg, /Acidosis \(right shift\)/);
+
+  const chatSrc = read('frontend/js/chat.js');
+  assert.match(chatSrc, /compactEarlierAssistant/);
+  assert.match(chatSrc, /slice\(-6\)/);
+
+  const apiSrc = read('api/chat.js');
+  assert.match(apiSrc, /FAST_MODES\.has\(teaching\.mode\)/);
+  assert.match(apiSrc, /teaching\.depth === 'quick'/);
+});
+

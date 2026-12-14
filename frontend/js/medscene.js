@@ -397,6 +397,137 @@ function renderVesselScene(spec) {
   });
 }
 
+/* ---------------------------------------------------------------------------
+ * TEMPLATE 4: PATHWAY (enzymatic / signaling / endocrine / coagulation cascade)
+ * { template:"pathway", title, subtitle, steps:[{id,label,sub,enzyme,blocker,tone}], takeaway }
+ * ------------------------------------------------------------------------- */
+function renderPathwayScene(spec) {
+  const raw = Array.isArray(spec.steps) && spec.steps.length ? spec.steps : [
+    { id: 's1', label: 'Substrate A', enzyme: 'Enzyme 1', tone: 'normal' },
+    { id: 's2', label: 'Intermediate B', enzyme: 'Enzyme 2', blocker: 'Inhibitor', tone: 'drug' },
+    { id: 's3', label: 'Active Effect', tone: 'accent' },
+  ];
+  const steps = raw.slice(0, 5);
+  const n = steps.length;
+  const stageParts = [];
+  const callouts = [];
+  const topY = 128;
+  const botY = 468;
+  const stepH = n >= 5 ? 52 : 60;
+  const gap = n > 1 ? Math.floor((botY - topY - n * stepH) / (n - 1)) : 0;
+
+  steps.forEach((st, i) => {
+    const y = topY + i * (stepH + gap);
+    const midY = y + stepH / 2;
+    const tone = toneOf(st.tone || (st.blocker ? 'pathology' : i === n - 1 ? 'accent' : 'normal'));
+    const sid = clip(st.id || `step-${i}`, 20).replace(/[^a-zA-Z0-9_-]/g, '');
+    stageParts.push(
+      `<g id="${esc(sid)}" data-role="static" data-legend="${esc(clip(st.label || `Step ${i + 1}`, 22))}" filter="url(#ms-shadow)">`,
+      `<rect x="268" y="${y}" width="264" height="${stepH}" rx="12" fill="${tone.bg}" stroke="${tone.stroke}" stroke-width="2"/>`,
+      `<text x="400" y="${st.sub ? midY - 4 : midY + 5}" text-anchor="middle" font-size="14" font-weight="800" fill="${tone.ink}">${esc(clip(st.label || `Step ${i + 1}`, 30))}</text>`,
+      st.sub ? `<text x="400" y="${midY + 14}" text-anchor="middle" font-size="11.5" font-weight="600" fill="#56506b">${esc(clip(st.sub, 34))}</text>` : '',
+      `</g>`,
+    );
+    if (i < n - 1) {
+      const y1 = y + stepH + 2;
+      const y2 = y + stepH + gap - 4;
+      const arrowMid = Math.round((y1 + y2) / 2);
+      const blocked = Boolean(st.blocker);
+      stageParts.push(
+        `<line x1="400" y1="${y1}" x2="400" y2="${y2}" stroke="${blocked ? '#c92a2a' : '#0f766e'}" stroke-width="2.4" ${blocked ? 'stroke-dasharray="5 3"' : ''} marker-end="${blocked ? 'url(#ms-arrow-red)' : 'url(#ms-arrow-teal)'}" data-motion="${blocked ? 'bounce' : 'flow'}"/>`,
+      );
+      if (st.enzyme) {
+        const eid = `${sid}-enz`;
+        stageParts.push(`<circle id="${esc(eid)}" cx="400" cy="${arrowMid}" r="3" fill="#0f766e"/>`);
+        callouts.push({ id: eid, side: 'left', label: clip(st.enzyme, 28), tx: 396, ty: arrowMid, tone: 'accent' });
+      }
+      if (blocked) {
+        const bid = `${sid}-blk`;
+        stageParts.push(
+          `<g id="${esc(bid)}" data-role="moving" data-legend="${esc(clip(st.blocker, 20))}" data-motion="bind">`,
+          `<circle cx="400" cy="${arrowMid}" r="10" fill="#fef2f2" stroke="#c92a2a" stroke-width="2"/>`,
+          `<path d="M395 ${arrowMid - 5} L405 ${arrowMid + 5} M405 ${arrowMid - 5} L395 ${arrowMid + 5}" stroke="#c92a2a" stroke-width="2.2" stroke-linecap="round"/>`,
+          `</g>`,
+        );
+        callouts.push({ id: bid, side: 'right', label: clip(`Blocked: ${st.blocker}`, 30), tx: 410, ty: arrowMid, tone: 'pathology' });
+      }
+    }
+  });
+
+  return svgShell({
+    title: spec.title || 'Biological Cascade',
+    subtitle: spec.subtitle || 'Stepwise Mechanism & Regulatory Targets',
+    takeaway: spec.takeaway || 'Each enzyme or receptor step offers a specific diagnostic marker or pharmacologic target.',
+    stage: stageParts.join('\n'),
+    callouts,
+  });
+}
+
+/* ---------------------------------------------------------------------------
+ * TEMPLATE 5: CURVE (physiology / pharmacology curve: baseline vs shifted)
+ * { template:"curve", title, subtitle, xLabel, yLabel, shape:"sigmoid"|"hyperbola"|"bell",
+ *   baselineLabel, shiftedLabel, shiftDir:"right"|"left"|"down"|"up", takeaway }
+ * ------------------------------------------------------------------------- */
+function renderCurveScene(spec) {
+  const xLabel = clip(spec.xLabel || 'Stimulus / Concentration', 30);
+  const yLabel = clip(spec.yLabel || 'Response / Saturation', 26);
+  const shape = String(spec.shape || 'sigmoid').toLowerCase();
+  const dir = String(spec.shiftDir || 'right').toLowerCase();
+  const baseLabel = clip(spec.baselineLabel || 'Normal / Baseline', 26);
+  const shiftLabel = clip(spec.shiftedLabel || 'Shifted / Drug', 26);
+
+  // Plot region inside center stage: x 268..552, y 146..446
+  const basePath =
+    shape === 'hyperbola'
+      ? 'M 274 438 C 296 240, 360 186, 540 176'
+      : shape === 'bell'
+      ? 'M 274 430 C 330 420, 355 186, 410 186 C 465 186, 490 420, 544 430'
+      : 'M 274 436 C 330 432, 358 310, 402 252 C 446 194, 488 180, 542 178';
+
+  const shiftMap = {
+    right: { dx: 44, dy: 0 },
+    left: { dx: -36, dy: 0 },
+    down: { dx: 0, dy: 58 },
+    up: { dx: 0, dy: -36 },
+  };
+  const { dx, dy } = shiftMap[dir] || shiftMap.right;
+
+  const baseDot = { x: 402, y: shape === 'hyperbola' ? 210 : shape === 'bell' ? 186 : 252 };
+  const shiftDot = { x: Math.max(284, Math.min(538, baseDot.x + dx)), y: Math.max(162, Math.min(430, baseDot.y + dy)) };
+
+  const stageParts = [
+    `<g data-role="static" data-legend="Axes & grid">`,
+    `<rect x="268" y="142" width="284" height="304" rx="10" fill="#ffffff" stroke="#e4e2ee" stroke-width="1.2"/>`,
+    `<line x1="268" y1="294" x2="552" y2="294" stroke="#efedf6" stroke-width="1" stroke-dasharray="4 4"/>`,
+    `<line x1="410" y1="142" x2="410" y2="446" stroke="#efedf6" stroke-width="1" stroke-dasharray="4 4"/>`,
+    `<line x1="268" y1="446" x2="552" y2="446" stroke="#1e1b2e" stroke-width="2"/>`,
+    `<line x1="268" y1="142" x2="268" y2="446" stroke="#1e1b2e" stroke-width="2"/>`,
+    `<text x="410" y="472" text-anchor="middle" font-size="13" font-weight="700" fill="#1e1b2e">${esc(xLabel)}</text>`,
+    `<text x="252" y="294" text-anchor="middle" font-size="12.5" font-weight="700" fill="#1e1b2e" transform="rotate(-90 252 294)">${esc(yLabel)}</text>`,
+    `</g>`,
+    `<g id="base-curve" data-role="static" data-legend="${esc(baseLabel)}">`,
+    `<path d="${basePath}" fill="none" stroke="#15803d" stroke-width="3" stroke-linecap="round"/>`,
+    `</g>`,
+    `<g id="shift-curve" data-role="moving" data-legend="${esc(shiftLabel)}" data-motion="pulse" transform="translate(${dx} ${dy})">`,
+    `<path d="${basePath}" fill="none" stroke="#c92a2a" stroke-width="3" stroke-dasharray="7 4" stroke-linecap="round"/>`,
+    `</g>`,
+    `<line x1="${baseDot.x}" y1="${baseDot.y}" x2="${shiftDot.x}" y2="${shiftDot.y}" stroke="#d97706" stroke-width="2.2" marker-end="url(#ms-arrow-amber)" data-motion="flow"/>`,
+  ];
+
+  const callouts = [
+    { id: 'base-curve', side: 'left', label: baseLabel, tx: baseDot.x, ty: baseDot.y, tone: 'normal' },
+    { id: 'shift-curve', side: 'right', label: shiftLabel, tx: shiftDot.x, ty: shiftDot.y, tone: 'pathology' },
+  ];
+
+  return svgShell({
+    title: spec.title || 'Physiology & Pharmacology Curve',
+    subtitle: spec.subtitle || 'Baseline vs Shifted Relationship',
+    takeaway: spec.takeaway || 'Compare the shift direction against the baseline curve to predict the clinical change.',
+    stage: stageParts.join('\n'),
+    callouts,
+  });
+}
+
 /**
  * Compiles a ```medscene JSON spec (or object) into a self-contained SVG string.
  * Returns '' if the spec is malformed or uses an unsupported template.
@@ -415,5 +546,7 @@ export function renderMedScene(input) {
   if (type === 'synapse') return renderSynapseScene(spec);
   if (type === 'membrane') return renderMembraneScene(spec);
   if (type === 'vessel') return renderVesselScene(spec);
+  if (type === 'pathway') return renderPathwayScene(spec);
+  if (type === 'curve') return renderCurveScene(spec);
   return '';
 }
