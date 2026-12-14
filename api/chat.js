@@ -56,23 +56,18 @@ export default async function handler(req) {
   if (teaching.refusal) {
     return new Response(teaching.refusal, { headers: { ...headers, 'x-source-locked': 'no-support' } });
   }
+  if (!teaching.messages?.length) {
+    return json({ error: 'messages must include at least one user message.' }, 400);
+  }
 
   const hasImages = Boolean(teaching.messages.at(-1)?.images?.length);
   const needsImprovements = !['continue', 'image_quiz'].includes(teaching.mode);
   const fast = FAST_MODES.has(teaching.mode) && !hasImages;
 
-  let spendResult = { ok: true, over: null };
-  const [improvements, baseProvider] = await Promise.all([
+  const [improvements, provider] = await Promise.all([
     needsImprovements ? approvedImprovements() : Promise.resolve([]),
     liveProvider(process.env, 'chat', { drawing: teaching.mode === 'booklet', fast }),
-    auth.user
-      ? spendOne(getDb(), auth.user)
-          .then((over) => (spendResult = { ok: true, over }))
-          .catch(() => (spendResult = { ok: false, over: null }))
-      : Promise.resolve(),
   ]);
-  if (!spendResult.ok) return json({ error: 'Usage service temporarily unavailable. Please try again in a moment.', code: 'USAGE_UNAVAILABLE' }, 503);
-  if (spendResult.over) return json(spendResult.over, 429);
 
   let dynamicExtra = teaching.systemDynamic || '';
   if (needsImprovements && improvements.length) {
@@ -84,11 +79,8 @@ export default async function handler(req) {
     }
   }
 
-  let provider = baseProvider;
-  // A text-only model (e.g. MedGemma 27B text) hands image questions to the fallback model.
-  if (hasImages && !provider.supportsVision && provider.fallbackProvider?.supportsVision)
-    provider = provider.fallbackProvider;
-  if (hasImages && !provider.supportsVision) {
+  const visionCapable = Boolean(provider.hasVision ?? provider.supportsVision);
+  if (hasImages && !visionCapable) {
     if (provider.id !== 'demo')
       return json({ error: `The configured model (${provider.model}) cannot read images. Use a vision-capable model.` }, 400);
   }
@@ -98,26 +90,43 @@ export default async function handler(req) {
   if (req.signal?.aborted) return new Response(null, { status: 499 });
   req.signal?.addEventListener('abort', onReqAbort, { once: true });
 
+  if (auth.user) {
+    let spendResult = { ok: true, over: null };
+    try {
+      spendResult.over = await spendOne(getDb(), auth.user);
+    } catch {
+      spendResult.ok = false;
+    }
+    if (!spendResult.ok) {
+      req.signal?.removeEventListener('abort', onReqAbort);
+      return json({ error: 'Usage service temporarily unavailable. Please try again in a moment.', code: 'USAGE_UNAVAILABLE' }, 503);
+    }
+    if (spendResult.over) {
+      req.signal?.removeEventListener('abort', onReqAbort);
+      return json(spendResult.over, 429);
+    }
+  }
+
   try {
     // Web evidence: only when the provider can search; otherwise the answer proceeds as before.
-    const web = Boolean(teaching.web && provider.supportsWeb);
-    if (web) headers['x-web-search'] = '1';
+    const wantWeb = Boolean(teaching.web && provider.supportsWeb);
     if (canServerContinue(teaching.mode, body?.controls)) headers['x-server-continue'] = '1';
     const { effectiveMax, capNote } = applyProviderCap(teaching.maxTokens, provider.maxOutput);
-    const extraParts = [dynamicExtra, web ? teaching.webInstructions : '', capNote].filter(Boolean);
+    const extraParts = [dynamicExtra, wantWeb ? teaching.webInstructions : '', capNote].filter(Boolean);
     const systemDynamic = extraParts.join('\n\n');
-    const systemParts = [teaching.system, web ? teaching.webInstructions : '', capNote].filter(Boolean);
+    const systemParts = [teaching.system, wantWeb ? teaching.webInstructions : '', capNote].filter(Boolean);
     const stream = await provider.stream({
       system: systemParts.join('\n\n'),
       systemStatic: teaching.systemStatic,
       systemDynamic,
-      web,
+      web: wantWeb,
       messages: teaching.messages,
       maxTokens: effectiveMax,
       temperature: teaching.temperature,
       signal: ac.signal,
       meta: { mode: teaching.mode, depth: teaching.depth, sourceCount: teaching.sources.length },
     });
+    if (wantWeb && provider.supportsWeb) headers['x-web-search'] = '1';
     const outStream = streamWithContinuation({
       initialStream: stream,
       provider,

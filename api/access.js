@@ -66,6 +66,9 @@ export default async function handler(req) {
   const [row] = await db.query(`SELECT value FROM app_settings WHERE key = 'access'`);
   const next = { ...(row?.value || {}) };
   if ('dailyLimit' in body) {
+    if (body.dailyLimit === '' || body.dailyLimit === null || body.dailyLimit === undefined) {
+      return json({ error: 'Daily answers must be between 0 (no limit) and 5000.' }, 400);
+    }
     const n = Number(body.dailyLimit);
     if (!Number.isFinite(n) || n < 0 || n > 5000) return json({ error: 'Daily answers must be between 0 (no limit) and 5000.' }, 400);
     next.dailyLimit = Math.floor(n);

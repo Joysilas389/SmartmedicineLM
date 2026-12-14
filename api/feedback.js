@@ -62,7 +62,8 @@ export default async function handler(req) {
     const parsed = await readJsonBody(req, 64_000);
     if (!parsed.ok) return parsed.response;
     const body = parsed.body;
-    const change = OWNER_ACTIONS[body?.action];
+    const act = typeof body?.action === 'string' ? body.action : '';
+    const change = Object.hasOwn(OWNER_ACTIONS, act) ? OWNER_ACTIONS[act] : null;
     if (!change || !/^\d+$/.test(String(body?.id || ''))) return json({ error: 'Unknown action.' }, 400);
     // A review can only be approved when its author allowed it to be public.
     if (change.approved) {

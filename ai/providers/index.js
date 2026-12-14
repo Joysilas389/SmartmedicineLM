@@ -121,14 +121,18 @@ export function withChain(list, { onResult } = {}) {
     chain: list.map((p) => ({ id: p.id, name: p.name, model: p.model })),
     fallback: list[1] ? { id: list[1].id, name: list[1].name, model: list[1].model } : undefined,
     fallbackProvider: list.find((p, i) => i > 0 && p.supportsVision),
+    hasVision: list.some((p) => p.supportsVision),
     servedBy: first.id,
     async stream(args) {
       let lastErr;
       for (const p of list) {
         if (args?.messages?.at?.(-1)?.images?.length && !p.supportsVision) continue; // a text-only model cannot read the image
         try {
-          const s = await p.stream(args);
+          const perProviderArgs = p.supportsWeb ? args : { ...args, web: false };
+          const s = await p.stream(perProviderArgs);
           wrapper.servedBy = p.id;
+          wrapper.maxOutput = p.maxOutput;
+          wrapper.supportsWeb = Boolean(p.supportsWeb);
           onResult?.(normal(p.id), true);
           return s;
         } catch (err) {

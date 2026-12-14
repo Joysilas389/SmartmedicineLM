@@ -801,11 +801,11 @@ async function finishCase(c, solved) {
     stats.totalScore += score;
     stats.streak += 1;
     if (!c.aiGenerated && !stats.completedIds.includes(c.id)) stats.completedIds.push(c.id);
-    buzz(cd.stage <= 2 ? 'streak' : 'ok');
+    buzz(cd.stage <= 2 ? 'streak' : 'ok', state.settings.haptics !== false);
     if (cd.stage <= 2) confetti({ pieces: 80, ms: 1800 });
   } else {
     stats.streak = 0;
-    buzz('bad');
+    buzz('bad', state.settings.haptics !== false);
   }
   await saveStats();
   recordEvidence(c.concept, { kind: 'question', correct: solved, confidence: solved && cd.stage <= 3 ? 'sure' : 'unsure' }, c.system).catch(() => {});
@@ -1121,7 +1121,7 @@ function paint(host) {
     const d = c.differentials[pick];
     cd.wrongPicks.set(pick, d.whyOut || 'Does not fit all clinical clues.');
     cd.selected = -1;
-    buzz('bad');
+    buzz('bad', state.settings.haptics !== false);
     if (cd.wrongPicks.size >= 2 || cd.stage >= 5) {
       await finishCase(c, false);
     } else {

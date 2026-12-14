@@ -8,7 +8,8 @@
  *   3. Strip Quiz (Offline + AI): instant 40-pattern offline drill + full AI clinical vignette cases.
  */
 import { escapeHtml, toast, $, skeleton } from './ui.js';
-import { renderMessage } from './render.js';
+import { renderMessage, markDeckAdded } from './render.js';
+import { addCards } from './flashcards.js';
 import { state } from './state.js';
 import { recordEvidence } from './knowledge-store.js';
 import { renderStrip, ventricularRate, annotateStrip, annotateWithAiLabels } from './ecg-gen.js';
@@ -544,6 +545,36 @@ function renderAtlasTab() {
     </div>`;
 }
 
+function renderAxisInfoCol(info) {
+  const mainLeads = ['I', 'II', 'aVF'];
+  return `<div class="ecga-zone-banner ${escapeHtml(info.tone)}">
+      <div class="fw-bold">${escapeHtml(info.zoneLabel)}</div>
+      <div class="small mt-1">${escapeHtml(info.thumbs)}</div>
+    </div>
+    <div class="ecga-lead-cameras">${mainLeads
+      .map((ln) => {
+        const L = info.leads[ln];
+        const polCls = L.polarity === '+' ? 'pos' : L.polarity === '−' ? 'neg' : 'iso';
+        return `<div class="ecga-cam-card">
+          <div class="ecga-cam-top"><b>Lead ${ln}</b><span class="ecga-pol-badge ${polCls}">${L.polarity}</span></div>
+          ${miniLeadQrsSvg(L.proj)}
+          <div class="small text-body-secondary">${L.angle > 0 ? `+${L.angle}` : L.angle}° camera</div>
+        </div>`;
+      })
+      .join('')}</div>
+    <div class="ecga-other-leads small text-body-secondary">
+      Other limb leads: <b>III</b> (${info.leads.III.polarity}) · <b>aVL</b> (${info.leads.aVL.polarity}) · <b>aVR</b> (${info.leads.aVR.polarity})
+    </div>
+    <div class="ecga-plain-box mt-2">
+      <div class="ecga-box-label"><i class="bi bi-chat-heart-fill"></i> Plain-English Intuition</div>
+      <p class="mb-0">${escapeHtml(info.plain)}</p>
+    </div>
+    <div class="ecga-cue-box mt-2">
+      <div class="ecga-box-label"><i class="bi bi-list-check"></i> Top Clinical Causes</div>
+      <ul class="small mb-0 ps-3">${info.causes.map((c) => `<li>${escapeHtml(c)}</li>`).join('')}</ul>
+    </div>`;
+}
+
 function renderLabTab() {
   const labNav = `<div class="ecga-lab-nav" role="tablist" aria-label="Interactive ECG micro-labs">
     <button type="button" class="ecga-pill${academy.labView === 'caliper' ? ' active' : ''}" data-lab="caliper"><i class="bi bi-rulers"></i><span>A. Waveform & Box Caliper</span></button>
@@ -601,7 +632,6 @@ function renderLabTab() {
       { label: 'RAD (+120°)', deg: 120 },
       { label: 'Extreme (−135°)', deg: -135 },
     ];
-    const mainLeads = ['I', 'II', 'aVF'];
     return `${labNav}
       <div class="ecga-lab-card">
         <div class="ecga-lab-head">
@@ -613,7 +643,7 @@ function renderLabTab() {
           .join('')}</div>
         <div class="ecga-axis-grid">
           <div class="ecga-axis-wheel-col">
-            ${axisWheelSvg(info)}
+            <div class="ecga-axis-wheel-slot">${axisWheelSvg(info)}</div>
             <div class="ecga-slider-box">
               <div class="d-flex justify-content-between small fw-semibold mb-1">
                 <span>−180°</span>
@@ -623,34 +653,7 @@ function renderLabTab() {
               <input type="range" class="form-range" id="ecgaAxisSlider" min="-180" max="180" step="5" value="${info.angle}" aria-label="Cardiac electrical axis angle in degrees">
             </div>
           </div>
-          <div class="ecga-axis-info-col">
-            <div class="ecga-zone-banner ${escapeHtml(info.tone)}">
-              <div class="fw-bold">${escapeHtml(info.zoneLabel)}</div>
-              <div class="small mt-1">${escapeHtml(info.thumbs)}</div>
-            </div>
-            <div class="ecga-lead-cameras">${mainLeads
-              .map((ln) => {
-                const L = info.leads[ln];
-                const polCls = L.polarity === '+' ? 'pos' : L.polarity === '−' ? 'neg' : 'iso';
-                return `<div class="ecga-cam-card">
-                  <div class="ecga-cam-top"><b>Lead ${ln}</b><span class="ecga-pol-badge ${polCls}">${L.polarity}</span></div>
-                  ${miniLeadQrsSvg(L.proj)}
-                  <div class="small text-body-secondary">${L.angle > 0 ? `+${L.angle}` : L.angle}° camera</div>
-                </div>`;
-              })
-              .join('')}</div>
-            <div class="ecga-other-leads small text-body-secondary">
-              Other limb leads: <b>III</b> (${info.leads.III.polarity}) · <b>aVL</b> (${info.leads.aVL.polarity}) · <b>aVR</b> (${info.leads.aVR.polarity})
-            </div>
-            <div class="ecga-plain-box mt-2">
-              <div class="ecga-box-label"><i class="bi bi-chat-heart-fill"></i> Plain-English Intuition</div>
-              <p class="mb-0">${escapeHtml(info.plain)}</p>
-            </div>
-            <div class="ecga-cue-box mt-2">
-              <div class="ecga-box-label"><i class="bi bi-list-check"></i> Top Clinical Causes</div>
-              <ul class="small mb-0 ps-3">${info.causes.map((c) => `<li>${escapeHtml(c)}</li>`).join('')}</ul>
-            </div>
-          </div>
+          <div class="ecga-axis-info-col">${renderAxisInfoCol(info)}</div>
         </div>
       </div>`;
   }
@@ -895,7 +898,20 @@ export function renderEcgPractice(host) {
   if (academy.tab === 'quiz' && academy.quizMode === 'ai' && academy.ai.answered != null && academy.ai.item?.recall?.length) {
     const block = academy.ai.item.recall.map((r) => `Q: ${r.q.replace(/\n/g, ' ')}\nA: ${r.a.replace(/\n/g, ' ')}`).join('\n');
     const recallHost = $('#ecgRecall', host);
-    if (recallHost) renderMessage(recallHost, '```recall\n' + block + '\n```', { final: true }).catch(() => {});
+    if (recallHost) {
+      const answerConcept = academy.ai.item.answer || 'ECG interpretation';
+      renderMessage(recallHost, '```recall\n' + block + '\n```', { final: true })
+        .then(() => {
+          recallHost.querySelector('[data-action="save-cards"]')?.addEventListener('click', async (e) => {
+            const deck = e.currentTarget.closest('.fc-deck, .recall-box');
+            if (!deck?._cards?.length) return;
+            const n = await addCards(deck._cards, { concept: answerConcept, system: 'Cardiovascular', source: 'ecg' });
+            markDeckAdded(deck, n);
+            toast(`${n} card${n === 1 ? '' : 's'} added to your deck.`, 'success', 2000);
+          });
+        })
+        .catch(() => {});
+    }
   }
   academy.ai.justAnswered = false;
   academy.offline.justAnswered = false;
@@ -1027,8 +1043,16 @@ function wire(host) {
   );
   host.querySelector('#ecgaAxisSlider')?.addEventListener('input', (e) => {
     academy.axisDeg = Number(e.target.value);
-    renderEcgPractice(host);
-    host.querySelector('#ecgaAxisSlider')?.focus();
+    const info = axisFromAngle(academy.axisDeg);
+    const wheelSlot = host.querySelector('.ecga-axis-wheel-slot');
+    if (wheelSlot) wheelSlot.innerHTML = axisWheelSvg(info);
+    const readout = host.querySelector('.ecga-angle-readout');
+    if (readout) readout.textContent = `Vector Angle: ${info.angle > 0 ? `+${info.angle}` : info.angle}°`;
+    const infoCol = host.querySelector('.ecga-axis-info-col');
+    if (infoCol) infoCol.innerHTML = renderAxisInfoCol(info);
+    host.querySelectorAll('[data-axis-preset]').forEach((btn) => {
+      btn.classList.toggle('active', Number(btn.dataset.axisPreset) === info.angle);
+    });
   });
   host.querySelectorAll('[data-terr]').forEach((b) =>
     b.addEventListener('click', () => {
@@ -1108,11 +1132,13 @@ function wire(host) {
   // Tab 3B: AI Quiz controls (preserved behavior + AI label mode switcher)
   host.querySelectorAll('[data-topic]').forEach((b) =>
     b.addEventListener('click', () => {
+      if (academy.ai.busy) return;
       academy.ai.focus = b.dataset.topic;
       fetchAiCase(host);
     }),
   );
   const go = () => {
+    if (academy.ai.busy) return;
     const el = host.querySelector('#ecgFocus');
     const typed = el ? el.value.trim() : '';
     if (typed) academy.ai.focus = typed;

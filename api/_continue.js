@@ -119,6 +119,9 @@ export function buildContinuationBody(originalBody = {}, accumulatedText = '', {
       mode: isBooklet ? 'booklet' : 'continue',
       depth: depth || controls.depth || 'standard',
       webMode: 'off',
+      explainBack: false,
+      imageEval: false,
+      imageTask: undefined,
     },
   };
 }
@@ -290,6 +293,10 @@ export function streamWithContinuation({
             depth: teaching?.depth || 'standard',
           });
           const nextTeaching = buildTeachingRequest(nextBody);
+          if (nextTeaching.refusal || !nextTeaching.messages?.length) {
+            if (result.hadTrunc) push(TRUNCATION_MARK);
+            break;
+          }
           const { effectiveMax, capNote } = applyProviderCap(nextTeaching.maxTokens, provider?.maxOutput);
           const systemDynamic = [nextTeaching.systemDynamic || '', capNote].filter(Boolean).join('\n\n');
           const system = [nextTeaching.system, capNote].filter(Boolean).join('\n\n');

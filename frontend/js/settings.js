@@ -253,9 +253,9 @@ export function renderSettings() {
   });
   on('setTheme', 'change', (e) => {
     saveSettings({ theme: e.target.value });
-  on('setHaptics', 'change', (e) => saveSettings({ haptics: e.target.checked }));
     applyTheme();
   });
+  on('setHaptics', 'change', (e) => saveSettings({ haptics: e.target.checked }));
   POLICY_TOGGLES.forEach((p) =>
     on(`pol_${p.key}`, 'change', (e) => saveSettings({ policy: { ...state.settings.policy, [p.key]: e.target.checked } })));
 

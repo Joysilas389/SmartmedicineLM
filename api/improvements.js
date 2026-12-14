@@ -47,7 +47,8 @@ export default async function handler(req) {
     const body = parsed.body;
     if (!/^\d+$/.test(String(body?.id || ''))) return json({ error: 'Missing id.' }, 400);
     if (body.action) {
-      const status = IMPROVE_ACTIONS[body.action];
+      const act = typeof body.action === 'string' ? body.action : '';
+      const status = Object.hasOwn(IMPROVE_ACTIONS, act) ? IMPROVE_ACTIONS[act] : null;
       if (!status) return json({ error: 'Unknown action.' }, 400);
       await db.query(`UPDATE improvements SET status = $2, decided_at = now() WHERE id = $1`, [body.id, status]);
       return json({ ok: true });

@@ -50,7 +50,13 @@ export default async function handler(req) {
   if (action === 'logout') return withCookie({ ok: true }, cookieFor('', req, 0));
   if (action === 'improve') {
     // Opt in or out of "Help improve SmartMedicineLM" (off by default).
-    const user = await currentUser(req).catch(() => null);
+    let user;
+    try {
+      user = await currentUser(req);
+    } catch (err) {
+      console.error('[auth] currentUser failed:', err);
+      return json({ error: 'Account service temporarily unavailable. Please try again shortly.' }, 503);
+    }
     if (!user) return json({ error: 'Please sign in.', code: 'LOGIN' }, 401);
     const on = body?.on === true;
     await db.query('UPDATE users SET improve_opt_in = $2 WHERE id = $1', [user.id, on]);
@@ -69,10 +75,16 @@ export default async function handler(req) {
     if (password.length > 200) return json({ error: 'That password is too long.', field: 'password' }, 400);
     if (existing.length) return json({ error: 'An account with this email already exists. Sign in instead.', field: 'email' }, 409);
     const name = String(body.name || '').trim().slice(0, 80) || null;
-    const rows = await db.query(
-      'INSERT INTO users (email, display_name, password_hash, last_login) VALUES ($1, $2, $3, now()) RETURNING id, email, display_name, session_version, created_at',
-      [email, name, await hashPassword(password)]
-    );
+    let rows;
+    try {
+      rows = await db.query(
+        'INSERT INTO users (email, display_name, password_hash, last_login) VALUES ($1, $2, $3, now()) RETURNING id, email, display_name, session_version, created_at, improve_opt_in',
+        [email, name, await hashPassword(password)]
+      );
+    } catch (err) {
+      if (err?.code === '23505') return json({ error: 'An account with this email already exists. Sign in instead.', field: 'email' }, 409);
+      throw err;
+    }
     return withCookie({ user: publicUser(rows[0]) }, cookieFor(await signSession(rows[0]), req));
   }
 
@@ -84,7 +96,7 @@ export default async function handler(req) {
     if (r.error) return json({ error: r.error, field: 'code' }, 400);
     const [u] = await db.query(
       `UPDATE users SET password_hash = $2, failed_logins = 0, locked_until = NULL, session_version = COALESCE(session_version, 1) + 1, last_login = now()
-       WHERE id = $1 RETURNING id, email, display_name, session_version, created_at`,
+       WHERE id = $1 RETURNING id, email, display_name, session_version, created_at, improve_opt_in`,
       [r.user.id, await hashPassword(password)],
     );
     invalidateUserCache(u.id);
@@ -115,7 +127,13 @@ export default async function handler(req) {
   }
 
   if (action === 'logout_all' || action === 'delete') {
-    const user = await currentUser(req).catch(() => null);
+    let user;
+    try {
+      user = await currentUser(req);
+    } catch (err) {
+      console.error('[auth] currentUser failed:', err);
+      return json({ error: 'Account service temporarily unavailable. Please try again shortly.' }, 503);
+    }
     if (!user) return json({ error: 'Please sign in first.', code: 'LOGIN' }, 401);
     if (action === 'logout_all') {
       await db.query('UPDATE users SET session_version = session_version + 1 WHERE id = $1', [user.id]);
@@ -124,6 +142,10 @@ export default async function handler(req) {
     }
     const full = (await db.query('SELECT password_hash FROM users WHERE id = $1', [user.id]))[0];
     if (!(await verifyPassword(password, full?.password_hash))) return json({ error: 'Password is incorrect.', field: 'password' }, 401);
+    await Promise.all([
+      db.query('DELETE FROM password_resets WHERE user_id = $1', [user.id]).catch(() => {}),
+      db.query('DELETE FROM ai_usage WHERE user_id = $1', [user.id]).catch(() => {}),
+    ]);
     await db.query('DELETE FROM users WHERE id = $1', [user.id]); // cascades to synced data
     invalidateUserCache(user.id);
     return withCookie({ ok: true, deleted: true }, cookieFor('', req, 0));

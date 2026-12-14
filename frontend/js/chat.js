@@ -1501,7 +1501,8 @@ async function onThreadClick(e) {
     bookletPrint(act.closest('.msg'));
   } else if (act.dataset.action === 'save-cards') {
     const deck = act.closest('.fc-deck, .recall-box');
-    const msg = await db.get('messages', act.closest('.msg').dataset.id);
+    const msgId = act.closest('.msg')?.dataset.id;
+    const msg = msgId ? await db.get('messages', msgId) : null;
     const n = await addCards(deck._cards || [], {
       chatId: state.currentChatId,
       topic: currentChat()?.title?.replace(/ — .*/, '') || '',
@@ -1509,8 +1510,10 @@ async function onThreadClick(e) {
       system: msg?.system || '',
       source: 'lesson',
     });
-    msg.cardsAdded = true;
-    await db.put('messages', msg);
+    if (msg) {
+      msg.cardsAdded = true;
+      await db.put('messages', msg);
+    }
     markDeckAdded(deck, n);
     toast(`${n} card${n === 1 ? '' : 's'} added to your deck.`, 'success');
   } else if (act.dataset.action === 'explainback') {
@@ -1538,11 +1541,14 @@ async function onThreadClick(e) {
     prose.classList.toggle('src-view');
     act.classList.toggle('on', prose.classList.contains('src-view'));
   } else if (act.dataset.action === 'section') {
+    if (state.streaming) return;
     els.input.value = `${act.dataset.dir === 'deeper' ? 'Go deeper on' : 'Explain more simply'} the section "${act.dataset.heading}" of your last answer.`;
     send();
   } else if (act.dataset.action === 'reexplain') {
+    if (state.streaming) return;
     composeAndSend("I don't understand that explanation. Please explain it differently, from first principles.", { newChat: false });
   } else if (act.dataset.action === 'verify') {
+    if (state.streaming) return;
     composeAndSend(
       'Audit your previous answer for USMLE accuracy: cross-check every key medical claim, exact gene/HLA allele, receptor/drug target, diagnostic threshold, and specialty guideline against reputable sources. List what is confirmed, flag anything imprecise or outdated, and give the exact correction.',
       { newChat: false, webMode: 'always' },
@@ -1562,6 +1568,7 @@ async function onThreadClick(e) {
     act.disabled = true;
     continueInPlace(act.closest('.msg'));
   } else if (act.dataset.action === 'retry' && lastRequest) {
+    if (state.streaming) return;
     act.closest('.msg').remove();
     const { chat, userMsg, images, pinned } = lastRequest;
     await runAssistant(chat, userMsg, images, pinned);
@@ -1665,7 +1672,8 @@ async function handleFiles(fileList, input) {
   const unknown = files.filter((f) => !classifyFile(f));
   unknown.forEach((f) => toast(`${f.name}: this file type isn't supported.`, 'danger'));
 
-  for (const f of images.slice(0, 4 - composer.images.length)) {
+  const slots = Math.max(0, 4 - composer.images.length);
+  for (const f of images.slice(0, slots)) {
     if (f.size > 15 * 1024 * 1024) {
       toast(`${f.name} is larger than 15 MB.`, 'danger');
       continue;
@@ -1677,7 +1685,7 @@ async function handleFiles(fileList, input) {
       toast(err.message, 'danger');
     }
   }
-  if (images.length > 4) toast('Up to 4 images can be attached to one message.', 'warning');
+  if (images.length > slots) toast('Up to 4 images can be attached to one message.', 'warning');
   renderChips();
 
   if (docs.length) {
@@ -1872,22 +1880,33 @@ function addSourcesToggle(el, m) {
 }
 
 /* ---- audio: read an answer aloud in short chunks (long utterances get cut off on phones) ---- */
+let activeSpeakBtn = null;
 function speak(prose, btn) {
   if (!('speechSynthesis' in window)) return toast('Your browser cannot read aloud.', 'warning');
+  const wasSame = activeSpeakBtn === btn && speechSynthesis.speaking;
   if (speechSynthesis.speaking) {
     speechSynthesis.cancel();
-    btn.classList.remove('on');
-    return;
   }
+  if (activeSpeakBtn) {
+    activeSpeakBtn.classList.remove('on');
+    activeSpeakBtn = null;
+  }
+  if (wasSame) return;
   const clone = prose.cloneNode(true);
   clone.querySelectorAll('pre, svg, .diagram, .sec-dial, .chain-tools, .flashcards').forEach((n) => n.remove());
   const text = clone.innerText.replace(/[↑]/g, ' increased ').replace(/[↓]/g, ' decreased ').replace(/→/g, ' leads to ').replace(/\s+/g, ' ').trim();
   const chunks = text.match(/[^.!?]+[.!?]*/g) || [text];
+  activeSpeakBtn = btn;
   btn.classList.add('on');
+  const finish = () => {
+    btn.classList.remove('on');
+    if (activeSpeakBtn === btn) activeSpeakBtn = null;
+  };
   chunks.forEach((c, i) => {
     const u = new SpeechSynthesisUtterance(c.trim());
     u.rate = 1;
-    if (i === chunks.length - 1) u.onend = () => btn.classList.remove('on');
+    u.onerror = finish;
+    if (i === chunks.length - 1) u.onend = finish;
     speechSynthesis.speak(u);
   });
 }

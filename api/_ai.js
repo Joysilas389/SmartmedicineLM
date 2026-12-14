@@ -51,9 +51,10 @@ export async function recordResult(db, provider, ok, err) {
   try {
     const now = Date.now();
     if (ok) {
-      if (now - (okSeen.get(provider) || 0) < 5 * 60 * 1000) return;
+      const wasDown = cache.down.has(provider);
+      if (!wasDown && now - (okSeen.get(provider) || 0) < 5 * 60 * 1000) return;
       okSeen.set(provider, now);
-      if (cache.down.has(provider)) cache.down.delete(provider);
+      if (wasDown) cache.down.delete(provider);
       await db.query(
         `INSERT INTO ai_health (provider, last_ok, ok_count) VALUES ($1, $2, 1)
          ON CONFLICT (provider) DO UPDATE SET last_ok = $2, ok_count = ai_health.ok_count + 1, credit_out = false`,
@@ -62,6 +63,7 @@ export async function recordResult(db, provider, ok, err) {
     } else {
       const message = String(err?.message || 'Request failed').slice(0, 300);
       const credit = isCreditError(err?.status, message);
+      okSeen.delete(provider);
       cache.down.add(provider); // this instance stops sending work there straight away
       await db.query(
         `INSERT INTO ai_health (provider, last_error, last_error_at, credit_out, error_count) VALUES ($1, $2, $3, $4, 1)

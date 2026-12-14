@@ -22,7 +22,13 @@ export default async function handler(req) {
   if (!authEnabled()) return json({ error: 'Sync needs a database. See docs/DEPLOY.md.' }, 404);
   if (req.method !== 'POST') return json({ error: 'Use POST.' }, 405);
   if (!sameOrigin(req)) return json({ error: 'Cross-site request refused.' }, 403);
-  const user = await currentUser(req).catch(() => null);
+  let user;
+  try {
+    user = await currentUser(req);
+  } catch (err) {
+    console.error('[sync] currentUser failed:', err);
+    return json({ error: 'Account service temporarily unavailable. Please try again shortly.' }, 503);
+  }
   if (!user) return json({ error: 'Please sign in.', code: 'LOGIN' }, 401);
 
   const parsed = await readJsonBody(req, MAX_BODY_BYTES, { allowGzip: true, tooLargeMessage: 'Sync batch is too large.' });
@@ -36,7 +42,7 @@ export default async function handler(req) {
 
   const incoming = Array.isArray(body?.changes) ? body.changes : [];
   if (incoming.length > MAX_CHANGES) return json({ error: `Send at most ${MAX_CHANGES} changes per request.` }, 413);
-  const rows = [];
+  const dedup = new Map();
   const rejected = [];
   for (const c of incoming) {
     const ok =
@@ -46,8 +52,12 @@ export default async function handler(req) {
       rejected.push(c?.id ?? null);
       continue;
     }
-    rows.push({ store: c.store, id: c.id, data: c.deleted ? null : c.data, updated_at: Math.round(c.updatedAt), deleted: Boolean(c.deleted) });
+    const row = { store: c.store, id: c.id, data: c.deleted ? null : c.data, updated_at: Math.round(c.updatedAt), deleted: Boolean(c.deleted) };
+    const key = `${row.store}\0${row.id}`;
+    const prev = dedup.get(key);
+    if (!prev || row.updated_at >= prev.updated_at) dedup.set(key, row);
   }
+  const rows = [...dedup.values()];
   let pushedSeqs = [];
   if (rows.length) {
     const written = await db.query(
@@ -85,11 +95,13 @@ export default async function handler(req) {
     last = Number(r.seq);
   }
   const more = changes.length < out.length || out.length === PAGE;
-  // Once all non-pushed changes up to now have been returned, advance the cursor past the
-  // records this device just pushed so it never re-pulls its own writes on the next sync.
+  // Advance past our own pushed writes ONLY when they are contiguous with `last` (no gap where
+  // another device's uncommitted transaction could hold an intermediate sync_seq).
   if (!more && pushedSeqs.length) {
-    const maxPushed = Math.max(...pushedSeqs);
-    if (maxPushed > last) last = maxPushed;
+    const sorted = [...pushedSeqs].sort((a, b) => a - b);
+    if (sorted[0] === last + 1 && sorted[sorted.length - 1] === last + sorted.length) {
+      last = sorted[sorted.length - 1];
+    }
   }
   return json({ cursor: last, changes, more, accepted: rows.length, rejected });
 }

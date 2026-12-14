@@ -467,7 +467,6 @@ export function sanitizeMessages(raw) {
     if (prev && prev.role === role && !msg.images?.length && !prev.images?.length) prev.content += `\n\n${content}`;
     else out.push(msg);
   }
-  while (out.length && out[0].role !== 'user') out.shift();
   // Only the most recent user turn that carries images keeps them (so an image-practice
   // answer can still be checked against the image), to keep requests small.
   let kept = false;
@@ -479,5 +478,17 @@ export function sanitizeMessages(raw) {
     if (kept) delete out[i].images;
     kept = true;
   }
-  return out;
+  // Merge any consecutive same-role turns (including turns that became text-only after image stripping).
+  const merged = [];
+  for (const msg of out) {
+    const prev = merged[merged.length - 1];
+    if (prev && prev.role === msg.role) {
+      prev.content = prev.content && msg.content ? `${prev.content}\n\n${msg.content}` : prev.content || msg.content;
+      if (msg.images?.length) prev.images = msg.images;
+    } else {
+      merged.push(msg);
+    }
+  }
+  while (merged.length && merged[0].role !== 'user') merged.shift();
+  return merged;
 }

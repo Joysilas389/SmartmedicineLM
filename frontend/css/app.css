@@ -1040,6 +1040,7 @@ button, a, .btn, [role="button"], input[type="checkbox"], input[type="radio"], l
 .streak-chip { display: inline-flex; align-items: center; gap: 5px; vertical-align: middle; margin-left: 6px; padding: 3px 10px; border-radius: 999px; font-size: .78rem; font-weight: 700; letter-spacing: 0; background: var(--bs-tertiary-bg, #f3f2f8); color: var(--sm-muted); border: 1px solid var(--sm-rule, #e4e2ee); }
 .streak-chip i { color: #9a95b5; }
 .streak-chip.lit { background: #fff3e6; color: #b4500f; border-color: #ffd2a8; }
+[data-bs-theme="dark"] .streak-chip.lit { background: rgba(255, 138, 61, .16); color: #ffb27a; border-color: rgba(255, 138, 61, .35); }
 .streak-chip.lit i { color: #ff6d1f; animation: flame 1.4s ease-in-out infinite; display: inline-block; transform-origin: 50% 90%; }
 @keyframes flame { 0%, 100% { transform: scale(1) rotate(-3deg); } 50% { transform: scale(1.18) rotate(3deg); } }
 .session-summary { position: relative; display: grid; gap: 8px; padding: 16px 18px; margin: 4px 0 18px; border-radius: 18px; background: linear-gradient(135deg, #2c2470, #4a3f8f); color: #fff; overflow: hidden; animation: ss-in .55s cubic-bezier(.2, .8, .2, 1) both; }
@@ -1147,7 +1148,7 @@ button, a, .btn, [role="button"], input[type="checkbox"], input[type="radio"], l
 .q-id:hover { color: var(--sm-hema); }
 
 /* Exam-day look: plain, high-contrast, like a test centre screen */
-.q-usmle { --sm-hema: #1f4e9c; --sm-hema-soft: #e3ebf7; font-family: Arial, Helvetica, sans-serif; }
+.q-usmle { --sm-hema: #1f4e9c; --sm-hema-soft: #e3ebf7; --sm-ink: #111; --sm-muted: #555; --sm-paper: #fff; --sm-panel: #f5f7fa; --sm-rule: #c9ced6; --sm-bg: #fff; color: #111; font-family: Arial, Helvetica, sans-serif; }
 .q-usmle .q-top { background: #1f4e9c; color: #fff; border-radius: 0; margin: -4px -4px 10px; padding: 8px 12px; }
 .q-usmle .q-top .btn-icon, .q-usmle .q-top .text-body-secondary { color: #fff !important; }
 .q-usmle .q-top .btn-outline-secondary { color: #fff; border-color: rgba(255, 255, 255, .6); }
@@ -1280,6 +1281,8 @@ html.night .diagram svg, html.night .pdf-page canvas, html.night .netter-body sv
 .flip-h b { text-transform: none; letter-spacing: 0; color: var(--sm-ink); }
 mark.flip-old, span.flip-old { background: #fbd1dc; color: #5a1530; border-radius: 3px; padding: 0 2px; }
 mark.flip-new, span.flip-new { background: #c9efd3; color: #10391d; border-radius: 3px; padding: 0 2px; }
+[data-bs-theme="dark"] mark.flip-old, [data-bs-theme="dark"] span.flip-old { background: rgba(235, 95, 130, .26); color: #ffd4df; }
+[data-bs-theme="dark"] mark.flip-new, [data-bs-theme="dark"] span.flip-new { background: rgba(66, 184, 110, .24); color: #c7f7d4; }
 .flip-changes { list-style: none; padding: 0; margin: 0 0 10px; display: grid; gap: 6px; font-size: .88rem; }
 .flip-changes li { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 /* night mode: colours fade in instead of switching */

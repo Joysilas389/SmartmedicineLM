@@ -9,6 +9,7 @@
  * to flashcards in 1 tap, records knowledge-graph evidence, and launches a
  * targeted AI deep-dive on the learner's weakest topic.
  */
+import { state } from './state.js';
 import { db } from './store.js';
 import { $, $$, escapeHtml, toast, uid } from './ui.js';
 import { recordEvidence, resolveConcept } from './knowledge-store.js';
@@ -1140,7 +1141,7 @@ function finishRound(host) {
   const acc = bz.answered ? Math.round((bz.correct / bz.answered) * 100) : 0;
   if ((acc >= 80 && bz.answered >= 5) || bz.newBestStreak) {
     confetti({ pieces: 85, ms: 1800 });
-    buzz('streak');
+    buzz('streak', state.settings.haptics !== false);
   }
   paint(host);
 }
@@ -1243,10 +1244,10 @@ function answerCurrent(host, choiceIdx) {
       bz.newBestStreak = true;
       writeIntStorage(BEST_STREAK_KEY, bz.bestStreak);
     }
-    buzz(bz.streak > 0 && bz.streak % 5 === 0 ? 'streak' : 'ok');
+    buzz(bz.streak > 0 && bz.streak % 5 === 0 ? 'streak' : 'ok', state.settings.haptics !== false);
   } else {
     bz.streak = 0;
-    buzz('bad');
+    buzz('bad', state.settings.haptics !== false);
   }
 
   bz.history.push({

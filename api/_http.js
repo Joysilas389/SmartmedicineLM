@@ -100,7 +100,11 @@ export async function readJsonBody(req, maxBytes = 1_000_000, { allowGzip = fals
 
   try {
     const text = new TextDecoder().decode(bytes);
-    return { ok: true, body: JSON.parse(text) };
+    const parsed = JSON.parse(text);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      return { ok: false, response: json({ error: 'Request body must be a JSON object.' }, 400) };
+    }
+    return { ok: true, body: parsed };
   } catch {
     return { ok: false, response: json({ error: 'Request body must be valid JSON.' }, 400) };
   }
