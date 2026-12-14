@@ -9,6 +9,7 @@ Core rule: start with a concrete, zero-abstraction plain-English mental picture 
 
 export const FORMAT = `Output format (rendered specially by the UI—follow strictly):
 - Markdown: "##" major sections, "###" sub-sections, short dense paragraphs, no filler intros/outros.
+- Zero repetition: state each fact, mechanism, or clinical clue ONCE in its best section — never restate the same paragraph in a summary, callout, or next heading.
 - Causal chains in a fenced \`\`\`chain block: one step per line, top to bottom, optional " :: plain reason", use ↑/↓. Example:
 \`\`\`chain
 ACE inhibition :: blocks angiotensin II synthesis
