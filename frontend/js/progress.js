@@ -159,8 +159,8 @@ export async function renderProgress() {
       }
       toast(
         added
-          ? `Added ${added} Error-DNA discriminator card${added === 1 ? '' : 's'} to your FSRS deck.`
-          : 'All discriminator cards for your current misses are already in your deck.',
+          ? `Added ${added} comparison flashcard${added === 1 ? '' : 's'} to your review deck.`
+          : 'All comparison flashcards for your current misses are already in your deck.',
         added ? 'success' : 'dark',
         3000,
       );
@@ -168,7 +168,7 @@ export async function renderProgress() {
     onRetest: () => {
       const ids = [...new Set(openMisses.map((m) => m.questionId))].slice(0, 20);
       if (!ids.length) return toast('No open mistakes left to re-test.', 'dark');
-      startBankBlock(ids, 'Error-DNA mistake re-test', 'tutor');
+      startBankBlock(ids, 'Mistake review re-test', 'tutor');
     },
     onNavigate: (href) => {
       location.hash = href;

@@ -602,7 +602,7 @@ export function renderErrorDnaCard(report, { compact = false, title = 'Mistake A
         </div>
         <span class="edna-badge">Ready</span>
       </div>
-      <p class="edna-empty-copy">As you answer questions or flag confusing lessons, Mistake Coach diagnoses whether misses come from mechanism gaps, look-alike confusion, data/ECG/imaging misreads, or premature closure — and builds 1-tap interactive visuals, offline spaced-repetition cards, and lab drills.</p>
+      <p class="edna-empty-copy">As you practice questions or flag tricky lessons, Mistake Coach spots why you missed them — whether it's a concept gap, mixing up similar conditions, or misreading a lab or ECG — and builds targeted flashcards and visual practice to help you fix it.</p>
       <div class="edna-rx-grid">
         <button type="button" class="edna-rx-btn edna-rx-lab" data-edna-action="lab" data-edna-href="#/practice?tab=visuals">
           <i class="bi bi-play-circle"></i>
@@ -683,7 +683,7 @@ export function renderErrorDnaCard(report, { compact = false, title = 'Mistake A
       <div class="edna-dom-body">
         <div class="edna-dom-label">${domLabel}</div>
         <p class="edna-dom-summary">${domSummary}</p>
-        <p class="edna-dom-rx"><strong>Prescription:</strong> ${domRx}</p>
+        <p class="edna-dom-rx"><strong>Next step:</strong> ${domRx}</p>
       </div>
     </div>
     ${metaPills.length ? `<div class="edna-meta">${metaPills.join('')}</div>` : ''}

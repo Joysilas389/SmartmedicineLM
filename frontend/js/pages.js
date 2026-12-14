@@ -80,7 +80,7 @@ export async function renderToday() {
       ${weak.length ? task(4, 'bi-mortarboard', 'Re-learn your weakest concepts', weak.map(({ c, r }) => `${c.name} (${Math.round(mastery(r) * 100)}%)`).join(' · '), weak.map(({ c }, i) => `<button class="btn btn-outline-primary btn-sm" data-t="learn" data-i="${i}">${escapeHtml(c.name)}</button>`).join('')) : ''}
       ${task(weak.length ? 5 : 4, 'bi-calculator', `Calculation drill: ${CALCS[calcKey].title}`, 'One worked calculation with fresh numbers. Three minutes.', `<a class="btn btn-outline-primary btn-sm" href="#/practice?calc=${calcKey}">Start</a>`)}
     </div>
-    <div id="todayErrorDna" class="mt-3">${renderErrorDnaCard(dna, { compact: true, title: 'Your Error-DNA Prescription' })}</div>
+    <div id="todayErrorDna" class="mt-3">${renderErrorDnaCard(dna, { compact: true, title: 'Your Study Focus' })}</div>
     <p class="small text-body-secondary mt-3">The session adapts every day to what is due, what you missed and where your progress is weakest.</p>
     ${supportCardHtml({ active: cards.length > 0 || (state.chats?.length || 0) >= 3 })}`;
   const p = $('#todayPage');
@@ -89,7 +89,7 @@ export async function renderToday() {
     onVisual: (prompt) => composeAndSend(prompt),
     onMakeCards: async () => {
       const generated = buildDiscriminatorCards(mistakes, questions);
-      if (!generated.length) return toast('No open mistakes available for discriminator flashcards yet.', 'warning');
+      if (!generated.length) return toast('No open mistakes available for comparison flashcards yet.', 'warning');
       const byConcept = new Map();
       for (const c of generated) {
         const key = `${c.concept || ''}||${c.system || ''}`;
@@ -102,8 +102,8 @@ export async function renderToday() {
       }
       toast(
         added
-          ? `Added ${added} Error-DNA discriminator card${added === 1 ? '' : 's'} to your FSRS deck.`
-          : 'All discriminator cards for your current misses are already in your deck.',
+          ? `Added ${added} comparison flashcard${added === 1 ? '' : 's'} to your review deck.`
+          : 'All comparison flashcards for your current misses are already in your deck.',
         added ? 'success' : 'dark',
         3000,
       );
@@ -111,7 +111,7 @@ export async function renderToday() {
     onRetest: () => {
       const ids = [...new Set(mistakes.map((m) => m.questionId))].slice(0, 20);
       if (!ids.length) return toast('No open mistakes left to re-test.', 'dark');
-      startBankBlock(ids, 'Error-DNA mistake re-test', 'tutor');
+      startBankBlock(ids, 'Mistake review re-test', 'tutor');
     },
     onNavigate: (href) => {
       location.hash = href;
