@@ -258,8 +258,30 @@ function layout() {
   const cv = $('#wbCanvas');
   if (!stage || !cv || !board) return;
   let cssW = stage.clientWidth;
-  // full screen: the whole board fits the space left under the toolbar, no scrolling
-  if (full && stage.clientHeight) cssW = Math.min(cssW, Math.floor((stage.clientHeight * board.w) / board.h));
+  if (full && stage.clientHeight) {
+    // Full screen: the board grows (never shrinks) to the screen's shape, so it fills the space
+    // with no empty bands and existing strokes stay where they are. A board with a background
+    // image keeps its shape, since growing it would move the image under the annotations.
+    const W = stage.clientWidth;
+    const H = stage.clientHeight;
+    if (!board.bg) {
+      const taller = Math.round((board.w * H) / W);
+      const wider = Math.round((board.h * W) / H);
+      let grew = false;
+      if (taller > board.h + 1) {
+        board.h = taller;
+        grew = true;
+      } else if (wider > board.w + 1) {
+        board.w = wider;
+        grew = true;
+      }
+      if (grew) {
+        clearTimeout(layout._t);
+        layout._t = setTimeout(save, 400);
+      }
+    }
+    cssW = Math.min(cssW, Math.floor((H * board.w) / board.h));
+  }
   const cssH = Math.round((cssW * board.h) / board.w);
   const dpr = Math.min(2.5, devicePixelRatio || 1);
   cv.style.width = `${cssW}px`;

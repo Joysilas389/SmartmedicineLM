@@ -9,6 +9,9 @@
 export function swipeToDismiss(el, onDismiss, { down = false, threshold = 70, move = () => el } = {}) {
   if (!el || el._swipe) return;
   el._swipe = true;
+  // On touch screens the browser claims a finger drag for scrolling and cancels it, unless told
+  // which directions are ours: sideways only (page can still scroll up and down), or all for sheets.
+  el.style.touchAction = down ? 'none' : 'pan-y';
   let s = null;
   const reset = (node, animate) => {
     if (!node) return;
