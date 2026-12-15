@@ -3,6 +3,7 @@ import { createOpenAICompatibleProvider } from './openai-compatible.js';
 import { createHuggingFaceProvider } from './huggingface.js';
 import { createDemoProvider } from './demo.js';
 import { createDeepSeekProvider } from './deepseek.js';
+import { createGeminiProvider } from './gemini.js';
 import { isAbortError, streamToString, withFirstByteTimeout } from './base.js';
 
 const OPENAI_ALIASES = ['openai', 'openai-compatible', 'groq', 'openrouter', 'ollama', 'vllm'];
@@ -13,6 +14,7 @@ const hfToken = (env) => env.HF_TOKEN || env.HUGGINGFACE_API_KEY || env.HUGGING_
 function byName(name, env) {
   if (name === 'anthropic' || name === 'claude') return createAnthropicProvider(env);
   if (name === 'deepseek') return createDeepSeekProvider(env);
+  if (name === 'gemini' || name === 'google') return createGeminiProvider(env);
   if (OPENAI_ALIASES.includes(name)) return createOpenAICompatibleProvider(env);
   if (HF_ALIASES.includes(name)) return createHuggingFaceProvider(env);
   if (name === 'demo') return createDemoProvider();
@@ -28,6 +30,7 @@ function autoPick(env, exclude) {
     ['anthropic', env.ANTHROPIC_API_KEY],
     ['openai', env.OPENAI_API_KEY],
     ['deepseek', env.DEEPSEEK_API_KEY],
+    ['gemini', env.GEMINI_API_KEY],
     ['huggingface', hfToken(env) && env.HF_ENDPOINT_URL],
   ];
   for (const [name, key] of order) if (key && name !== exclude) return byName(name, env);
@@ -67,7 +70,7 @@ export function withFallback(primary, fallback) {
  * Picks the provider from environment variables. Adding a new provider means one file with
  * the same interface and one case in byName().
  *
- *   MODEL_PROVIDER      anthropic | openai | medgemma | demo (default: first with a key)
+ *   MODEL_PROVIDER      anthropic | deepseek | gemini | openai | medgemma | demo (default: first with a key)
  *   CHAT_PROVIDER       optional override for lessons and chat (/api/chat)
  *   QUESTIONS_PROVIDER  optional override for question writing (/api/generate)
  *   MODEL_FALLBACK      auto (default) | anthropic | openai | medgemma | none
@@ -93,8 +96,9 @@ export const SWITCHABLE = [
   { id: 'anthropic', label: 'Claude (Anthropic)', key: 'ANTHROPIC_API_KEY' },
   { id: 'deepseek', label: 'DeepSeek', key: 'DEEPSEEK_API_KEY' },
   { id: 'openai', label: 'OpenAI', key: 'OPENAI_API_KEY' },
+  { id: 'gemini', label: 'Gemini (Google)', key: 'GEMINI_API_KEY' },
 ];
-const normal = (id) => (id === 'openai-compatible' ? 'openai' : id === 'claude' ? 'anthropic' : id);
+const normal = (id) => (id === 'openai-compatible' ? 'openai' : id === 'claude' ? 'anthropic' : id === 'google' ? 'gemini' : id);
 
 /**
  * The order to try providers in: the owner's choice first, then every other configured
@@ -166,7 +170,7 @@ export function withChain(list, { onResult, firstByteTimeoutMs } = {}) {
   return wrapper;
 }
 
-const MODEL_ENV_KEY = { anthropic: 'ANTHROPIC_MODEL', deepseek: 'DEEPSEEK_MODEL', openai: 'OPENAI_MODEL', huggingface: 'HF_MODEL' };
+const MODEL_ENV_KEY = { anthropic: 'ANTHROPIC_MODEL', deepseek: 'DEEPSEEK_MODEL', gemini: 'GEMINI_MODEL', openai: 'OPENAI_MODEL', huggingface: 'HF_MODEL' };
 
 /** Builds an optional fast provider (FAST_PROVIDER / FAST_MODEL) for lightweight modes/tasks. */
 export function getFastProvider(env = {}, fallbackPrimaryId = '') {

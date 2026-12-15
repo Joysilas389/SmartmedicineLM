@@ -72,7 +72,7 @@ function providerBox() {
     <div class="text-body-secondary mt-1">Model: <code>${escapeHtml(m.model || 'n/a')}</code> · Images: ${m.vision ? 'supported' : m.fallback ? `sent to ${escapeHtml(m.fallback.model)}` : 'not supported'}</div>
     ${m.questions ? `<div class="text-body-secondary">Question writing: <code>${escapeHtml(m.questions.model)}</code></div>` : ''}
     ${m.fallback ? `<div class="text-body-secondary">Backup if it is unavailable: <code>${escapeHtml(m.fallback.model)}</code></div>` : ''}
-    ${m.configured ? '' : `<div class="mt-2">To connect a real model, add <code>ANTHROPIC_API_KEY</code>, <code>OPENAI_API_KEY</code> + <code>OPENAI_BASE_URL</code>, or <code>HF_TOKEN</code> + <code>HF_ENDPOINT_URL</code> (MedGemma) in Vercel → Project → Settings → Environment Variables, then redeploy.</div>`}
+    ${m.configured ? '' : `<div class="mt-2">To connect a real model, add <code>ANTHROPIC_API_KEY</code>, <code>GEMINI_API_KEY</code>, <code>OPENAI_API_KEY</code> + <code>OPENAI_BASE_URL</code>, or <code>HF_TOKEN</code> + <code>HF_ENDPOINT_URL</code> (MedGemma) in Vercel → Project → Settings → Environment Variables, then redeploy.</div>`}
   </div>`;
 }
 

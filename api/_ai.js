@@ -123,6 +123,14 @@ export async function aiStatus(env) {
           balance = null;
         }
       }
+      let models = null;
+      if (p.id === 'gemini' && env.GEMINI_API_KEY) {
+        try {
+          models = await providerById('gemini', env).listModels();
+        } catch {
+          models = null;
+        }
+      }
       return {
         id: p.id,
         label: p.label,
@@ -137,6 +145,7 @@ export async function aiStatus(env) {
         errorCount: Number(h.error_count) || 0,
         skipping: down.has(p.id),
         balance,
+        models,
       };
     }),
   );

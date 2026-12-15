@@ -19,7 +19,7 @@ SmartMedicineLM teaches medicine from plain-English intuition to exact board ter
 - **Exam-Scoped Document Library:** Upload PDF, DOCX, TXT, Markdown, CSV, or images. Layout-aware parsing + hybrid BM25/semantic search cite exact pages (`[S1]`) that open directly in the built-in PDF viewer. USMLE and CRE documents are automatically scoped to their exam track.
 - **Active Recall & Mistake Coach:** FSRS/SM-2 flashcards, adaptive Today study plan, knowledge graph (~340 seeded concepts with prerequisite detection), Prior Study Notes linking related past cases, Study Reminders, and Mistake Coach for root-cause remediation.
 - **Offline-First & Portable:** Local-first PWA (IndexedDB) with one-click lossless Excel (`.xlsx`) backup/restore, offline answers from your own material when disconnected or out of API credit, and optional Postgres cross-device sync.
-- **Model-Agnostic AI:** Supports Anthropic (Claude), DeepSeek, OpenAI-compatible APIs, Hugging Face (MedGemma), automatic failover, optional fast-model routing (`FAST_PROVIDER` / `FAST_MODEL`), and demo mode.
+- **Model-Agnostic AI:** Supports Anthropic (Claude), DeepSeek, Google Gemini, OpenAI-compatible APIs, Hugging Face (MedGemma), automatic failover, optional fast-model routing (`FAST_PROVIDER` / `FAST_MODEL`), and demo mode.
 
 ## Quick Deploy (Vercel)
 
@@ -30,9 +30,10 @@ SmartMedicineLM teaches medicine from plain-English intuition to exact board ter
 |---|---|
 | `ANTHROPIC_API_KEY` | Claude API key (recommended; supports vision & optional web evidence) |
 | `DEEPSEEK_API_KEY` | DeepSeek API key |
+| `GEMINI_API_KEY`, `GEMINI_MODEL` | Google Gemini key (aistudio.google.com/apikey) and model name (default `gemini-3.8-flash`) |
 | `OPENAI_API_KEY`, `OPENAI_BASE_URL`, `OPENAI_MODEL` | Any OpenAI-compatible provider |
 | `HF_TOKEN`, `HF_ENDPOINT_URL`, `HF_MODEL` | MedGemma on Hugging Face (see [docs/MEDGEMMA.md](docs/MEDGEMMA.md)) |
-| `MODEL_PROVIDER` / `MODEL_FALLBACK` | Primary provider (`anthropic`, `deepseek`, `openai`, `medgemma`, `demo`) and failover (`auto` / `none`) |
+| `MODEL_PROVIDER` / `MODEL_FALLBACK` | Primary provider (`anthropic`, `deepseek`, `gemini`, `openai`, `medgemma`, `demo`) and failover (`auto` / `none`) |
 | `FAST_PROVIDER`, `FAST_MODEL` | Optional fast model for quick Q&A, recall, and spot-the-error turns |
 | `DATABASE_URL` | Optional Vercel/Neon Postgres for accounts, sync, and usage limits |
 | `OWNER_EMAIL` | Unlocks the Owner dashboard (stats, feedback inbox, review approvals) |

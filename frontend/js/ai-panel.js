@@ -1,8 +1,8 @@
 /*
- * Owner dashboard → AI provider. Choose which AI everyone uses (Claude, DeepSeek or OpenAI);
+ * Owner dashboard → AI provider. Choose which AI everyone uses (Claude, DeepSeek, OpenAI or Gemini);
  * the others are automatic backups, so if the chosen one runs out of credit or fails,
  * learners are moved to the next without noticing. Shows each provider's health, and the
- * live balance where the provider publishes it (DeepSeek).
+ * live balance where the provider publishes it (DeepSeek), and the models the key can use (Gemini).
  */
 import { escapeHtml, toast } from './ui.js';
 
@@ -42,6 +42,7 @@ export async function renderAiPanel(box) {
           <span class="ai-main"><span><b>${escapeHtml(p.label)}</b>${p.model ? `<small class="text-body-secondary"> · ${escapeHtml(p.model)}</small>` : ''}</span>
             <span class="ai-status ${tone}"><i class="bi ${icon}"></i> ${escapeHtml(text)}</span>
             ${p.balance ? `<span class="ai-balance ${p.balance.amount < 2 ? 'low' : ''}"><i class="bi bi-wallet2"></i> Balance: ${escapeHtml(p.balance.amount.toFixed(2))} ${escapeHtml(p.balance.currency)}${p.balance.amount < 2 ? ' (top up soon)' : ''}</span>` : ''}
+            ${p.models?.length ? `<small class="text-body-secondary d-block">Models this key can use: ${p.models.map((m) => (m === p.model ? `<b>${escapeHtml(m)}</b>` : escapeHtml(m))).join(', ')}. To change, set <code>GEMINI_MODEL</code> in Vercel and redeploy.</small>` : ''}
             ${p.lastError && !p.skipping ? `<small class="text-body-secondary d-block">Last problem ${ago(p.lastErrorAt)}: ${escapeHtml(p.lastError.slice(0, 120))}</small>` : ''}
           </span>
           ${p.configured ? `<span class="ai-counts" title="Answers and failures recorded">${p.okCount ? `${p.okCount}✓` : ''}${p.errorCount ? ` ${p.errorCount}✗` : ''}</span>` : ''}
@@ -50,7 +51,7 @@ export async function renderAiPanel(box) {
       .join('')}</div>
     ${active !== 'anthropic' && data.providers.find((p) => p.id === 'anthropic')?.configured ? `<label class="ai-draw"><span><b>Draw Illustrated notes with Claude</b><small>Claude draws far clearer medical illustrations. Only Illustrated notes use it; everything else stays on ${escapeHtml(data.providers.find((p) => p.id === active)?.label || 'your choice')}. Drawings cost more than text.</small></span>
       <span class="form-check form-switch m-0"><input class="form-check-input" type="checkbox" role="switch" id="aiDraw" ${data.choice?.drawWithClaude !== false ? 'checked' : ''}></span></label>` : ''}
-    <p class="small text-body-secondary mt-2 mb-0"><i class="bi bi-info-circle me-1"></i>DeepSeek shows its live balance here. Claude and OpenAI don't publish balances to apps, so check them on <a href="https://console.anthropic.com/settings/billing" target="_blank" rel="noopener noreferrer">console.anthropic.com</a> and <a href="https://platform.openai.com/settings/organization/billing" target="_blank" rel="noopener noreferrer">platform.openai.com</a>; "Out of credit" appears here the moment one runs dry. DeepSeek cannot read images, so image questions always go to Claude or OpenAI.</p>`;
+    <p class="small text-body-secondary mt-2 mb-0"><i class="bi bi-info-circle me-1"></i>DeepSeek shows its live balance here. Claude and OpenAI don't publish balances to apps, so check them on <a href="https://console.anthropic.com/settings/billing" target="_blank" rel="noopener noreferrer">console.anthropic.com</a> and <a href="https://platform.openai.com/settings/organization/billing" target="_blank" rel="noopener noreferrer">platform.openai.com</a>; "Out of credit" appears here the moment one runs dry. Gemini's usage and limits are on <a href="https://aistudio.google.com/usage" target="_blank" rel="noopener noreferrer">aistudio.google.com</a>. DeepSeek cannot read images, so image questions always go to Claude, OpenAI or Gemini.</p>`;
   box.querySelectorAll('input[name="aiPrimary"]').forEach((r) =>
     r.addEventListener('change', async () => {
       box.querySelectorAll('input[name="aiPrimary"]').forEach((x) => (x.disabled = true));
