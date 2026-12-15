@@ -5,6 +5,7 @@
  *   Other browsers: the same idea, through the browser menu.
  * Buttons carry data-install; they hide themselves once the app is installed.
  */
+import { swipeToDismiss } from './swipe.js';
 let deferred = null;
 
 export const isStandalone = () => window.matchMedia?.('(display-mode: standalone)').matches || window.navigator.standalone === true;
@@ -91,6 +92,7 @@ function showInstallHelp(kind) {
   };
   el.querySelectorAll('[data-close]').forEach((b) => b.addEventListener('click', close));
   el.addEventListener('click', (e) => e.target === el && close());
+  swipeToDismiss(el, close, { down: true, move: () => el.querySelector('.install-card') });
   el.querySelector('.btn-primary').focus();
 }
 

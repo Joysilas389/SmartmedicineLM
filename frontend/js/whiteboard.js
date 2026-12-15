@@ -28,9 +28,11 @@ let drawing = null;
 let bgImage = null;
 let saveTimer = null;
 let resizeObs = null;
+let full = false; // full-screen drawing mode
 
 export async function renderWhiteboard(id) {
   resizeObs?.disconnect();
+  if (full) await setFull(false, { keepHistory: true });
   if (id) {
     const b = await db.get('boards', id);
     if (b) return openBoard(b);
@@ -120,12 +122,14 @@ async function openBoard(b) {
           <li><button class="dropdown-item" data-ask="image"><i class="bi bi-heart-pulse me-2"></i>Explain the annotated image</button></li>
         </ul>
       </div>
+      <button class="btn btn-icon wb-full-btn" type="button" data-act="fullscreen" aria-label="Full screen" title="Full screen"><i class="bi bi-arrows-fullscreen"></i></button>
     </div>
     ${b.challenge ? `<div class="wb-challenge"><i class="bi bi-trophy me-2"></i>Draw the mechanism of <b>${escapeHtml(b.challenge)}</b> from memory: trigger → steps → clinical findings. Then tap <b>Ask SmartMedicine → Check my drawing</b>.</div>` : ''}
     <div class="wb-toolbar" role="toolbar" aria-label="Drawing tools">
       <div class="wb-group">${TOOLS.map(([k, icon, label]) => `<button class="wb-tool ${tool.name === k ? 'active' : ''}" data-tool="${k}" title="${label}" aria-label="${label}" aria-pressed="${tool.name === k}"><i class="bi ${icon}"></i></button>`).join('')}</div>
-      <div class="wb-group">${COLORS.map((c) => `<button class="wb-color ${tool.color === c ? 'active' : ''}" data-color="${c}" style="--c:${c}" aria-label="Colour ${c}"></button>`).join('')}</div>
-      <div class="wb-group">${Object.keys(SIZES).map((s) => `<button class="wb-size ${tool.size === s ? 'active' : ''}" data-size="${s}" aria-label="Size ${s}">${s}</button>`).join('')}</div>
+      <div class="wb-group wb-swatch-group"><button class="wb-tool wb-swatch" data-act="palette" title="Colour and size" aria-label="Colour and size" aria-expanded="false"><span style="--c:${tool.color}"></span></button></div>
+      <div class="wb-group wb-colors">${COLORS.map((c) => `<button class="wb-color ${tool.color === c ? 'active' : ''}" data-color="${c}" style="--c:${c}" aria-label="Colour ${c}"></button>`).join('')}</div>
+      <div class="wb-group wb-sizes">${Object.keys(SIZES).map((s) => `<button class="wb-size ${tool.size === s ? 'active' : ''}" data-size="${s}" aria-label="Size ${s}">${s}</button>`).join('')}</div>
       <div class="wb-group">
         <button class="wb-tool" data-act="undo" title="Undo" aria-label="Undo"><i class="bi bi-arrow-counterclockwise"></i></button>
         <button class="wb-tool" data-act="redo" title="Redo" aria-label="Redo"><i class="bi bi-arrow-clockwise"></i></button>
@@ -184,6 +188,68 @@ function setTool(patch) {
   });
   $$('[data-color]').forEach((b) => b.classList.toggle('active', b.dataset.color === tool.color));
   $$('[data-size]').forEach((b) => b.classList.toggle('active', b.dataset.size === tool.size));
+  $('.wb-swatch span')?.style.setProperty('--c', tool.color);
+  if (full && (patch.color || patch.size)) togglePalette(false);
+}
+
+function togglePalette(open) {
+  const bar = $('.wb-toolbar');
+  if (!bar) return;
+  const on = open ?? !bar.classList.contains('palette-open');
+  bar.classList.toggle('palette-open', on);
+  $('.wb-swatch')?.setAttribute('aria-expanded', String(on));
+}
+
+/* ---- full screen: the board fills the screen, app header and menu hidden ---- */
+const onFsChange = () => {
+  if (full && !document.fullscreenElement) setFull(false);
+};
+const onPop = () => {
+  if (full) setFull(false, { keepHistory: true });
+};
+const onKey = (e) => {
+  if (e.key === 'Escape' && full && !document.querySelector('.modal.show')) setFull(false);
+};
+
+async function setFull(on, { keepHistory = false } = {}) {
+  const page = $('#whiteboardPage');
+  if (!page || on === full) return;
+  full = on;
+  page.classList.toggle('wb-full', on);
+  document.body.classList.toggle('wb-fullscreen', on);
+  const btn = $('[data-act="fullscreen"]', page);
+  if (btn) {
+    btn.innerHTML = `<i class="bi ${on ? 'bi-fullscreen-exit' : 'bi-arrows-fullscreen'}"></i>`;
+    btn.setAttribute('aria-label', on ? 'Exit full screen' : 'Full screen');
+    btn.title = on ? 'Exit full screen' : 'Full screen';
+  }
+  if (on) {
+    // a history entry, so the phone's Back button leaves full screen instead of the board
+    history.pushState({ wbFull: true }, '');
+    addEventListener('popstate', onPop);
+    addEventListener('keydown', onKey);
+    document.addEventListener('fullscreenchange', onFsChange);
+    try {
+      await page.requestFullscreen?.({ navigationUI: 'hide' });
+    } catch {
+      /* iPhone Safari and some browsers: the board still fills the window */
+    }
+  } else {
+    removeEventListener('popstate', onPop);
+    removeEventListener('keydown', onKey);
+    document.removeEventListener('fullscreenchange', onFsChange);
+    togglePalette(false);
+    if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+    if (!keepHistory && history.state?.wbFull) {
+      await new Promise((resolve) => {
+        addEventListener('popstate', resolve, { once: true });
+        setTimeout(resolve, 400);
+        history.back();
+      });
+    }
+    if (board) save();
+  }
+  requestAnimationFrame(layout);
 }
 
 /* ---- geometry ---- */
@@ -191,7 +257,9 @@ function layout() {
   const stage = $('#wbStage');
   const cv = $('#wbCanvas');
   if (!stage || !cv || !board) return;
-  const cssW = stage.clientWidth;
+  let cssW = stage.clientWidth;
+  // full screen: the whole board fits the space left under the toolbar, no scrolling
+  if (full && stage.clientHeight) cssW = Math.min(cssW, Math.floor((stage.clientHeight * board.w) / board.h));
   const cssH = Math.round((cssW * board.h) / board.w);
   const dpr = Math.min(2.5, devicePixelRatio || 1);
   cv.style.width = `${cssW}px`;
@@ -298,6 +366,8 @@ function segDist(px, py, [x1, y1], [x2, y2]) {
 }
 
 function act(a) {
+  if (a === 'fullscreen') return setFull(!full);
+  if (a === 'palette') return togglePalette();
   if (a === 'undo' || a === 'redo') {
     const from = a === 'undo' ? undoStack : redoStack;
     const to = a === 'undo' ? redoStack : undoStack;
@@ -459,6 +529,7 @@ async function fileToDataUrl(file, max) {
 /* ---- ask the model ---- */
 async function ask(kind) {
   if (!board.strokes.length && !board.bg) return toast('Draw something first.', 'warning');
+  if (full) await setFull(false);
   const c = renderToCanvas(Math.min(1, 1400 / board.w));
   const dataUrl = c.toDataURL('image/jpeg', 0.88);
   const image = { mediaType: 'image/jpeg', data: dataUrl.split(',')[1], preview: renderToCanvas(240 / board.w).toDataURL('image/jpeg', 0.7), name: board.title };

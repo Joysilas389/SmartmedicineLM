@@ -3,6 +3,7 @@
  * phone's own share sheet (which also reaches Instagram, Snapchat and group chats).
  * Buttons carry data-share="whatsapp|telegram|facebook|x|linkedin|email|copy|native".
  */
+import { swipeToDismiss } from './swipe.js';
 export const SHARE_URL = 'https://smartmedicinelm.vercel.app/';
 export const SHARE_TEXT = 'SmartMedicineLM: a free AI tutor for USMLE Step 1, Step 2 CK and Step 3. It teaches medicine from first principles, then helps you remember it with flashcards and active recall.';
 
@@ -115,4 +116,5 @@ export async function openShareDialog() {
   };
   el.querySelector('[data-close]').addEventListener('click', close);
   el.addEventListener('click', (e) => e.target === el && close());
+  swipeToDismiss(el, close, { down: true, move: () => el.querySelector('.install-card') });
 }

@@ -41,9 +41,6 @@
   <link rel="stylesheet" href="css/landing.css">
   <!-- Fetch every app module in parallel (otherwise each import is found only after its parent downloads). Kept in sync by tests/fast-start.test.js. -->
   <link rel="modulepreload" href="js/app.js">
-  <link rel="modulepreload" href="js/memory-echo.js">
-  <link rel="modulepreload" href="js/ambient-recall.js">
-  <link rel="modulepreload" href="js/cre-curriculum.js">
   <link rel="modulepreload" href="js/state.js">
   <link rel="modulepreload" href="js/store.js">
   <link rel="modulepreload" href="js/ui.js">
@@ -61,7 +58,9 @@
   <link rel="modulepreload" href="js/retrieval.js">
   <link rel="modulepreload" href="js/nav.js">
   <link rel="modulepreload" href="js/install.js">
+  <link rel="modulepreload" href="js/ambient-recall.js">
   <link rel="modulepreload" href="js/nav-items.js">
+  <link rel="modulepreload" href="js/swipe.js">
   <link rel="modulepreload" href="js/chat-classifier.js">
   <link rel="modulepreload" href="js/render.js">
   <link rel="modulepreload" href="js/highlights.js">
@@ -73,6 +72,7 @@
   <link rel="modulepreload" href="js/booklet-pure.js">
   <link rel="modulepreload" href="js/continue-text.js">
   <link rel="modulepreload" href="js/dialogue.js">
+  <link rel="modulepreload" href="js/memory-echo.js">
   <link rel="modulepreload" href="js/exams.js">
   <link rel="modulepreload" href="js/lazy-lib.js">
   <link rel="modulepreload" href="js/delight.js">
@@ -81,7 +81,9 @@
   <link rel="modulepreload" href="js/share.js">
   <link rel="modulepreload" href="js/notebook-pure.js">
   <link rel="modulepreload" href="js/pairs.js">
+  <link rel="modulepreload" href="js/cre-curriculum.js">
   <link rel="modulepreload" href="js/levels.js">
+  <link rel="modulepreload" href="js/ai-panel.js">
   <link rel="modulepreload" href="js/graph.js">
   <link rel="modulepreload" href="js/learner-model.js">
   <link rel="modulepreload" href="js/ligatures.js">
@@ -93,6 +95,7 @@
   <link rel="modulepreload" href="js/social-share.js">
   <link rel="modulepreload" href="js/svg-layout.js">
   <link rel="modulepreload" href="js/spot-pure.js">
+  <link rel="modulepreload" href="js/medscene.js">
   <link rel="modulepreload" href="js/speak.js">
   <link rel="modulepreload" href="js/offline-answer.js">
   <link rel="modulepreload" href="js/ai-tasks.js">
@@ -104,10 +107,8 @@
   <link rel="modulepreload" href="js/ecg-gen.js">
   <link rel="modulepreload" href="js/ecg-draw.js">
   <link rel="modulepreload" href="js/workbook-core.js">
-  <link rel="modulepreload" href="js/ai-panel.js">
   <link rel="modulepreload" href="js/access-panel.js">
   <link rel="modulepreload" href="js/monitor-pure.js">
-  <link rel="modulepreload" href="js/medscene.js">
   <!-- Vercel Web Analytics: visit counts, no cookies. Served by Vercel; does nothing locally. -->
   <script>window.va = window.va || function () { (window.vaq = window.vaq || []).push(arguments); };</script>
   <script defer src="/_vercel/insights/script.js"></script>

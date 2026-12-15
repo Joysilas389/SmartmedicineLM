@@ -1,4 +1,5 @@
 /* Small UI helpers built on Bootstrap components. */
+import { swipeToDismiss } from './swipe.js';
 
 export const $ = (sel, root = document) => root.querySelector(sel);
 export const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
@@ -47,6 +48,8 @@ export function formatDate(ts) {
   return d.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: d.getFullYear() === new Date().getFullYear() ? undefined : 'numeric' });
 }
 
+export { swipeToDismiss };
+
 export function toast(message, variant = 'dark', delay = 4000) {
   const wrap = document.getElementById('toasts');
   const el = document.createElement('div');
@@ -58,8 +61,10 @@ export function toast(message, variant = 'dark', delay = 4000) {
   wrap.appendChild(el);
   const t = new bootstrap.Toast(el, { delay });
   el.addEventListener('hidden.bs.toast', () => el.remove());
+  swipeToDismiss(el, () => t.hide());
   t.show();
 }
+
 
 /* ---- generic modal dialog (confirm / prompt) ---- */
 let dlgModal;

@@ -8,6 +8,7 @@
 import { state } from './state.js';
 import { db } from './store.js';
 import { escapeHtml, toast, uid } from './ui.js';
+import { swipeToDismiss } from './swipe.js';
 import { migrateCard, getScheduler } from './srs.js';
 import { updateDueBadge } from './flashcards.js';
 
@@ -292,6 +293,7 @@ function ensureHost() {
     if (!revealed && !hostEl.hidden) armAutoHide(6000);
   });
   hostEl.addEventListener('click', onCardClick);
+  swipeToDismiss(hostEl, hideCard, { move: () => hostEl.querySelector('.sp-card') });
   return hostEl;
 }
 
