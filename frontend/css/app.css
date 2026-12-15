@@ -5083,3 +5083,9 @@ a.cite.cite-mem:hover { background: var(--sm-anchor); color: #fff; }
 
 
 
+
+/* ECG rhythm strips drawn inside chat answers */
+.chat-ecg { margin: 12px 0; }
+.chat-ecg .ecg-wrap svg { display: block; min-width: 640px; height: auto; }
+.chat-ecg figcaption { font-size: .8rem; color: var(--sm-muted); margin-top: 6px; }
+.chat-ecg figcaption span { opacity: .8; }

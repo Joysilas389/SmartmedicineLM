@@ -303,6 +303,7 @@ export function buildTeachingRequest(body = {}) {
   if (teaching) staticParts.push(P.levelInstructions(level));
   if (policy.mermaid_diagrams && !['concise', 'recall', 'image_quiz'].includes(mode)) staticParts.push(M.MERMAID);
   if (hasSvg) staticParts.push(M.CHAT_VISUAL_SVG);
+  if (teaching && !lean) staticParts.push(M.ECG_STRIP);
   if (policy.plain_language_first) staticParts.push(M.PLAIN_LANGUAGE);
   if (policy.problem_first && (mode === 'learn' || mode === 'image')) staticParts.push(M.PROBLEM_FIRST);
   if (policy.mechanism_first) {

@@ -11,6 +11,7 @@ import { splitSentences, parseErrors, matchErrors, gradeSpot } from './spot-pure
 import { HIGHLIGHT_RE, HIGHLIGHT_COLORS, parseHighlightContent, extractSvg, namespaceSvgIds, SVG_PURIFY, isExternalRef, parseRecall, isReferenceText, stripCitationMarks, normalizeMotion, ILLUSTRATION_SPEEDS, normalizeRole, normalizeModeTone, normalizeSpeed, looksCutOffMidSentence, detectDisjointSideBySideModes } from './booklet-pure.js';
 import { loadMermaid } from './lazy-lib.js';
 import { renderMedScene } from './medscene.js';
+import { replaceTexMath } from './math-text.js';
 
 let mermaidReady = false;
 let mermaidTheme = null;
@@ -104,7 +105,7 @@ const CALLOUTS = {
  * Returns { citedTags } for the citation validator.
  */
 const TRUNC_RE = /\n*(\[\[SM:TRUNCATED\]\]|> \[!NOTE\]\n> This answer reached the length limit\.[^\n]*)\s*$/;
-const SPECIAL_BLOCKS = ['mermaid', 'chain', 'flashcards', 'concepts', 'svg', 'medscene', 'recall', 'errors', 'websources', 'synapse'];
+const SPECIAL_BLOCKS = ['mermaid', 'ecg', 'chain', 'flashcards', 'concepts', 'svg', 'medscene', 'recall', 'errors', 'websources', 'synapse'];
 
 /**
  * Handles answers cut off by the model's output limit: removes the marker, and
@@ -135,7 +136,7 @@ export async function renderMessage(el, raw, { final = false, sources = [], echo
   const { text, truncated, cutBlock } = prepareText(raw, { booklet, final, mode: spot ? 'spoterror' : '' });
   const fallback = escapeHtml(text || '').replace(/\n/g, '<br>');
   if (window.marked && window.DOMPurify) {
-    const html = window.marked.parse(text || '');
+    const html = window.marked.parse(replaceTexMath(text || ''));
     el.innerHTML = window.DOMPurify.sanitize(html, {
       USE_PROFILES: { html: true },
       FORBID_TAGS: ['style', 'form', 'iframe', 'object', 'embed', 'base', 'meta', 'link'],
@@ -188,6 +189,10 @@ export async function renderMessage(el, raw, { final = false, sources = [], echo
     }
     else if (lang === 'synapse') pre.replaceWith(final ? buildSynapse(code.textContent) : pending('Building concept connections…'));
     else if (lang === 'recall') pre.replaceWith(final ? buildRecall(code.textContent) : pending('Writing the recall check…'));
+    else if (lang === 'ecg') {
+      if (!final) pre.replaceWith(pending('Drawing the ECG strip…'));
+      else await buildEcgStrip(pre, code.textContent);
+    }
     else if (lang === 'mermaid') {
       if (!final) pre.replaceWith(pending('Drawing diagram…'));
       else {
@@ -220,6 +225,38 @@ export async function renderMessage(el, raw, { final = false, sources = [], echo
     target.appendChild(caret);
   }
   return { citedTags, truncated };
+}
+
+/**
+ * A ```ecg block: one JSON rhythm description (the same format the ECG section uses), drawn as a
+ * real 10-second lead II strip with the ECG section's own engine, with labelled waves.
+ * Anything that is not valid JSON is left as written.
+ */
+async function buildEcgStrip(pre, raw) {
+  let spec;
+  try {
+    spec = JSON.parse(String(raw).trim().replace(/^[^{]*/, '').replace(/[^}]*$/, ''));
+  } catch {
+    return;
+  }
+  if (!spec || typeof spec !== 'object') return;
+  try {
+    const [{ renderStrip, annotateStrip }, { stripSvg }] = await Promise.all([import('./ecg-gen.js'), import('./ecg-draw.js')]);
+    const strip = renderStrip(spec, 3);
+    let ann = null;
+    try {
+      ann = annotateStrip(strip);
+    } catch {
+      ann = null;
+    }
+    const fig = document.createElement('figure');
+    fig.className = 'chat-ecg';
+    fig.innerHTML = `<div class="ecg-wrap">${stripSvg(strip.samples, ann)}</div>
+      <figcaption><i class="bi bi-activity me-1"></i>${escapeHtml(String(spec.caption || 'Rhythm strip').slice(0, 140))} <span>· lead II, 10 s, 25 mm/s</span></figcaption>`;
+    pre.replaceWith(fig);
+  } catch {
+    /* leave the block as written */
+  }
 }
 
 function pending(label) {

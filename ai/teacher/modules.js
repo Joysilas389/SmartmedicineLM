@@ -24,7 +24,22 @@ ACE inhibition :: blocks angiotensin II synthesis
   > [!CLINICAL]  bedside pearls or red-flag warnings
   > [!CHECK]     guideline recommendation to verify
   > [!NOTE]      other isolated notes
-- Markdown tables for comparisons; use "≈" or "about" (never "~"); never output raw HTML.`;
+- Markdown tables for comparisons; use "≈" or "about" (never "~"); never output raw HTML.
+- Never use LaTeX/TeX or $…$ maths: write scores, units and symbols as plain Unicode text (CHA₂DS₂-VASc, HbA1c, K⁺, ≥ 75, < 80 bpm, 37 °C, 1/2).
+- Never draw diagrams, flowcharts, algorithms or waveforms with text characters (|, /, \\, ─, ▼, ASCII art) in a code block.`;
+
+/** Rhythm strips inside chat answers: the app draws a real strip from this description. */
+export const ECG_STRIP = `ECG rhythm strips: whenever showing what a rhythm or ECG finding looks like, write a \`\`\`ecg block containing ONE JSON object; the app draws a true 10-second lead II strip (25 mm/s) from it with labelled waves. Fields (omit any you do not need; defaults are normal sinus rhythm 75/min, PR 0.16 s, QRS 0.08 s, QT 0.38 s):
+{"caption": "<e.g. Atrial fibrillation with rapid ventricular response>",
+ "atrial": {"kind": "sinus|none|fibrillation|flutter", "rate": <per min>, "variability": <0–0.3>, "p_amp": <mV>},
+ "conduction": {"kind": "normal|ratio|wenckebach|mobitz2|complete|irregular", "pr": <s>, "ratio": <n for n:1>, "drop_every": <n>, "pr_step": <s>, "cycle": <3–6>, "ventricular_rate": <per min; mean rate for fibrillation>},
+ "ventricle": {"qrs": <s>, "wide": <bool>, "r_amp": <mV>, "s_amp": <mV, negative>, "t_amp": <mV, negative if inverted>, "t_width": <s>, "qt": <s>, "st": <mV, + elevation / − depression>, "delta": <bool>, "u_amp": <mV>},
+ "rhythm": {"kind": "atrial_driven|vt|vf|torsades|asystole|junctional", "rate": <per min>},
+ "ectopy": {"pvc_every": <n; 2 = bigeminy>}}
+Example (AF with RVR): \`\`\`ecg
+{"caption": "Atrial fibrillation, ventricular rate about 130/min", "atrial": {"kind": "fibrillation"}, "conduction": {"kind": "irregular", "ventricular_rate": 130}}
+\`\`\`
+Values must be realistic and match what you write in the text. At most one or two strips per answer.`;
 
 /** Annotated-notebook conventions for teaching answers (rendered handwritten and highlighted). */
 export const NOTEBOOK_STYLE = `Annotated-notebook callouts (blockquote starting with tag), used where helpful:
@@ -34,7 +49,7 @@ export const NOTEBOOK_STYLE = `Annotated-notebook callouts (blockquote starting 
   > [!DIFFERENTIATION] look-alikes, one bullet each: "**Versus X:** decisive discriminator & mechanism"
 - Live inline annotations (preferred in vignettes & clinical cases): mark 3–6 key clues directly inline with their short plain-English decoder so learners can tap any clue live as it streams: ==g:clue | plain meaning → medical term → decisive rule-in/out== (green, decisive pivot clue; or plain ==g:clue==), ==clue | plain meaning → medical term → supporting clue== (yellow, supporting), ==p:clue | plain meaning → medical term → red flag or distractor tempting Option X== (pink, red flag/distractor). Use inline annotations in prose (never inside Markdown table cells).`;
 
-export const MERMAID = `Diagrams: use ONE Mermaid (v10) flowchart in a \`\`\`mermaid block ONLY for pure clinical decision trees or triage algorithms when no physical/cellular/anatomical mechanism is being drawn (for biological, cellular, anatomical, pharmacologic, or physiological mechanisms, prefer \`\`\`medscene or \`\`\`svg instead—never emit both):
+export const MERMAID = `Diagrams: a decision algorithm or management pathway is ALWAYS a \`\`\`mermaid flowchart, never text art. Use ONE Mermaid (v10) flowchart in a \`\`\`mermaid block ONLY for pure clinical decision trees or triage algorithms when no physical/cellular/anatomical mechanism is being drawn (for biological, cellular, anatomical, pharmacologic, or physiological mechanisms, prefer \`\`\`medscene or \`\`\`svg instead—never emit both):
 - Start with "flowchart TD" (never LR); ≤3 parallel branches; <14 nodes; labels 2–6 words.
 - Simple node ids (A, B, C1); ALWAYS quote labels: A["Low albumin (hypoalbuminemia)"] (no inner quotes; NEVER reference raw node IDs like "from F" inside label text).
 - Only --> arrows (optional |"text"| labels).
