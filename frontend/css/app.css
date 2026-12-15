@@ -1175,6 +1175,7 @@ button, a, .btn, [role="button"], input[type="checkbox"], input[type="radio"], l
 .ai-row { display: flex; align-items: flex-start; gap: 12px; padding: 12px 14px; border: 1px solid var(--sm-rule); border-radius: 14px; cursor: pointer; background: var(--sm-paper); }
 .ai-row.on { border-color: var(--sm-hema); box-shadow: 0 0 0 3px var(--sm-hema-soft, rgba(74,63,143,.12)); }
 .ai-row.off { opacity: .7; cursor: default; }
+.ai-row .ai-error { color: var(--sm-eosin, #b4235a); overflow-wrap: anywhere; margin: 2px 0; }
 .ai-row .form-check-input { margin-top: 4px; flex: 0 0 auto; }
 .ai-main { flex: 1 1 auto; min-width: 0; display: grid; gap: 3px; }
 .ai-status { font-size: .85rem; display: inline-flex; gap: 6px; align-items: baseline; }
@@ -4784,6 +4785,12 @@ a.cite.cite-mem:hover { background: var(--sm-anchor); color: #fff; }
   cursor: pointer;
   transition: border-color .15s ease, background-color .15s ease, color .15s ease;
 }
+.synapse-toggle { background: none; border: 0; padding: 4px 2px; cursor: pointer; }
+.synapse-toggle:hover { color: var(--sm-hema); }
+.synapse-chev { font-size: .7rem; transition: transform .15s ease; }
+.synapse-toggle[aria-expanded="true"] .synapse-chev { transform: rotate(180deg); }
+.synapse-pills { display: flex; flex-wrap: wrap; gap: 6px; width: 100%; }
+.synapse-pills[hidden] { display: none; }
 .synapse-pill:hover { border-color: var(--sm-hema); background: var(--sm-hema-soft); color: var(--sm-hema); }
 [data-bs-theme="dark"] .mem-echo-tag { color: #16141f; }
 [data-bs-theme="dark"] .synapse-row:hover { background: color-mix(in srgb, var(--sm-hema) 16%, var(--sm-paper)); }

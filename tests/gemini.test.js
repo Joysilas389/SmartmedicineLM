@@ -59,3 +59,34 @@ test('Gemini is selectable, switchable, auto-picked and a backup', () => {
   assert.deepEqual(resolveProvider(env, 'chat', { primary: 'gemini' }).chain.map((x) => x.id), ['gemini', 'anthropic']);
   assert.equal(getFastProvider({ GEMINI_API_KEY: 'g', FAST_PROVIDER: 'gemini', FAST_MODEL: 'gemini-lite' }).model, 'gemini-lite');
 });
+
+test('Gemini: thinking level is sent and sets a longer wait for the first word', async () => {
+  const low = createGeminiProvider({ GEMINI_API_KEY: 'k' });
+  assert.equal(low.firstByteMs, 25000);
+  assert.equal(createGeminiProvider({ GEMINI_API_KEY: 'k', GEMINI_THINKING: 'HIGH' }).firstByteMs, 60000);
+  assert.equal(createGeminiProvider({ GEMINI_API_KEY: 'k', GEMINI_THINKING: 'nonsense' }).firstByteMs, 25000);
+  const orig = globalThis.fetch;
+  let body;
+  globalThis.fetch = async (url, init) => {
+    body = JSON.parse(init.body);
+    return new Response('data: {"choices":[{"delta":{"content":"ok"}}]}\n\n', { status: 200 });
+  };
+  try {
+    await createGeminiProvider({ GEMINI_API_KEY: 'k', GEMINI_THINKING: 'medium' }).generate({ system: 's', messages: [{ role: 'user', content: 'q' }] });
+    assert.equal(body.reasoning_effort, 'medium');
+  } finally {
+    globalThis.fetch = orig;
+  }
+});
+
+test('A thinking provider in a chain is given its own first-word wait instead of 10 s', async () => {
+  const { withChain } = await import('../ai/providers/index.js');
+  const slow = {
+    id: 'gemini', name: 'Gemini', model: 'g', configured: true, supportsVision: true, firstByteMs: 2000,
+    stream: async () => new ReadableStream({ start(c) { setTimeout(() => { c.enqueue(new TextEncoder().encode('late')); c.close(); }, 300); } }),
+  };
+  const other = { id: 'anthropic', name: 'Claude', model: 'c', configured: true, supportsVision: true, stream: async () => new ReadableStream({ start(c) { c.enqueue(new TextEncoder().encode('backup')); c.close(); } }) };
+  const chain = withChain([slow, other], { onResult: () => {} });
+  assert.equal(await chain.generate({ messages: [{ role: 'user', content: 'q' }] }), 'late');
+  assert.equal(chain.servedBy, 'gemini');
+});

@@ -140,7 +140,7 @@ export function errorFromBody(status, text, providerName) {
  * model lists, POST once; if the API answers 400 naming one of these parameters,
  * drop or rename it, retry, and remember the adjustment for this model.
  */
-const OPTIONAL_PARAMS = ['temperature', 'top_p', 'top_k'];
+const OPTIONAL_PARAMS = ['temperature', 'top_p', 'top_k', 'reasoning_effort'];
 const adjustments = new Map(); // model -> { drop: Set, rename: Map }
 
 function applyAdjustments(body) {

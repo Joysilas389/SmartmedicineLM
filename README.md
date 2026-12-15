@@ -30,7 +30,7 @@ SmartMedicineLM teaches medicine from plain-English intuition to exact board ter
 |---|---|
 | `ANTHROPIC_API_KEY` | Claude API key (recommended; supports vision & optional web evidence) |
 | `DEEPSEEK_API_KEY` | DeepSeek API key |
-| `GEMINI_API_KEY`, `GEMINI_MODEL` | Google Gemini key (aistudio.google.com/apikey) and model name (default `gemini-3.8-flash`) |
+| `GEMINI_API_KEY`, `GEMINI_MODEL` | Google Gemini key (aistudio.google.com/apikey) and model name (default `gemini-4-neon`), `GEMINI_THINKING` (`none` / `low` / `medium` / `high`, default `low`) |
 | `OPENAI_API_KEY`, `OPENAI_BASE_URL`, `OPENAI_MODEL` | Any OpenAI-compatible provider |
 | `HF_TOKEN`, `HF_ENDPOINT_URL`, `HF_MODEL` | MedGemma on Hugging Face (see [docs/MEDGEMMA.md](docs/MEDGEMMA.md)) |
 | `MODEL_PROVIDER` / `MODEL_FALLBACK` | Primary provider (`anthropic`, `deepseek`, `gemini`, `openai`, `medgemma`, `demo`) and failover (`auto` / `none`) |

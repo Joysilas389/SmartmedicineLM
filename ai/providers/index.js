@@ -143,6 +143,8 @@ export function withChain(list, { onResult, firstByteTimeoutMs } = {}) {
                 ? firstByteTimeoutMs
                 : perProviderArgs.web
                 ? 12_000
+                : p.firstByteMs
+                ? p.firstByteMs
                 : hasBackup
                 ? 10_000
                 : 25_000;

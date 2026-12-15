@@ -41,7 +41,7 @@ export function createOpenAICompatibleProvider(env, opts = {}) {
     const res = await postWithFallback(
       `${baseUrl}/chat/completions`,
       headers(),
-      { model, stream: true, temperature, max_tokens: Math.min(maxTokens, maxOutput), messages: toOpenAI(system, messages) },
+      { model, stream: true, temperature, max_tokens: Math.min(maxTokens, maxOutput), ...(opts.reasoningEffort ? { reasoning_effort: opts.reasoningEffort } : {}), messages: toOpenAI(system, messages) },
       label,
       signal,
     );
@@ -66,6 +66,7 @@ export function createOpenAICompatibleProvider(env, opts = {}) {
     model,
     maxOutput,
     supportsVision,
+    ...(opts.firstByteMs ? { firstByteMs: opts.firstByteMs } : {}),
     configured: Boolean(apiKey || /localhost|127\.0\.0\.1/.test(baseUrl)),
     stream,
     vision: (args) => stream(args),

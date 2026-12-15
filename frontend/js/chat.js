@@ -1434,13 +1434,15 @@ async function appendMessage(m, { streaming = false } = {}) {
         <button class="btn-icon" data-action="print" type="button" aria-label="Print summary" title="Print a one-page summary"><i class="bi bi-printer"></i></button>
         <button class="btn-icon" data-action="report" type="button" aria-label="Report an error" title="Report an error in this answer"><i class="bi bi-flag"></i></button><button class="btn-icon" data-action="copy" type="button" aria-label="Copy response" title="Copy"><i class="bi bi-copy"></i></button></div>
       <div class="synapse-bar" aria-label="Active study tools">
-        <span class="synapse-bar-label"><i class="bi bi-diagram-3"></i> Study tools</span>
+        <button type="button" class="synapse-bar-label synapse-toggle" data-action="synapse-toggle" aria-expanded="false" title="Show or hide study tools"><i class="bi bi-diagram-3"></i> Study tools <i class="bi bi-chevron-down synapse-chev"></i></button>
+        <div class="synapse-pills" hidden>
         <button type="button" class="synapse-pill" data-action="synapse-reason" title="Walk through clinical reasoning: problem summary, pivot clue, differential rule-in/rule-out, and next clinical decision"><i class="bi bi-lightbulb"></i><span>Clinical reasoning</span></button>
         <button type="button" class="synapse-pill" data-action="synapse-flip" title="Change one clinical clue at a time to see how the diagnosis shifts"><i class="bi bi-shuffle"></i><span>Change 1 clue</span></button>
         <button type="button" class="synapse-pill" data-action="synapse-rewind" title="Start from the key lab or exam finding and trace backward to the root cause"><i class="bi bi-rewind"></i><span>Trace backward</span></button>
         <button type="button" class="synapse-pill" data-action="synapse-timelapse" title="Follow this patient before, during, untreated, and after treatment"><i class="bi bi-clock-history"></i><span>Disease timeline</span></button>
         <button type="button" class="synapse-pill" data-action="synapse-phantom" title="Given only the mechanism, predict the patient's presentation yourself"><i class="bi bi-person-bounding-box"></i><span>Build the case</span></button>
         <button type="button" class="synapse-pill" data-action="synapse-xray" title="Separate key diagnostic clues from planted exam distractors"><i class="bi bi-eyeglasses"></i><span>Distractor check</span></button>
+        </div>
       </div>`;
     setModeTag(el, m.mode);
     if (!streaming) {
@@ -1620,6 +1622,13 @@ async function onThreadClick(e) {
   if (d) return handleDiagramAction(d);
   const act = e.target.closest('[data-action]');
   if (!act) return;
+  if (act.dataset.action === 'synapse-toggle') {
+    const pills = act.parentElement.querySelector('.synapse-pills');
+    const open = act.getAttribute('aria-expanded') !== 'true';
+    act.setAttribute('aria-expanded', String(open));
+    if (pills) pills.hidden = !open;
+    return;
+  }
   if (act.dataset.action === 'copy') {
     const msg = await db.get('messages', act.closest('.msg').dataset.id);
     try {
