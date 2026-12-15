@@ -44,6 +44,7 @@ export function createOpenAICompatibleProvider(env, opts = {}) {
       { model, stream: true, temperature, max_tokens: Math.min(maxTokens, maxOutput), ...(opts.reasoningEffort ? { reasoning_effort: opts.reasoningEffort } : {}), messages: toOpenAI(system, messages) },
       label,
       signal,
+      opts.firstByteMs ? { timeoutMs: opts.firstByteMs } : undefined,
     );
     let wroteText = false;
     let refused = false;

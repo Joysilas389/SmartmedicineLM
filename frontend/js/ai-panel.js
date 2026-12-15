@@ -2,7 +2,7 @@
  * Owner dashboard → AI provider. Choose which AI everyone uses (Claude, DeepSeek, OpenAI or Gemini);
  * the others are automatic backups, so if the chosen one runs out of credit or fails,
  * learners are moved to the next without noticing. Shows each provider's health, and the
- * live balance where the provider publishes it (DeepSeek), and the models the key can use (Gemini).
+ * live balance where the provider publishes it (DeepSeek).
  */
 import { escapeHtml, toast } from './ui.js';
 
@@ -42,7 +42,6 @@ export async function renderAiPanel(box) {
           <span class="ai-main"><span><b>${escapeHtml(p.label)}</b>${p.model ? `<small class="text-body-secondary"> · ${escapeHtml(p.model)}</small>` : ''}</span>
             <span class="ai-status ${tone}"><i class="bi ${icon}"></i> ${escapeHtml(text)}</span>
             ${p.balance ? `<span class="ai-balance ${p.balance.amount < 2 ? 'low' : ''}"><i class="bi bi-wallet2"></i> Balance: ${escapeHtml(p.balance.amount.toFixed(2))} ${escapeHtml(p.balance.currency)}${p.balance.amount < 2 ? ' (top up soon)' : ''}</span>` : ''}
-            ${p.models?.length ? `<small class="text-body-secondary d-block">Models this key can use: ${p.models.map((m) => (m === p.model ? `<b>${escapeHtml(m)}</b>` : escapeHtml(m))).join(', ')}. To change, set <code>GEMINI_MODEL</code> in Vercel and redeploy.</small>` : ''}
             ${p.lastError && p.skipping ? `<small class="ai-error d-block"><b>Reason:</b> ${escapeHtml(p.lastError.slice(0, 300))}</small>` : p.lastError ? `<small class="text-body-secondary d-block">Last problem ${ago(p.lastErrorAt)}: ${escapeHtml(p.lastError.slice(0, 120))}</small>` : ''}
           </span>
           ${p.configured ? `<span class="ai-counts" title="Answers and failures recorded">${p.okCount ? `${p.okCount}✓` : ''}${p.errorCount ? ` ${p.errorCount}✗` : ''}</span>` : ''}

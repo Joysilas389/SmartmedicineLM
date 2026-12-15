@@ -18,7 +18,7 @@ export function rrf(lists, k = 60) {
 }
 
 const STOP = new Set(
-  'a an and are as at be been but by can could did do does for from had has have how i if in into is it its me my of on or our please should so tell than that the their them then there these they this to was we were what when where which while who why will with would you your about explain teach give show from zero absolute scratch review minute minutes quick test quiz know nothing understand simple simply like also more most very some any each other such only own same just now'.split(' ')
+  'a an and are as at be been but by can could did do does for from had has have how i if in into is it its me my of on or our please should so tell than that the their them then there these they this to was we were what when where which while who why will with would you your about explain teach give show from zero absolute scratch review minute minutes quick test quiz know nothing understand simple simply like also more most very some any each other such only own same just now medicine medical'.split(' ')
 );
 
 // Small, high-value synonym groups (layperson ↔ clinical ↔ abbreviation).
@@ -39,6 +39,7 @@ const SYNONYMS = [
   ['mi', 'myocardial infarction', 'infarct'],
   ['htn', 'hypertension'],
   ['dm', 'diabetes', 'diabetic'],
+  ['dka', 'ketoacidosis'],
   ['ecg', 'ekg', 'electrocardiogram'],
   ['pth', 'parathyroid'],
   ['adh', 'vasopressin', 'antidiuretic'],
@@ -153,7 +154,11 @@ export async function search(query, { docIds = null, k = 6, pinned = null, minSc
   if (semantic?.length) {
     const byId = new Map(scored.map((r) => [r.chunk.id, r]));
     // in strict mode only strong semantic matches may add passages the keyword gate rejected
-    const sem = strict ? semantic.filter((r) => byId.has(r.id) || isRelevant({ semantic: r.score }, { minCoverage })) : semantic;
+    const coverageOf = (id) => {
+      const tf = idx.docs.get(id)?.tf;
+      return tf ? distinctiveCoverage(base, (t) => [...synonymsOf.get(t)].some((x) => tf.has(x)), (t) => idx.df.get(t) || 0, idx.n) : 0;
+    };
+    const sem = strict ? semantic.filter((r) => byId.has(r.id) || isRelevant({ semantic: r.score, coverage: coverageOf(r.id) }, { minCoverage })) : semantic;
     const fused = rrf([scored.slice(0, 40).map((r) => r.chunk.id), sem.map((r) => r.id)]);
     ranked = fused
       .map(({ id, score }) => (byId.get(id) ? { ...byId.get(id), score } : idx.docs.get(id) ? { chunk: idx.docs.get(id).chunk, score } : null))

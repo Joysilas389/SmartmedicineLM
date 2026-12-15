@@ -25,5 +25,13 @@ export function distinctiveCoverage(terms, has, df, n, top = 8) {
   return ranked.reduce((s, x) => s + (has(x.t) ? x.w : 0), 0) / total;
 }
 
-/** The gate: enough distinctive coverage, or a strong semantic match. */
-export const isRelevant = ({ coverage = 0, semantic = 0 }, { minCoverage = 0.3, strongSemantic = 0.5 } = {}) => coverage >= minCoverage || semantic >= strongSemantic;
+/**
+ * The gate: enough distinctive coverage, or a strong semantic match that also shares at least one
+ * of the question's distinctive terms. The small in-browser embedding model does not know many
+ * abbreviations ("DKA"), so on its own it rates any medical-sounding page as "close"; only a
+ * near-paraphrase (veryStrongSemantic) may count without a shared term.
+ */
+export const isRelevant = (
+  { coverage = 0, semantic = 0 },
+  { minCoverage = 0.3, strongSemantic = 0.5, veryStrongSemantic = 0.7 } = {},
+) => coverage >= minCoverage || (semantic >= strongSemantic && coverage > 0) || semantic >= veryStrongSemantic;

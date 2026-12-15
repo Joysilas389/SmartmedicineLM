@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createGeminiProvider, GEMINI_DEFAULT_MODEL, _resetGeminiModelsCache } from '../ai/providers/gemini.js';
+import { createGeminiProvider, GEMINI_DEFAULT_MODEL } from '../ai/providers/gemini.js';
 import { getProvider, providerOrder, resolveProvider, getFastProvider, SWITCHABLE } from '../ai/providers/index.js';
 
 test('Gemini: OpenAI-compatible endpoint, reads images, model chosen by GEMINI_MODEL', async () => {
@@ -24,26 +24,6 @@ test('Gemini: OpenAI-compatible endpoint, reads images, model chosen by GEMINI_M
     assert.equal(sent.url, 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions');
     assert.equal(sent.headers.authorization, 'Bearer k');
     assert.equal(sent.body.model, GEMINI_DEFAULT_MODEL);
-  } finally {
-    globalThis.fetch = orig;
-  }
-});
-
-test('Gemini: listModels returns the chat model names the key can use, cached', async () => {
-  _resetGeminiModelsCache();
-  const orig = globalThis.fetch;
-  let calls = 0;
-  globalThis.fetch = async (url) => {
-    calls++;
-    assert.equal(url, 'https://generativelanguage.googleapis.com/v1beta/openai/models');
-    return Response.json({ data: [{ id: 'models/gemini-3.8-flash' }, { id: 'models/gemini-embedding-001' }, { id: 'models/gemini-3-pro' }, { id: 'models/imagen-4' }] });
-  };
-  try {
-    const p = createGeminiProvider({ GEMINI_API_KEY: 'k' });
-    assert.deepEqual(await p.listModels(), ['gemini-3-pro', 'gemini-3.8-flash']);
-    await p.listModels();
-    assert.equal(calls, 1);
-    assert.equal(await createGeminiProvider({}).listModels(), null);
   } finally {
     globalThis.fetch = orig;
   }

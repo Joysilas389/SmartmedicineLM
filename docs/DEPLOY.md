@@ -58,7 +58,7 @@ To stop re-typing the token: `git config --global credential.helper store` (it i
 Vercel → your project → **Settings → Environment Variables**:
 
 - `ANTHROPIC_API_KEY` = your key from console.anthropic.com
-- optional `GEMINI_API_KEY` = your key from aistudio.google.com/apikey, plus optional `GEMINI_MODEL` (default `gemini-4-neon`), `GEMINI_THINKING` (`none` / `low` / `medium` / `high`, default `low`). The key does not pick the version; `GEMINI_MODEL` does, and the Owner dashboard → AI provider lists the model names your key can use.
+- optional `GEMINI_API_KEY` = your key from aistudio.google.com/apikey, plus optional `GEMINI_MODEL` (default `gemini-4-neon`), `GEMINI_THINKING` (`none` / `low` / `medium` / `high`, default `low`). The key does not pick the version; `GEMINI_MODEL` does (model names are listed in AI Studio).
 - optional `APP_ACCESS_CODE` = any password (then enter it in the app's Settings page)
 - optional MedGemma (Google's medical model): `HF_TOKEN`, `HF_ENDPOINT_URL`, `MODEL_PROVIDER=medgemma`; full steps in `docs/MEDGEMMA.md`
 

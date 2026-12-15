@@ -18,7 +18,9 @@ test('a passage that only shares common words with the question is not relevant'
   assert.ok(covOn > 0.6, `on-topic coverage ${covOn}`);
   assert.equal(isRelevant({ coverage: covOff }), false);
   assert.equal(isRelevant({ coverage: covOn }), true);
-  assert.equal(isRelevant({ semantic: 0.62 }), true, 'a strong semantic match still counts');
+  assert.equal(isRelevant({ semantic: 0.62, coverage: 0.1 }), true, 'a strong semantic match that shares a key term still counts');
+  assert.equal(isRelevant({ semantic: 0.62 }), false, 'a semantic match sharing none of the key terms (e.g. "DKA" vs an iron guideline) does not');
+  assert.equal(isRelevant({ semantic: 0.75 }), true, 'a near-paraphrase still counts on its own');
   assert.equal(distinctiveCoverage([], () => true, () => 0, 10), 0);
 });
 
