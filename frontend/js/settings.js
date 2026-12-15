@@ -6,6 +6,7 @@ import { dataSectionHtml, dataAction } from './data-ui.js';
 import { EXAMS } from './exams.js';
 import { LEVELS } from './levels.js';
 import { formatUsd } from './cost.js';
+import { renderAiPanel } from './ai-panel.js';
 
 const ROTATIONS = [['none', 'No current rotation'], ['internal', 'Internal medicine'], ['surgery', 'Surgery'], ['pediatrics', 'Pediatrics'], ['obgyn', 'Obstetrics & gynecology'], ['psychiatry', 'Psychiatry'], ['emergency', 'Emergency medicine'], ['family', 'Family medicine'], ['neurology', 'Neurology']];
 import { state, saveSettings, resetSettings, POLICY_TOGGLES, isOwnerView } from './state.js';
@@ -115,6 +116,7 @@ export function renderSettings() {
       <h3><i class="bi bi-shield-lock me-1"></i>Owner controls <span class="admin-badge">Only you see this</span></h3>
       <p class="small text-body-secondary">The AI model, cost, search and teaching settings. Learners never see this section; they get sensible defaults.</p>
       ${providerBox()}
+      ${state.account?.user?.owner ? '<div class="settings-ai-box mt-3 mb-3" id="setAiBox"></div>' : ''}
       ${state.modelInfo?.accessCodeRequired ? row('setAccess', 'Access code', 'This deployment has no accounts, so it is protected by the code in APP_ACCESS_CODE.',
         `<input type="password" class="form-control form-control-sm" id="setAccess" value="${escapeHtml(s.accessCode)}" autocomplete="off">`) : ''}
       ${row('setTemp', `Temperature <span class="text-body-secondary" id="tempVal">${s.temperature}</span>`, 'Lower is more precise; higher is more varied. Newer models manage this themselves and ignore it.',
@@ -185,6 +187,8 @@ export function renderSettings() {
     </section>`;
 
   const on = (id, ev, fn) => $(`#${id}`)?.addEventListener(ev, fn);
+  // Owner with accounts: choose the AI everyone uses (Claude, DeepSeek, OpenAI or Gemini) right here.
+  if ($('#setAiBox')) renderAiPanel($('#setAiBox'));
   on('setAccess', 'change', (e) => saveSettings({ accessCode: e.target.value.trim() }));
   on('setTemp', 'input', (e) => {
     $('#tempVal').textContent = e.target.value;
