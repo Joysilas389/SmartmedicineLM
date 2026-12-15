@@ -335,7 +335,14 @@ function enhanceAnnotations(root, { final = false } = {}) {
 
   // Insert one compact bar (collapsible clue list + 1-tap Hide clues self-test toggle) after the last annotated block.
   const lastMark = marks[marks.length - 1];
-  const anchor = lastMark.closest('p, li, blockquote, ul, ol') || lastMark.parentElement;
+  let anchor = lastMark.closest('p, li, blockquote, ul, ol') || lastMark.parentElement;
+  // A clue inside a bullet list: put the bar after the whole (outermost) list, not inside it,
+  // so it gets the full width instead of being indented and squeezed.
+  let list = lastMark.closest('li') ? lastMark.closest('ul, ol') : null;
+  while (list && list.parentElement && list.parentElement !== root && list.parentElement.closest('ul, ol') && root.contains(list.parentElement.closest('ul, ol'))) {
+    list = list.parentElement.closest('ul, ol');
+  }
+  if (list && root.contains(list)) anchor = list;
   const bar = document.createElement('div');
   bar.className = 'ann-bar';
   const countLabel = marks.length === 1 ? '1 decoded clue' : `${marks.length} decoded clues`;
@@ -350,7 +357,7 @@ function enhanceAnnotations(root, { final = false } = {}) {
     })
     .join('');
   bar.innerHTML = `<details class="ann-summary">
-      <summary class="ann-summary-head"><i class="bi bi-highlighter"></i><span>Annotated clues · ${escapeHtml(countLabel)}</span><i class="bi bi-chevron-down ann-chev" aria-hidden="true"></i></summary>
+      <summary class="ann-summary-head" title="Annotated clues · ${escapeHtml(countLabel)}"><i class="bi bi-highlighter"></i><span>Annotated clues · ${marks.length}</span><i class="bi bi-chevron-down ann-chev" aria-hidden="true"></i></summary>
       <div class="ann-summary-list">${rowsHtml}</div>
     </details>
     <button type="button" class="ann-toggle" aria-pressed="false" title="Hide highlights to test yourself on the raw vignette"><i class="bi bi-eye-slash"></i><span>Hide clues</span></button>`;

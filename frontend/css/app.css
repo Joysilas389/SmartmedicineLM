@@ -965,33 +965,39 @@ mark.hl-annotated.is-open { box-shadow: 0 0 0 2px var(--sm-hema); }
 [data-bs-theme="dark"] .ann-pill.ann-pink { color: #fda4af; }
 [data-bs-theme="dark"] .ann-pill.ann-blue { color: #93c5fd; }
 .ann-bar {
-  display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px;
+  display: flex; flex-wrap: nowrap; align-items: flex-start; gap: 8px;
   margin: 8px 0 14px;
 }
 .ann-summary {
-  flex: 1 1 220px; min-width: 0;
-  padding: 7px 11px; border-radius: 10px;
+  flex: 1 1 auto; min-width: 0;
+  border-radius: 10px;
   background: var(--sm-panel); border: 1px solid var(--sm-rule);
 }
 .ann-summary-head {
   display: flex; align-items: center; gap: 7px; cursor: pointer; list-style: none;
-  font-size: .78rem; font-weight: 700; color: var(--sm-hema); user-select: none;
+  min-height: 40px; padding: 0 12px; white-space: nowrap;
+  font-size: .8rem; font-weight: 700; color: var(--sm-hema); user-select: none;
+  touch-action: manipulation; -webkit-tap-highlight-color: transparent;
 }
+.ann-summary-head > span { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .ann-summary-head::-webkit-details-marker { display: none; }
-.ann-chev { margin-left: auto; transition: transform .16s ease; }
+.ann-chev { margin-left: auto; flex: 0 0 auto; transition: transform .16s ease; }
 .ann-summary[open] .ann-chev { transform: rotate(180deg); }
-.ann-summary-list { display: grid; gap: 7px; margin-top: 8px; }
+.ann-summary-list { display: grid; gap: 7px; padding: 4px 12px 10px; }
 .ann-row { display: grid; gap: 4px; padding-top: 6px; border-top: 1px solid var(--sm-rule); font-size: .83rem; }
 .ann-row:first-child { border-top: 0; padding-top: 0; }
 .ann-row-text { color: var(--sm-muted); overflow-wrap: anywhere; }
 .ann-row-text b { color: var(--sm-ink); }
 .ann-toggle {
-  display: inline-flex; align-items: center; gap: 5px;
-  padding: 7px 11px; border-radius: 10px; font-size: .78rem; font-weight: 600;
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  min-height: 42px; padding: 0 14px; border-radius: 10px; font-size: .8rem; font-weight: 600; white-space: nowrap;
   background: var(--sm-panel); border: 1px solid var(--sm-rule); color: var(--sm-ink);
   cursor: pointer; flex: 0 0 auto;
+  touch-action: manipulation; -webkit-tap-highlight-color: transparent;
 }
 .ann-toggle:hover { border-color: var(--sm-hema); color: var(--sm-hema); }
+.ann-toggle[aria-pressed="true"] { background: var(--sm-hema-soft); border-color: var(--sm-hema); color: var(--sm-hema); }
+.ann-summary-head:active, .ann-toggle:active { opacity: .75; }
 @media print { .ann-toggle { display: none; } }
 /* clue highlights in a revealed question stem (not user highlights: no click-to-erase) */
 mark.qclue { background: var(--hl); color: inherit; padding: 0 2px; border-radius: 3px; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
