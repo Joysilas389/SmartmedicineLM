@@ -16,6 +16,7 @@ import { scheduleIndexing, invalidateVectors } from './embeddings.js';
 import { invalidateIndex } from './retrieval.js';
 import { initNav, updateNav } from './nav.js';
 import { initInstall } from './install.js';
+import { initPullRefresh } from './pull-refresh.js';
 import { initAmbientRecall } from './ambient-recall.js';
 import { navFor } from './nav-items.js';
 
@@ -353,6 +354,7 @@ async function boot() {
   initLibrary();
   initNav();
   initInstall();
+  initPullRefresh();
   initAmbientRecall();
   initViewer();
   initLearn();
