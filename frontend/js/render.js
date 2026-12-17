@@ -676,7 +676,7 @@ function enhanceCitations(root, sources) {
         b.className = s ? 'cite' : 'cite cite-invalid';
         b.textContent = tag.slice(1);
         b.dataset.tag = tag;
-        b.title = s ? `${s.docName}${s.page ? ', p. ' + s.page : ''}` : 'This citation does not match any retrieved source';
+        b.title = s ? `${s.docName}${s.page ? ', p. ' + (s.label || s.page) : ''}` : 'This citation does not match any retrieved source';
         b.setAttribute('aria-label', s ? `Source ${tag}: ${b.title}` : `Unverified citation ${tag}`);
         frag.appendChild(b);
       }

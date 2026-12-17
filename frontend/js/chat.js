@@ -1,3 +1,5 @@
+import { bookQuotes, bestSentence, recordTested } from './tested-notes.js';
+import { printedPage } from './page-labels.js';
 import { studyPages } from './study-pages.js';
 /* Chat workspace: history, composer, retrieval → teaching controller → streaming render. */
 import { state, saveSettings, POLICY_TOGGLES, isOwnerView } from './state.js';
@@ -901,11 +903,13 @@ async function runAssistant(chat, userMsg, images, pinned) {
             const vignette = userMsg.content.split(/\s+/).length >= 40;
             const hits = await search(query, { docIds: scope, k: vignette ? Math.max(s.retrievalK || 6, 8) : s.retrievalK, pinned, ...(vignette ? { minCoverage: 0.18 } : {}) });
             const titles = new Map(state.documents.map((d) => [d.id, d.title]));
+            const docOf = new Map(state.documents.map((d) => [d.id, d]));
             return hits.map((h, i) => ({
               tag: `S${i + 1}`,
               docId: h.chunk.docId,
               docName: titles.get(h.chunk.docId) || 'Document',
               page: h.chunk.page,
+              label: printedPage(docOf.get(h.chunk.docId), h.chunk.page),
               section: h.chunk.section || '',
               text: h.chunk.text,
             }));
@@ -1000,7 +1004,7 @@ async function runAssistant(chat, userMsg, images, pinned) {
     prerequisites: prereq,
     memoryEchoes: echoes.map(({ tag, chatTitle, concept, system, excerpt }) => ({ tag, chatTitle, concept, system, excerpt })),
     messages: [...history, { role: 'user', content: userMsg.content, images: images.map(({ mediaType, data }) => ({ mediaType, data })) }],
-    sources: sources.map(({ tag, docName, page, section, text }) => ({ tag, docName, page, section, text })),
+    sources: sources.map(({ tag, docName, page, label, section, text }) => ({ tag, docName, page: label || page, section, text })),
     controls: {
       mode: bookletMode ? 'booklet' : s.mode,
       booklet: bookletControls || undefined,
@@ -1230,7 +1234,7 @@ async function finishAnswer({ chat, node, aiMsg, text, sources, inputChars, outC
   const { citedTags } = await renderMessage(body, text, { final: true, sources, echoes: aiMsg.echoes || [], booklet: aiMsg.mode === 'booklet', spot: aiMsg.mode === 'spoterror' });
   const check = checkCitations(citedTags, sources);
   const used = sources.filter((s2) => check.valid.includes(s2.tag));
-  aiMsg.sources = (used.length ? used : sources).map(({ tag, docId, docName, page, section, text: t }) => ({ tag, docId, docName, page, section, snippet: t.slice(0, 280) }));
+  aiMsg.sources = (used.length ? used : sources).map(({ tag, docId, docName, page, label, section, text: t }) => ({ tag, docId, docName, page, label: label || page, section, snippet: t.slice(0, 280) }));
   aiMsg.sourcesCited = used.length > 0;
   aiMsg.invalidCitations = check.invalid;
   renderGroundingBadge(node, aiMsg);
@@ -1242,7 +1246,9 @@ async function finishAnswer({ chat, node, aiMsg, text, sources, inputChars, outC
   // Concept mapping: the answer names the concept it tested; find THAT in the learner's books (a short,
   // precise query, on the device, after the answer has arrived), so the pages to study are the concept's
   // pages rather than whatever shares words with the question stem.
+  aiMsg.conceptName = block?.concept || '';
   aiMsg.conceptPages = block?.concept ? await conceptPagesFor(block).catch(() => []) : [];
+  linkToBook(aiMsg, text, chat).catch((err) => console.warn('Could not mark the book', err));
   renderSources(node, aiMsg);
   if (block) {
     const concept = mergeLessonBlock(block);
@@ -1600,6 +1606,26 @@ function renderGroundingBadge(el, m) {
   }
 }
 
+/**
+ * Marks the book: the phrase the lesson quoted (📖) — or, failing that, the concept page's key
+ * sentence — is highlighted on the real PDF page with a "tested here" note linking back to this question.
+ */
+async function linkToBook(aiMsg, text, chat) {
+  const stem = (aiMsg.studyFor || '').replace(/\s+/g, ' ').trim();
+  if (!stem) return;
+  const test = { chatId: chat.id, msgId: aiMsg.id, concept: aiMsg.conceptName || '', stem: stem.slice(0, 240), at: Date.now() };
+  const marks = [];
+  for (const q of bookQuotes(text).slice(0, 3)) {
+    const doc = state.documents.find((d) => d.title === q.book) || state.documents.find((d) => (aiMsg.sources || []).some((s) => s.docId === d.id));
+    if (doc) marks.push({ docId: doc.id, page: q.page + (Number(doc.pageOffset) || 0), phrase: q.phrase });
+  }
+  if (!marks.length && aiMsg.conceptPages?.length) {
+    const p = aiMsg.conceptPages[0];
+    marks.push({ docId: p.docId, page: p.page, phrase: bestSentence(p.snippet, `${aiMsg.conceptName} ${stem}`.split(/\W+/)) });
+  }
+  for (const m of marks) await recordTested({ ...m, test });
+}
+
 /** The pages of the learner's ready books that cover an answer's concept (and its key links). */
 async function conceptPagesFor(block) {
   const ids = state.documents.filter((d) => d.status === 'ready').map((d) => d.id);
@@ -1608,7 +1634,8 @@ async function conceptPagesFor(block) {
   const query = [block.concept, ...links].join(' ').slice(0, 300);
   const hits = await search(query, { docIds: ids, k: 4 });
   const titles = new Map(state.documents.map((d) => [d.id, d.title]));
-  return hits.map((h) => ({ docId: h.chunk.docId, docName: titles.get(h.chunk.docId) || 'Document', page: h.chunk.page, section: h.chunk.section || '', snippet: h.chunk.text.slice(0, 280), concept: block.concept }));
+  const docOf = new Map(state.documents.map((d) => [d.id, d]));
+  return hits.map((h) => ({ docId: h.chunk.docId, docName: titles.get(h.chunk.docId) || 'Document', page: h.chunk.page, label: printedPage(docOf.get(h.chunk.docId), h.chunk.page), section: h.chunk.section || '', snippet: h.chunk.text.slice(0, 280), concept: block.concept }));
 }
 
 function renderSources(el, m) {
@@ -1617,12 +1644,17 @@ function renderSources(el, m) {
   const list = m.sources || [];
   let html = '';
   // Where to study: the exact pages of the learner's own book this answer drew on.
-  const pages = studyPages([...(m.conceptPages || []), ...list], `${m.studyFor || ''} ${m.concept || ''}`);
+  // When the answer named its concept, its pages are the ones to study (stem word-matches can mislead).
+  const conceptKnown = Array.isArray(m.conceptPages) && m.conceptName;
+  const pages = studyPages(conceptKnown ? m.conceptPages : [...(m.conceptPages || []), ...list], `${m.studyFor || ''} ${m.concept || ''}`);
+  const haveBooks = state.documents.some((d) => d.status === 'ready');
+  if (!pages.length && haveBooks && (conceptKnown || m.studyFor))
+    html += `<div class="study-pages"><div class="sp-title"><i class="bi bi-bookmark-x me-1"></i>Not in your books</div><div class="sp-none">No page in your uploaded books covers ${conceptKnown ? `<b>${escapeHtml(m.conceptName)}</b>` : 'this question'}. ${m.web ? 'The answer used reputable web sources instead.' : 'The answer is from general medical knowledge.'}</div></div>`;
   if (pages.length)
     html += `<div class="study-pages"><div class="sp-title"><i class="bi bi-bookmark-star me-1"></i>Study these pages in your book${m.conceptPages?.length ? ` <small>· ${escapeHtml(m.conceptPages[0].concept)}</small>` : ''}</div>${pages
       .map(
         (p) => `<button type="button" class="sp-page" data-study-doc="${escapeHtml(p.docId)}" data-page="${p.page}" data-find="${escapeHtml(p.find)}">
-          <span class="sp-where"><b>p. ${p.page}</b> · ${escapeHtml(p.docName)}${p.section ? ` · ${escapeHtml(p.section)}` : ''}</span>
+          <span class="sp-where"><b>p. ${p.label}</b> · ${escapeHtml(p.docName)}${p.section ? ` · ${escapeHtml(p.section)}` : ''}</span>
           <span class="sp-text">${p.html}</span><i class="bi bi-chevron-right"></i></button>`
       )
       .join('')}</div>`;
@@ -1633,7 +1665,7 @@ function renderSources(el, m) {
       <div class="collapse" id="${cid}"><ul class="sources-list">${list
         .map(
           (s) => `<li><button type="button" data-open-source="${s.docId}" data-page="${s.page || 1}" title="${escapeHtml(s.snippet || '')}">
-            <span class="tag">${s.tag}</span><span><span class="d-block">${escapeHtml(s.docName)}</span><span class="where">${s.page ? `Page ${s.page}` : ''}${s.section ? ` · ${escapeHtml(s.section)}` : ''}</span></span></button></li>`
+            <span class="tag">${s.tag}</span><span><span class="d-block">${escapeHtml(s.docName)}</span><span class="where">${s.page ? `Page ${s.label || s.page}` : ''}${s.section ? ` · ${escapeHtml(s.section)}` : ''}</span></span></button></li>`
         )
         .join('')}</ul></div>`;
   }

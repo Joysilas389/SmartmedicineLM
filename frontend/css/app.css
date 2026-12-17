@@ -913,7 +913,17 @@ body.has-banner .app-shell { height: auto; flex: 1; min-height: 0; padding-top: 
 .chat-more .btn-link { font-size: .8rem; color: var(--sm-muted); text-decoration: none; }
 
 /* reading highlighter */
-mark.hl { background: var(--hl); color: inherit; padding: 0 1px; border-radius: 3px; cursor: pointer; }
+/* Highlights: always dark ink on a light, solid marker colour, in light and night mode (never light text on yellow). */
+mark.hl { background: var(--hl); color: #10101a !important; padding: 0 2px; border-radius: 3px; cursor: pointer; }
+html.night mark.hl-yellow, [data-bs-theme="dark"] mark.hl-yellow { --hl: #ffe27a; }
+html.night mark.hl-green, [data-bs-theme="dark"] mark.hl-green { --hl: #9be8b3; }
+html.night mark.hl-blue, [data-bs-theme="dark"] mark.hl-blue { --hl: #b3dbfa; }
+html.night mark.hl-pink, [data-bs-theme="dark"] mark.hl-pink { --hl: #fbc2d6; }
+html.night mark.hl-purple, [data-bs-theme="dark"] mark.hl-purple { --hl: #d6cbf7; }
+/* Night mode: a solid light marker (a see-through marker stroke turns muddy on the dark page). */
+html.night mark.hl, [data-bs-theme="dark"] mark.hl { background: var(--hl) !important; }
+/* On a PDF page the printed words show through; the text layer's own letters stay invisible. */
+.textLayer mark.hl, html.night .textLayer mark.hl, [data-bs-theme="dark"] .textLayer mark.hl { color: transparent !important; padding: 0; background: rgba(255, 216, 77, .45) !important; }
 mark.hl-yellow { --hl: #ffd84d88; }
 mark.hl-green { --hl: #7ddc9a88; }
 mark.hl-blue { --hl: #8fc9f588; }
@@ -5110,6 +5120,43 @@ a.cite.cite-mem:hover { background: var(--sm-anchor); color: #fff; }
 .sp-page .sp-where { font-size: .82rem; color: var(--sm-muted); grid-column: 1; }
 .sp-page .sp-where b { color: var(--sm-ink); }
 .sp-page .sp-text { grid-column: 1; font-size: .86rem; line-height: 1.35; }
-.sp-page .sp-text mark { background: #fde68a; color: inherit; padding: 0 1px; border-radius: 2px; }
+.sp-page .sp-text mark { background: #fde68a; color: #1e1b2e; padding: 0 2px; border-radius: 3px; font-weight: 600; }
 .sp-page .bi-chevron-right { grid-column: 2; grid-row: 1 / span 2; color: var(--sm-muted); }
 .sp-title small { font-weight: 500; color: var(--sm-muted); }
+
+.sp-none { font-size: .86rem; color: var(--sm-ink); padding: 8px 10px; border-radius: 10px; background: var(--sm-paper); border: 1px dashed var(--sm-rule); }
+
+/* Tested here: notes beside the book page */
+.pdf-with-notes { position: relative; display: flex; flex-direction: column; align-items: center; gap: 12px; }
+.pdf-page { position: relative; }
+@media (min-width: 1000px) { .pdf-with-notes { flex-direction: row; align-items: flex-start; justify-content: center; } .tested-notes { position: sticky; top: 8px; width: 270px; flex: 0 0 270px; } }
+.tested-notes { width: min(100%, 560px); display: grid; gap: 8px; padding: 10px; border-radius: 14px; background: #fff8d6; border: 1px solid #f3d36b; color: #1e1b2e; box-shadow: 0 4px 14px rgba(20, 16, 50, .12); }
+.tn-title { font-weight: 800; font-size: .85rem; color: #8a5a00; }
+.tn-note { position: relative; display: grid; gap: 3px; cursor: pointer; padding-left: 34px !important; padding: 8px 10px; border-radius: 10px; background: #fffdf0; border: 1px solid #f0e2a6; color: #1e1b2e; text-decoration: none; font-size: .86rem; }
+.tn-note b { color: #3b2a7a; }
+.tn-phrase { background: #ffd84d; border-radius: 3px; padding: 0 2px; font-weight: 600; }
+.tn-stem { color: #4b4660; font-size: .82rem; }
+.tn-note small { color: #6d28d9; font-weight: 700; }
+
+.tn-num, .tn-pin { width: 20px; height: 20px; border-radius: 50%; background: #6d28d9; color: #fff; font-size: .72rem; font-weight: 800; display: grid; place-content: center; box-shadow: 0 2px 6px rgba(20,16,50,.3); }
+.tn-num { position: absolute; left: 8px; top: 9px; }
+.tn-pin { position: absolute; z-index: 3; border: 2px solid #fff; padding: 0; animation: tn-pop .35s ease-out; }
+.tn-open { color: #6d28d9; font-weight: 700; font-size: .8rem; text-decoration: none; }
+.tn-stem summary { cursor: pointer; color: #4b4660; }
+.tn-flash { outline: 3px solid #6d28d9; outline-offset: 2px; }
+.textLayer mark.hl-pulse { animation: hl-pulse .5s ease-in-out 3; }
+@keyframes hl-pulse { 50% { background: #f59e0b; box-shadow: 0 0 0 4px rgba(245,158,11,.35); } }
+@keyframes tn-pop { from { transform: scale(.4); opacity: 0; } }
+.tn-links { position: absolute; inset: 0; pointer-events: none; overflow: visible; }
+.tn-links path { fill: none; stroke: #6d28d9; stroke-width: 1.6; stroke-dasharray: 4 3; opacity: .75; }
+
+/* Full-screen reading */
+.reader-bar { display: none; }
+body.reading .topbar, body.reading #sidebar, body.reading .tab-bar, body.reading .page-tabs, body.reading .viewer-toolbar, body.reading .viewer-actions, body.reading .viewer-search, body.reading .thumbs { display: none !important; }
+body.reading #view-viewer { position: fixed; inset: 0; z-index: 1050; background: #2b2a33; display: flex; flex-direction: column; margin: 0; max-width: none; padding: env(safe-area-inset-top, 0) 0 0; }
+body.reading .viewer-body { flex: 1 1 auto; min-height: 0; display: block; }
+body.reading .stage { height: 100%; padding: 6px 0 70px; overflow: auto; background: #2b2a33; }
+body.reading .reader-bar { display: flex; position: fixed; z-index: 1060; left: 50%; bottom: calc(12px + env(safe-area-inset-bottom, 0)); transform: translateX(-50%); align-items: center; gap: 6px; padding: 6px 10px; border-radius: 99px; background: rgba(20, 16, 40, .78); color: #fff; backdrop-filter: blur(8px); box-shadow: 0 6px 20px rgba(0,0,0,.3); }
+body.reading .reader-bar .btn-icon { color: #fff; background: transparent; border: 0; width: 36px; height: 36px; border-radius: 50%; }
+body.reading .reader-bar #readerPage { font-size: .82rem; font-weight: 600; white-space: nowrap; text-align: center; padding: 0 4px; }
+body.reading .tested-notes { margin-bottom: 70px; }

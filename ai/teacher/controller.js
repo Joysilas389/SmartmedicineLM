@@ -347,7 +347,8 @@ export function buildTeachingRequest(body = {}) {
   if (imageTurn && mode !== 'image_quiz') staticParts.push(M.imageInstructions(imageKind));
   if (imageTurn) staticParts.push(M.IMAGE_SAFETY);
   staticParts.push(modeInstructions(mode, depth, policy, imageKind, exam));
-  if (mode === 'learn' || (mode === 'standard' && (depth === 'deep' || depth === 'comprehensive'))) staticParts.push(M.CONCEPTS);
+  // Every teaching answer names its concept: it maps the question to the pages of the learner's book.
+  if (['learn', 'standard', 'review', 'vignette', 'case', 'compare'].includes(mode)) staticParts.push(M.CONCEPTS);
 
   const temperature = clamp(Number(controls.temperature ?? 0.4), 0, 1);
   const maxTokens = maxTokensFor(mode, depth, controls.budgetBoost);

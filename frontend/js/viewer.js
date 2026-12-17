@@ -1,3 +1,4 @@
+import { testedOnPage } from './tested-notes.js';
 /* Document viewer (spec §10): thumbnails, navigation, zoom, search, selectable text, page actions. */
 import { examShort } from './exams.js';
 import { enableHighlighting } from './highlights.js';
@@ -27,6 +28,23 @@ export function initViewer() {
     if (!box.hidden) $('#viewerSearchInput').focus();
   });
   $('#viewerTextToggle').addEventListener('click', toggleText);
+  // Full-screen reading: the page fills the screen like any PDF reader, with pins and tested questions.
+  $('#viewerFull').addEventListener('click', () => setReading(true));
+  $('#readerExit').addEventListener('click', () => setReading(false));
+  $('#readerPrev').addEventListener('click', () => turn(-1));
+  $('#readerNext').addEventListener('click', () => turn(1));
+  document.addEventListener('fullscreenchange', () => {
+    if (!document.fullscreenElement && document.body.classList.contains('reading')) setReading(false);
+  });
+  document.addEventListener('keydown', (e) => {
+    if (!document.body.classList.contains('reading')) return;
+    if (e.key === 'Escape') setReading(false);
+    else if (e.key === 'ArrowRight' || e.key === 'PageDown') turn(1);
+    else if (e.key === 'ArrowLeft' || e.key === 'PageUp') turn(-1);
+  });
+  window.addEventListener('hashchange', () => {
+    if (!location.hash.startsWith('#/viewer') && document.body.classList.contains('reading')) setReading(false);
+  });
   $('#viewerSearchInput').addEventListener('input', debounce(runSearch, 220));
   $('#viewerResults').addEventListener('click', (e) => {
     const b = e.target.closest('[data-page]');
@@ -195,6 +213,102 @@ function showFind(find) {
   history.replaceState(null, '', `#/viewer/${cur.doc.id}/${cur.page}`);
 }
 
+/**
+ * "Tested here": each tested phrase on the page gets a numbered pin, and the question that tested it
+ * sits beside the page under the same number (joined by a line on wide screens). Tap a pin to jump to
+ * its question; tap a question to jump back to its phrase, which pulses.
+ */
+async function showTestedNotes(sheetEl, docId, page) {
+  const notes = await testedOnPage(docId, page).catch(() => []);
+  if (!notes.length || cur.page !== page) return;
+  const order = [...new Set(notes.map((n) => n.hlId))];
+  const numOf = (id) => order.indexOf(id) + 1;
+  const box = document.createElement('aside');
+  box.className = 'tested-notes';
+  box.innerHTML = `<div class="tn-title"><i class="bi bi-pin-angle-fill me-1"></i>Tested here</div>${notes
+    .map(
+      (n) => `<div class="tn-note" data-hl="${escapeHtml(n.hlId)}">
+        <span class="tn-num">${numOf(n.hlId)}</span>
+        ${n.concept ? `<b>${escapeHtml(n.concept)}</b>` : ''}
+        <span class="tn-phrase">“${escapeHtml(n.phrase.slice(0, 140))}”</span>
+        <details class="tn-stem"><summary>${escapeHtml(n.stem.slice(0, 120))}${n.stem.length > 120 ? '…' : ''}</summary>${escapeHtml(n.stem)}</details>
+        <a class="tn-open" href="#/chat/${encodeURIComponent(n.chatId)}?msg=${encodeURIComponent(n.msgId || '')}">Open the question <i class="bi bi-arrow-right"></i></a></div>`
+    )
+    .join('')}`;
+  const wrap = document.createElement('div');
+  wrap.className = 'pdf-with-notes';
+  sheetEl.replaceWith(wrap);
+  wrap.append(sheetEl, box);
+  // pins on the page, at the start of each highlighted phrase
+  const pins = new Map();
+  for (const id of order) {
+    const mark = sheetEl.querySelector(`mark.hl[data-hl-id="${CSS.escape(id)}"]`);
+    if (!mark) continue;
+    const r = mark.getBoundingClientRect();
+    const base = sheetEl.getBoundingClientRect();
+    const pin = document.createElement('button');
+    pin.type = 'button';
+    pin.className = 'tn-pin';
+    pin.textContent = numOf(id);
+    pin.setAttribute('aria-label', `Question ${numOf(id)} tested this phrase`);
+    pin.style.left = `${Math.max(0, r.left - base.left - 22)}px`;
+    pin.style.top = `${r.top - base.top + r.height / 2 - 10}px`;
+    pin.addEventListener('click', () => {
+      const note = box.querySelector(`.tn-note[data-hl="${CSS.escape(id)}"]`);
+      note?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      note?.classList.add('tn-flash');
+      setTimeout(() => note?.classList.remove('tn-flash'), 1400);
+    });
+    sheetEl.appendChild(pin);
+    pins.set(id, pin);
+  }
+  box.querySelectorAll('.tn-note').forEach((note) =>
+    note.addEventListener('click', (e) => {
+      if (e.target.closest('a, summary')) return;
+      const marks = sheetEl.querySelectorAll(`mark.hl[data-hl-id="${CSS.escape(note.dataset.hl)}"]`);
+      marks[0]?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      marks.forEach((m) => m.classList.add('hl-pulse'));
+      setTimeout(() => marks.forEach((m) => m.classList.remove('hl-pulse')), 1600);
+    })
+  );
+  drawLinks(wrap, sheetEl, box, pins);
+}
+
+/** On wide screens, a line joins each pin on the page to its question beside the page. */
+function drawLinks(wrap, sheetEl, box, pins) {
+  if (!matchMedia('(min-width: 1000px)').matches || !pins.size) return;
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.classList.add('tn-links');
+  const w = wrap.getBoundingClientRect();
+  svg.setAttribute('width', w.width);
+  svg.setAttribute('height', w.height);
+  for (const [id, pin] of pins) {
+    const note = box.querySelector(`.tn-note[data-hl="${CSS.escape(id)}"]`);
+    if (!note) continue;
+    const a = pin.getBoundingClientRect();
+    const b = note.getBoundingClientRect();
+    const x1 = a.right - w.left, y1 = a.top + a.height / 2 - w.top;
+    const x2 = b.left - w.left, y2 = b.top + 16 - w.top;
+    const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    path.setAttribute('d', `M${x1} ${y1} C${x1 + 60} ${y1}, ${x2 - 60} ${y2}, ${x2} ${y2}`);
+    svg.appendChild(path);
+  }
+  wrap.appendChild(svg);
+}
+
+/** Full-screen reading on or off (browser full screen where allowed; the app's own chrome hides either way). */
+function setReading(on) {
+  document.body.classList.toggle('reading', on);
+  try {
+    if (on && !document.fullscreenElement) document.documentElement.requestFullscreen?.({ navigationUI: 'hide' })?.catch?.(() => {});
+    if (!on && document.fullscreenElement) document.exitFullscreen?.().catch?.(() => {});
+  } catch { /* full screen not allowed here: the reading layout still applies */ }
+  // the page is redrawn for the new width
+  setTimeout(() => {
+    if (cur.pdf) renderPage();
+  }, 120);
+}
+
 function clamp(n, lo, hi) {
   return Math.min(hi, Math.max(lo, Number.isFinite(n) ? n : lo));
 }
@@ -230,8 +344,11 @@ function setZoom(z) {
 
 function updatePager() {
   $('#pgInput').value = cur.page;
+  const printedNow = cur.doc?.pageOffset ? cur.page - cur.doc.pageOffset : 0;
+  $('#readerPage').textContent = printedNow >= 1 ? `Book p. ${printedNow} · ${cur.page}/${cur.total}` : `${cur.page} / ${cur.total}`;
   $('#pgInput').max = cur.total;
-  $('#pgTotal').textContent = cur.total;
+  const printed = cur.doc?.pageOffset ? cur.page - cur.doc.pageOffset : 0;
+  $('#pgTotal').textContent = printed >= 1 ? `${cur.total} · book p. ${printed}` : cur.total;
   $('#pgPrev').disabled = cur.page <= 1;
   $('#pgNext').disabled = cur.page >= cur.total;
   $$('#thumbs .thumb').forEach((t) => t.classList.toggle('active', Number(t.dataset.page) === cur.page));
@@ -248,7 +365,10 @@ async function renderPage() {
   const page = await pdf.getPage(cur.page);
   const stage = $('#stage');
   const base = page.getViewport({ scale: 1 });
-  const avail = Math.max(200, stage.clientWidth - 32);
+  // On a wide screen, a page with questions tested on it leaves room for them beside it.
+  const wide = matchMedia('(min-width: 1000px)').matches;
+  const noteRoom = wide && (await testedOnPage(cur.doc.id, cur.page).catch(() => [])).length ? 300 : 0;
+  const avail = Math.max(200, stage.clientWidth - 32 - noteRoom);
   const scale = Math.min(avail / base.width, 2.2) * cur.zoom;
   const dpr = Math.min(window.devicePixelRatio || 1, 2.5);
   const vp = page.getViewport({ scale: scale * dpr });
@@ -284,7 +404,10 @@ async function renderPage() {
       layer.style.setProperty('--scale-factor', String(scale));
       const pdfjsLib = await loadPdfJs();
       await pdfjsLib.renderTextLayer({ textContentSource: page.streamTextContent(), container: layer, viewport }).promise;
-      if (shown === cur.page) enableHighlighting(layer, `pdf:${cur.doc.id}:${shown}`);
+      if (shown === cur.page) {
+        await enableHighlighting(layer, `pdf:${cur.doc.id}:${shown}`);
+        showTestedNotes(sheetEl, cur.doc.id, shown);
+      }
     } catch { /* no text layer (scanned page): the page still shows */ }
   } catch (err) {
     if (err?.name !== 'RenderingCancelledException') console.warn(err);

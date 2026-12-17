@@ -68,3 +68,41 @@ test('a turn that needs the web goes first to a provider that can search', async
   await chain.stream({ web: false, messages: [] });
   assert.deepEqual(used, ['deepseek:false']);
 });
+
+test('First Aid Greek letters are searchable words; every teaching answer names its concept', async () => {
+  const { tokenize } = await import('../frontend/js/retrieval.js');
+  assert.ok(tokenize('Interferon-γ release assay').includes(tokenize('gamma')[0]));
+  const { buildTeachingRequest } = await import('../ai/teacher/controller.js');
+  const q = 'A 58-year-old woman comes to the office. Her white blood cells are incubated with mycobacterial antigens and a large amount of interferon-gamma is detected. Which of the following cell types is most directly responsible for this finding?';
+  const t = buildTeachingRequest({ messages: [{ role: 'user', content: q }], controls: { mode: 'auto' } });
+  assert.equal(t.mode, 'vignette');
+  assert.match(JSON.stringify(t), /Knowledge graph block/);
+});
+
+test('printed page numbers: PDF page 279 is First Aid page 257', async () => {
+  const { inferPageOffset, printedPage } = await import('../frontend/js/page-labels.js');
+  const pages = [];
+  for (let p = 30; p < 80; p++) pages.push({ page: p, text: `PUBLIC HEALTH SCIENCES SECTION II ${p - 22} Some text with 3 drugs and 10 mg` });
+  pages.push({ page: 1, text: 'Cover' });
+  const off = inferPageOffset(pages);
+  assert.equal(off, 22);
+  assert.equal(printedPage({ pageOffset: off }, 279), 257);
+  assert.equal(printedPage({}, 12), 12);
+  assert.equal(inferPageOffset([{ page: 5, text: 'no numbers here' }]), 0);
+});
+
+test('tested here: book quotes parsed, phrase found in messy page text, best sentence chosen', async () => {
+  const { findPhrase, bookQuotes, bestSentence } = await import('../frontend/js/tested-notes.js');
+  const answer = 'Text.\n> 📖 **Your book, USMLE First Aid Step 1 2026 p. 180:** "Interferon-γ release assay (IGRA) — fewer false positives from BCG" [S1]\nMore.';
+  assert.deepEqual(bookQuotes(answer), [{ book: 'USMLE First Aid Step 1 2026', page: 180, phrase: 'Interferon-γ release assay (IGRA) — fewer false positives from BCG' }]);
+  const layer = 'TB tests  Interferon-γ   release assay (IGRA) —\nfewer false positives from BCG vaccination.';
+  const at = findPhrase(layer, 'Interferon-γ release assay (IGRA) — fewer false positives from BCG');
+  assert.ok(at && layer.slice(at.start, at.end).startsWith('Interferon-γ'));
+  assert.equal(findPhrase(layer, 'not on this page at all'), null);
+  assert.match(bestSentence('Renal stuff here today. IGRA measures interferon-gamma from sensitized T cells. Other.', ['interferon', 'gamma', 'sensitized']), /IGRA measures/);
+});
+
+test('a highlighted clue never shows the template word "clue:"', async () => {
+  const { parseHighlightContent } = await import('../frontend/js/booklet-pure.js');
+  assert.deepEqual(parseHighlightContent('clue:feels well, negative review of systems'), { text: 'feels well, negative review of systems', note: '' });
+});

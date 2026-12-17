@@ -58,9 +58,11 @@ function stem(w) {
     .replace(/(ation|ations)$/, 'ate');
 }
 
+const GREEK = { α: ' alpha ', β: ' beta ', γ: ' gamma ', δ: ' delta ', ε: ' epsilon ', κ: ' kappa ', λ: ' lambda ', μ: ' mu ', σ: ' sigma ', τ: ' tau ', ω: ' omega ' };
 export function tokenize(text) {
   return String(text)
     .toLowerCase()
+    .replace(/[αβγδεκλμστω]/g, (c) => GREEK[c])
     .normalize('NFKD')
     .replace(/[\u0300-\u036f]/g, '')
     .replace(/[^a-z0-9+\- ]+/g, ' ')
@@ -118,7 +120,26 @@ async function buildIndex() {
     total += toks.length;
   }
   index = { docs, df, n: docs.size, avgLen: total / Math.max(1, docs.size) };
+  rememberPageOffsets(chunks).catch(() => {});
   return index;
+}
+
+/** Reads each book's printed page numbering once and keeps it on the document. */
+async function rememberPageOffsets(chunks) {
+  const { inferPageOffset } = await import('./page-labels.js');
+  const { state } = await import('./state.js');
+  const byDoc = new Map();
+  for (const c of chunks) {
+    if (!byDoc.has(c.docId)) byDoc.set(c.docId, new Map());
+    const pages = byDoc.get(c.docId);
+    pages.set(c.page, `${pages.get(c.page) || ''} ${c.text}`);
+  }
+  for (const [docId, pages] of byDoc) {
+    const doc = state.documents?.find((d) => d.id === docId);
+    if (!doc || doc.pageOffset !== undefined || doc.fileType !== 'pdf') continue;
+    doc.pageOffset = inferPageOffset([...pages].map(([page, text]) => ({ page, text })));
+    await db.put('documents', doc);
+  }
 }
 
 /**
@@ -144,10 +165,12 @@ export async function search(query, { docIds = null, k = 6, pinned = null, minSc
           .filter((sn) => !/\b(does not|do not|denies|no (history|known|significant)|negative|unremarkable|feels well|is otherwise healthy|non-?contributory)\b/i.test(sn))
           .join(' ')
       : stem;
-  const base = [...new Set(tokenize(clueText))];
+  const SETTING = new Set(['volunteer', 'hospital', 'office', 'clinic', 'checkup', 'check', 'visit', 'come', 'comes', 'brought', 'emergency', 'department', 'work', 'job', 'starting', 'start', 'prior', 'routine', 'examination', 'physical', 'appointment', 'health', 'healthy', 'year', 'old', 'woman', 'man', 'boy', 'girl', 'patient', 'history', 'following', 'most', 'likely', 'responsible', 'finding', 'type', 'types', 'cell', 'cells'].map((w) => tokenize(w)[0]).filter(Boolean));
+  const allTokens = [...new Set(tokenize(clueText))];
+  const base = allTokens.length >= 18 ? allTokens.filter((t) => !SETTING.has(t)) : allTokens;
   // A pasted vignette has many rare words (setting, social history) no single page shares; judge
   // pages on a wider set of its distinctive terms with a lower bar, and let BM25 rank the clues.
-  const longQuery = base.length >= 18;
+  const longQuery = allTokens.length >= 18;
   const effMin = longQuery ? Math.min(minCoverage, 0.15) : minCoverage;
   const topTerms = longQuery ? 14 : 8;
   const qTokens = expand(base);

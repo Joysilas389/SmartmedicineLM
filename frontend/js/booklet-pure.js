@@ -8,7 +8,8 @@ export const HIGHLIGHT_COLORS = { y: 'yellow', g: 'green', p: 'pink', b: 'blue' 
 
 /** Splits "clue | inline annotation note" into { text, note }. Plain "clue" returns { text, note: '' }. */
 export function parseHighlightContent(raw = '') {
-  const s = String(raw || '');
+  // Models sometimes echo the template word ("clue:feels well"); it is never part of the clue.
+  const s = String(raw || '').replace(/^\s*clue\s*:\s*/i, '');
   const idx = s.indexOf('|');
   if (idx === -1) return { text: s.trim(), note: '' };
   const text = s.slice(0, idx).trim();
