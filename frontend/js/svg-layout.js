@@ -1758,5 +1758,68 @@ export function autoLabel(svg) {
     });
   }
   svg.appendChild(layer);
+  fitCanvas(svg);
   return items.length;
+}
+
+/**
+ * A soft contact shadow under the main still structures, so the plate reads with depth rather than
+ * as flat cut-outs. Moving actors are left alone (a filtered animation costs frames on phones), and
+ * at most 30 shapes get it, so drawing speed is unaffected.
+ */
+function addDepth(svg, canvas) {
+  if (svg.querySelector('#sm-depth')) return;
+  let defs = svg.querySelector('defs');
+  if (!defs) {
+    defs = document.createElementNS(SVG_NS, 'defs');
+    svg.insertBefore(defs, svg.firstChild);
+  }
+  // Light from the upper left: a soft specular sheen shapes each structure, plus a contact shadow.
+  const f = document.createElementNS(SVG_NS, 'filter');
+  for (const [k, v] of [['id', 'sm-depth'], ['x', '-15%'], ['y', '-15%'], ['width', '130%'], ['height', '140%'], ['color-interpolation-filters', 'sRGB']]) f.setAttribute(k, v);
+  f.innerHTML = `<feGaussianBlur in="SourceAlpha" stdDeviation="2.4" result="b"/>
+    <feSpecularLighting in="b" surfaceScale="3.2" specularConstant=".6" specularExponent="16" lighting-color="#ffffff" result="s"><feDistantLight azimuth="225" elevation="42"/></feSpecularLighting>
+    <feComposite in="s" in2="SourceAlpha" operator="in" result="si"/>
+    <feComposite in="SourceGraphic" in2="si" operator="arithmetic" k1="0" k2="1" k3=".55" k4="0" result="lit"/>
+    <feGaussianBlur in="SourceAlpha" stdDeviation="1.8" result="sb"/><feOffset in="sb" dx="0" dy="1.8" result="so"/>
+    <feComponentTransfer in="so" result="sh"><feFuncA type="linear" slope=".25"/></feComponentTransfer>
+    <feMerge><feMergeNode in="sh"/><feMergeNode in="lit"/></feMerge>`;
+  defs.appendChild(f);
+  const shapes = [...svg.querySelectorAll('rect, circle, ellipse, polygon, path')]
+    .filter((el) => !isHiddenSvgNode(el) && !el.closest('marker, defs, .sm-autolabels, [data-motion], .sm-motion-wrap, text') && !el.hasAttribute('filter'))
+    .filter((el) => {
+      const fill = (el.getAttribute('fill') ?? el.closest('[fill]')?.getAttribute('fill') ?? '').trim().toLowerCase();
+      if (!fill || fill === 'none' || fill === 'transparent') return false;
+      const b = userBox(svg, el);
+      return b && b.w * b.h > 120 && b.w * b.h < canvas * 0.3;
+    })
+    .slice(0, 30);
+  for (const el of shapes) el.setAttribute('filter', 'url(#sm-depth)');
+}
+
+/**
+ * Crops the canvas to what is drawn (art, words, labels) with a small margin, so empty bands do not
+ * shrink the drawing, and lays one paper-coloured backdrop under the whole canvas (the model's own
+ * background did not reach the label rails).
+ */
+function fitCanvas(svg) {
+  const vb = svg.viewBox.baseVal;
+  const canvas = vb.width * vb.height;
+  const boxes = [...svg.querySelectorAll('rect, circle, ellipse, polygon, path, polyline, line, text')]
+    .filter((el) => !isHiddenSvgNode(el) && !el.closest('marker, defs'))
+    .map((el) => userBox(svg, el))
+    .filter((b) => b && b.w * b.h < canvas * 0.85 && b.w > 0.5 && b.h > 0.5);
+  const all = unionBoxes(boxes);
+  if (!all) return;
+  const M = 16;
+  const x = Math.max(vb.x, all.x - M);
+  const y = Math.max(vb.y, all.y - M);
+  const w = Math.min(vb.x + vb.width, all.x + all.w + M) - x;
+  const h = Math.min(vb.y + vb.height, all.y + all.h + M) - y;
+  if (w > 40 && h > 40) svg.setAttribute('viewBox', `${x.toFixed(1)} ${y.toFixed(1)} ${w.toFixed(1)} ${h.toFixed(1)}`);
+  addDepth(svg, canvas);
+  const back = document.createElementNS(SVG_NS, 'rect');
+  for (const [a, v] of [['x', x], ['y', y], ['width', w], ['height', h], ['fill', '#faf9fd'], ['class', 'sm-canvas-back']]) back.setAttribute(a, v);
+  const first = [...svg.children].find((c) => !/^(title|desc|defs|metadata)$/i.test(c.nodeName));
+  svg.insertBefore(back, first || null);
 }
