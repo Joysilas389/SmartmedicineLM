@@ -5095,3 +5095,10 @@ a.cite.cite-mem:hover { background: var(--sm-anchor); color: #fff; }
 .chat-ecg .ecg-wrap svg { display: block; min-width: 640px; height: auto; }
 .chat-ecg figcaption { font-size: .8rem; color: var(--sm-muted); margin-top: 6px; }
 .chat-ecg figcaption span { opacity: .8; }
+
+/* Swipe down to refresh */
+.pull-refresh { position: fixed; top: calc(env(safe-area-inset-top, 0px) + 6px); left: 50%; z-index: 2000; width: 38px; height: 38px; border-radius: 50%; display: grid; place-content: center; background: var(--sm-paper); color: var(--sm-hema); box-shadow: 0 4px 14px rgba(20, 16, 50, .2); transform: translate(-50%, -60px); opacity: 0; pointer-events: none; transition: opacity .15s; }
+.pull-refresh.pulling { opacity: 1; transition: none; }
+.pull-refresh.ready { background: var(--sm-hema); color: #fff; }
+.pull-refresh.spinning i { animation: pr-spin .7s linear infinite; }
+@keyframes pr-spin { to { transform: rotate(360deg); } }
