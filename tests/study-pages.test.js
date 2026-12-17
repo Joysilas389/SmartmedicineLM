@@ -147,3 +147,11 @@ test('mechanism teaches from zero and web evidence is put in plain words', async
   assert.match(webInstructions(false), /own plain words/);
   assert.ok(all.length > 0);
 });
+
+import { HIGHLIGHT_RE } from '../frontend/js/booklet-pure.js';
+test('clue tags: tolerant prefixes, and a note naming the pivot wins over yellow', () => {
+  assert.equal(HIGHLIGHT_RE.exec('==G: son did fine | same vaccine, younger → decisive==')[1], 'G');
+  assert.equal(HIGHLIGHT_RE.exec('==green:son | x==')[1], 'green');
+  assert.equal(clueKindFromNote('son got the same vaccine but stayed well → isolates age as the only difference'), 'green');
+  assert.equal(clueKindFromNote('fever and cough → classic flu picture, does not explain why the vaccine failed'), 'pink');
+});

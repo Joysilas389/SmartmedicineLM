@@ -66,7 +66,14 @@ if (globalThis.window?.marked) {
             type: 'highlight',
             raw: m[0],
             // No colour prefix: read the clue's role from its note, so traps are pink and pivots green.
-            color: m[1] ? HIGHLIGHT_COLORS[m[1]] : note ? clueKindFromNote(note) : 'yellow',
+            // The prefix sets the colour; a plain or yellow clue whose note plainly calls it a trap or the
+            // decisive pivot is shown pink or green, so the reader still sees which clue matters.
+            color: (() => {
+              const given = m[1] ? HIGHLIGHT_COLORS[m[1].toLowerCase()] : '';
+              if (given && given !== 'yellow') return given;
+              const read = note ? clueKindFromNote(note) : 'yellow';
+              return read === 'blue' && given === 'yellow' ? 'yellow' : read;
+            })(),
             note,
             tokens: this.lexer.inlineTokens(text),
           };
