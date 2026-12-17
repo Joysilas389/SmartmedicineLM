@@ -31,3 +31,13 @@ test('crossing leaders are detected (labels then trade places)', async () => {
   assert.equal(segmentsCross({ x: 0, y: 0 }, { x: 10, y: 10 }, { x: 0, y: 10 }, { x: 10, y: 0 }), true);
   assert.equal(segmentsCross({ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 0, y: 5 }, { x: 10, y: 5 }), false);
 });
+
+test('auto labels: rail stacking keeps target order, never overlaps, stays on canvas; wrapping', async () => {
+  const { stackRail, wrapLabel } = await import('../frontend/js/svg-layout.js');
+  const ys = stackRail([{ ty: 100, h: 30 }, { ty: 105, h: 30 }, { ty: 400, h: 30 }, { ty: 395, h: 30 }], { yMin: 10, yMax: 410, gap: 10 });
+  const order = [0, 1, 3, 2]; // by target y
+  for (let k = 1; k < order.length; k++) assert.ok(ys[order[k]] >= ys[order[k - 1]] + 40, 'no overlap, target order kept');
+  assert.ok(Math.max(...ys) + 30 <= 410 && Math.min(...ys) >= 10, 'inside the canvas');
+  assert.deepEqual(wrapLabel('Glomerular basement membrane thickening', 22, 2), ['Glomerular basement', 'membrane thickening']);
+  assert.equal(wrapLabel('a b c d e f g h i j k l m n o p q r s t u v w x y z', 10, 2).length, 2);
+});
