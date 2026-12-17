@@ -1248,6 +1248,7 @@ async function finishAnswer({ chat, node, aiMsg, text, sources, inputChars, outC
   // pages rather than whatever shares words with the question stem.
   aiMsg.conceptName = block?.concept || '';
   aiMsg.conceptPages = block?.concept ? await conceptPagesFor(block).catch(() => []) : [];
+  renderGroundingBadge(node, aiMsg);
   linkToBook(aiMsg, text, chat).catch((err) => console.warn('Could not mark the book', err));
   renderSources(node, aiMsg);
   if (block) {
@@ -1599,6 +1600,11 @@ function renderGroundingBadge(el, m) {
     badge.className = 'grounding-tag grounding-web';
     badge.textContent = 'From the web (not your books)';
     badge.title = 'Your books did not cover this; it comes from reputable medical websites, listed under the answer.';
+  } else if (m.conceptPages?.length) {
+    const p = m.conceptPages[0];
+    badge.className = 'grounding-tag grounding-library';
+    badge.textContent = `In your book: ${p.docName} p. ${p.label} · explained from general knowledge`;
+    badge.title = 'Your book covers this concept on the pages listed under the answer; the explanation itself is from general medical knowledge.';
   } else {
     badge.className = 'grounding-tag grounding-general';
     badge.textContent = 'No source: general knowledge · verify';
@@ -1635,7 +1641,7 @@ async function conceptPagesFor(block) {
   const hits = await search(query, { docIds: ids, k: 4 });
   const titles = new Map(state.documents.map((d) => [d.id, d.title]));
   const docOf = new Map(state.documents.map((d) => [d.id, d]));
-  return hits.map((h) => ({ docId: h.chunk.docId, docName: titles.get(h.chunk.docId) || 'Document', page: h.chunk.page, label: printedPage(docOf.get(h.chunk.docId), h.chunk.page), section: h.chunk.section || '', snippet: h.chunk.text.slice(0, 280), concept: block.concept }));
+  return hits.map((h) => ({ docId: h.chunk.docId, docName: titles.get(h.chunk.docId) || 'Document', page: h.chunk.page, label: printedPage(docOf.get(h.chunk.docId), h.chunk.page), section: h.chunk.section || '', snippet: bestSentence(h.chunk.text, query.split(/[^\p{L}\p{N}+-]+/u)), concept: block.concept }));
 }
 
 function renderSources(el, m) {

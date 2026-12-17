@@ -106,3 +106,17 @@ test('a highlighted clue never shows the template word "clue:"', async () => {
   const { parseHighlightContent } = await import('../frontend/js/booklet-pure.js');
   assert.deepEqual(parseHighlightContent('clue:feels well, negative review of systems'), { text: 'feels well, negative review of systems', note: '' });
 });
+
+import { clueKindFromNote, cleanNote } from '../frontend/js/booklet-pure.js';
+test('clue colour comes from the note when the model gave no prefix', () => {
+  assert.equal(clueKindFromNote('daily pill → levothyroxine → incidental history, no bearing on the immune test'), 'pink');
+  assert.equal(clueKindFromNote('big spike → IFN-γ from Th1 → decisive pivot'), 'green');
+  assert.equal(clueKindFromNote('feels fine → asymptomatic → latent infection'), 'yellow');
+  assert.equal(cleanNote('**levothyroxine replacement** → x'), 'levothyroxine replacement → x');
+});
+
+import { bestSentence as bestS } from '../frontend/js/tested-notes.js';
+test('concept sentence is found through Greek letters, not figure labels', () => {
+  const page = 'Vertebrae (Pott disease) Spleen Adrenal gland. PPD ⊕ if current/past infection. Interferon-γ release assay (IGRA) has fewer false positives from BCG vaccination.';
+  assert.match(bestS(page, ['Interferon-gamma', 'release', 'assay', 'positive']), /^Interferon-γ release assay/);
+});

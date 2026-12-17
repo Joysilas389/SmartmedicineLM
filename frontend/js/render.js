@@ -8,7 +8,7 @@ import { escapeHtml } from './ui.js';
 import { validateMermaid } from './validators.js';
 import { repairSvgLayout, repairSvgContrast, classifyPinLabels } from './svg-layout.js';
 import { splitSentences, parseErrors, matchErrors, gradeSpot } from './spot-pure.js';
-import { HIGHLIGHT_RE, HIGHLIGHT_COLORS, parseHighlightContent, extractSvg, namespaceSvgIds, SVG_PURIFY, isExternalRef, parseRecall, isReferenceText, stripCitationMarks, normalizeMotion, parseDockFrom, ILLUSTRATION_SPEEDS, normalizeRole, normalizeModeTone, normalizeSpeed, looksCutOffMidSentence, detectDisjointSideBySideModes } from './booklet-pure.js';
+import { HIGHLIGHT_RE, HIGHLIGHT_COLORS, parseHighlightContent, clueKindFromNote, cleanNote, extractSvg, namespaceSvgIds, SVG_PURIFY, isExternalRef, parseRecall, isReferenceText, stripCitationMarks, normalizeMotion, parseDockFrom, ILLUSTRATION_SPEEDS, normalizeRole, normalizeModeTone, normalizeSpeed, looksCutOffMidSentence, detectDisjointSideBySideModes } from './booklet-pure.js';
 import { loadMermaid } from './lazy-lib.js';
 import { renderMedScene } from './medscene.js';
 import { replaceTexMath } from './math-text.js';
@@ -60,11 +60,13 @@ if (globalThis.window?.marked) {
         tokenizer(src) {
           const m = HIGHLIGHT_RE.exec(src);
           if (!m) return undefined;
-          const { text, note } = parseHighlightContent(m[2]);
+          const { text, note: rawNote } = parseHighlightContent(m[2]);
+          const note = cleanNote(rawNote);
           return {
             type: 'highlight',
             raw: m[0],
-            color: HIGHLIGHT_COLORS[m[1] || 'y'],
+            // No colour prefix: read the clue's role from its note, so traps are pink and pivots green.
+            color: m[1] ? HIGHLIGHT_COLORS[m[1]] : note ? clueKindFromNote(note) : 'yellow',
             note,
             tokens: this.lexer.inlineTokens(text),
           };
@@ -277,9 +279,34 @@ const ANN_META = {
  * Wires live Tap-to-Decode inline annotation cards + a collapsible clue summary & Hide-clues
  * self-test toggle whenever the model emits inline `==g:clue | note==` highlights.
  */
+/** Positions a clue card directly below the tapped mark's last line, inside the message. */
+function placeCard(card, mark, root) {
+  const rects = mark.getClientRects();
+  const r = rects[rects.length - 1] || mark.getBoundingClientRect();
+  const host = root.getBoundingClientRect();
+  const width = Math.min(host.width, 420);
+  card.style.width = `${width}px`;
+  card.style.top = `${r.bottom - host.top + 6}px`;
+  card.style.left = `${Math.max(0, Math.min(r.left - host.left, host.width - width))}px`;
+  const below = card.getBoundingClientRect().bottom - (window.innerHeight - 150);
+  if (below > 0) window.scrollBy({ top: below, behavior: 'smooth' });
+}
+
+/** A clue the model wrote right after the same words ("levothyroxine ==levothyroxine | …==") is shown once. */
+function dropRepeatedWords(mark) {
+  const prev = mark.previousSibling;
+  if (!prev || prev.nodeType !== 3) return;
+  const phrase = mark.textContent.trim();
+  if (phrase.length < 3) return;
+  const t = prev.nodeValue;
+  const at = t.toLowerCase().trimEnd().lastIndexOf(phrase.toLowerCase());
+  if (at >= 0 && t.slice(at + phrase.length).trim() === '') prev.nodeValue = t.slice(0, at);
+}
+
 function enhanceAnnotations(root, { final = false } = {}) {
   const marks = [...root.querySelectorAll('mark.hl-annotated[data-ann-note]')];
   if (!marks.length) return;
+  marks.forEach(dropRepeatedWords);
 
   const closeOpenCard = () => {
     root.querySelectorAll('.ann-card').forEach((c) => c.remove());
@@ -311,12 +338,21 @@ function enhanceAnnotations(root, { final = false } = {}) {
       e.stopPropagation();
       closeOpenCard();
     });
-    const hostBlock = mark.closest('p, li, blockquote, h1, h2, h3, h4, h5, h6') || mark.parentElement;
-    hostBlock.insertAdjacentElement('afterend', card);
+    // The card opens just under the tapped words (not after the whole paragraph).
+    root.classList.add('ann-host');
+    root.appendChild(card);
+    placeCard(card, mark, root);
     mark.classList.add('is-open');
     mark.setAttribute('aria-expanded', 'true');
   };
 
+  if (!root._annOutside) {
+    root._annOutside = true;
+    // Tapping anywhere else closes the clue card.
+    document.addEventListener('click', (e) => {
+      if (!e.target.closest('.ann-card, mark.hl-annotated')) root.querySelectorAll('.ann-card').forEach((c) => c.remove()), root.querySelectorAll('mark.is-open').forEach((m) => m.classList.remove('is-open'));
+    });
+  }
   for (const mark of marks) {
     mark.addEventListener('click', (e) => {
       if (root.classList.contains('clues-hidden')) return;

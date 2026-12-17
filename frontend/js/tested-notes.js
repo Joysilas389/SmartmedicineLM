@@ -6,6 +6,8 @@
  */
 import { db } from './store.js';
 
+const GREEK = { α: 'alpha', β: 'beta', γ: 'gamma', δ: 'delta', κ: 'kappa', μ: 'mu', τ: 'tau' };
+const fold = (s) => String(s || '').toLowerCase().replace(/[αβγδκμτ]/g, (c) => GREEK[c]).replace(/\s+/g, ' ').trim();
 const norm = (s) => String(s || '').toLowerCase().replace(/\s+/g, ' ').trim();
 
 /**
@@ -44,13 +46,13 @@ export function findPhrase(text = '', phrase = '') {
 
 /** The sentence of a passage that carries the most of the concept's words (for pages without a quote). */
 export function bestSentence(text = '', terms = []) {
-  const want = terms.map(norm).filter((t) => t.length >= 4);
+  const want = terms.map(fold).filter((t) => t.length >= 4);
   let best = '';
   let score = -1;
   for (const s of String(text).split(/(?<=[.;:])\s+|\n+/)) {
     const t = s.trim();
     if (t.length < 12 || t.length > 220) continue;
-    const n = want.filter((w) => norm(t).includes(w)).length;
+    const n = want.filter((w) => fold(t).includes(w)).length;
     if (n > score) [best, score] = [t, n];
   }
   return best || String(text).trim().slice(0, 160);
