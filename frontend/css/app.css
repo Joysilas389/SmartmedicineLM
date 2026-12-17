@@ -920,8 +920,10 @@ html.night mark.hl-green, [data-bs-theme="dark"] mark.hl-green { --hl: #9be8b3; 
 html.night mark.hl-blue, [data-bs-theme="dark"] mark.hl-blue { --hl: #b3dbfa; }
 html.night mark.hl-pink, [data-bs-theme="dark"] mark.hl-pink { --hl: #fbc2d6; }
 html.night mark.hl-purple, [data-bs-theme="dark"] mark.hl-purple { --hl: #d6cbf7; }
+/* Night mode: a solid light marker (a see-through marker stroke turns muddy on the dark page). */
+html.night mark.hl, [data-bs-theme="dark"] mark.hl { background: var(--hl) !important; }
 /* On a PDF page the printed words show through; the text layer's own letters stay invisible. */
-.textLayer mark.hl { color: transparent !important; padding: 0; }
+.textLayer mark.hl, html.night .textLayer mark.hl, [data-bs-theme="dark"] .textLayer mark.hl { color: transparent !important; padding: 0; background: rgba(255, 216, 77, .45) !important; }
 mark.hl-yellow { --hl: #ffd84d88; }
 mark.hl-green { --hl: #7ddc9a88; }
 mark.hl-blue { --hl: #8fc9f588; }
