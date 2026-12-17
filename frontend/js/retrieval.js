@@ -106,7 +106,10 @@ async function buildIndex() {
   const docs = new Map();
   const df = new Map();
   let total = 0;
+  let k = 0;
   for (const c of chunks) {
+    // Hand the phone back every few hundred passages so building a big book's index never freezes the screen.
+    if (++k % 250 === 0) await new Promise((r) => setTimeout(r, 0));
     const toks = tokenize(`${c.section || ''} ${c.text}`);
     const tf = new Map();
     for (const t of toks) tf.set(t, (tf.get(t) || 0) + 1);
