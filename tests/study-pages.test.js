@@ -26,3 +26,12 @@ test('large review books are accepted (kept on the device)', () => {
   assert.equal(validateFile(big).ok, true);
   assert.match(validateFile({ ...big, size: 1100 * 1024 * 1024 }).error, /1 GB/);
 });
+
+test('vignette retrieval: words the library never uses do not block a matching page', async () => {
+  const { distinctiveCoverage } = await import('../frontend/js/retrieval-pure.js');
+  const df = { interferon: 3, gamma: 9, mycobacterial: 4, lymphocytes: 20, volunteer: 0, checkup: 0, incubated: 0, levothyroxine: 2 };
+  const page = new Set(['interferon', 'gamma', 'mycobacterial', 'lymphocytes']);
+  const terms = ['volunteer', 'checkup', 'incubated', 'interferon', 'gamma', 'mycobacterial', 'lymphocytes', 'levothyroxine'];
+  const cov = distinctiveCoverage(terms, (t) => page.has(t), (t) => df[t] || 0, 3000);
+  assert.ok(cov > 0.6, `coverage ${cov}`);
+});

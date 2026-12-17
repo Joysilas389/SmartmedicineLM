@@ -13,7 +13,7 @@ import { repairStoredText } from './ingestion.js';
 import { initAccount, renderAccountPill, earlyAuthScreen, restoreAccount } from './account.js';
 import { initLocalFiles, renderBackupPill } from './data-ui.js';
 import { scheduleIndexing, invalidateVectors } from './embeddings.js';
-import { invalidateIndex } from './retrieval.js';
+import { invalidateIndex, warmIndex } from './retrieval.js';
 import { initNav, updateNav } from './nav.js';
 import { initInstall } from './install.js';
 import { initPullRefresh } from './pull-refresh.js';
@@ -355,6 +355,7 @@ async function boot() {
   initNav();
   initInstall();
   initPullRefresh();
+  warmIndex(); // the library search index is ready before the first question
   initAmbientRecall();
   initViewer();
   initLearn();

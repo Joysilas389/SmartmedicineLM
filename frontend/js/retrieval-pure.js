@@ -19,7 +19,9 @@ export const idfOf = (n, df) => Math.log(1 + (n - (df || 0) + 0.5) / ((df || 0) 
  *   top: how many of the rarest question terms define "distinctive"
  */
 export function distinctiveCoverage(terms, has, df, n, top = 8) {
-  const ranked = [...new Set(terms)].map((t) => ({ t, w: idfOf(n, df(t)) })).sort((a, b) => b.w - a.w).slice(0, top);
+  // A word the library never uses ("volunteer", "checkup") cannot be matched and says nothing about
+  // which page fits; only words that occur somewhere in the library count toward coverage.
+  const ranked = [...new Set(terms)].filter((t) => df(t) > 0).map((t) => ({ t, w: idfOf(n, df(t)) })).sort((a, b) => b.w - a.w).slice(0, top);
   const total = ranked.reduce((s, x) => s + x.w, 0);
   if (!total) return 0;
   return ranked.reduce((s, x) => s + (has(x.t) ? x.w : 0), 0) / total;
