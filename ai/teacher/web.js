@@ -67,8 +67,10 @@ export function wantsWeb(controls = {}, knowledgeMode = 'hybrid', sources = [], 
   if (mode === 'recall' || mode === 'spoterror') return false;
   // Foundational concept teaching ("from absolute zero", case breakdowns, comparisons, reviews)
   // answers much faster and avoids web_search pause_turn stalls unless current guidelines/dosing are asked.
+  // Nothing in the learner's books: always look at reputable web sources rather than answer from memory.
+  if (!sources.length) return true;
   if (FAST_FOUNDATIONAL_MODES.has(mode) && !VOLATILE_CLINICAL_RE.test(String(queryText || ''))) return false;
-  return !sources.length;
+  return false;
 }
 
 /** Added to the system prompt only when the provider can actually search. */

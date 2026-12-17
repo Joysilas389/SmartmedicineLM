@@ -197,7 +197,8 @@ test('Speed performance: foundational learn skips slow web search unless guideli
   const { EMPTY_MARK, streamToString } = await import('../ai/providers/base.js');
 
   // Foundational "from absolute zero" skips slow web search in fallback mode
-  assert.equal(wantsWeb({}, 'hybrid', [], 'learn', 'Teach me Acute coronary syndrome & ECG from absolute zero.'), false);
+  assert.equal(wantsWeb({}, 'hybrid', [], 'learn', 'Teach me Acute coronary syndrome & ECG from absolute zero.'), true); // books have nothing: reputable web, not memory
+  assert.equal(wantsWeb({}, 'hybrid', [{ tag: 'S1' }], 'learn', 'Teach me Acute coronary syndrome & ECG from absolute zero.'), false); // books cover it: no web pause
   // Explicit guideline/latest request or webMode=always still uses web search
   assert.equal(wantsWeb({}, 'hybrid', [], 'learn', 'What are the latest 2026 ACC/AHA guidelines for acute coronary syndrome?'), true);
   assert.equal(wantsWeb({ webMode: 'always' }, 'hybrid', [], 'learn', 'Teach me Acute coronary syndrome & ECG from absolute zero.'), true);

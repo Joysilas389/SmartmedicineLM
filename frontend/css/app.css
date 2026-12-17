@@ -5112,3 +5112,4 @@ a.cite.cite-mem:hover { background: var(--sm-anchor); color: #fff; }
 .sp-page .sp-text { grid-column: 1; font-size: .86rem; line-height: 1.35; }
 .sp-page .sp-text mark { background: #fde68a; color: inherit; padding: 0 1px; border-radius: 2px; }
 .sp-page .bi-chevron-right { grid-column: 2; grid-row: 1 / span 2; color: var(--sm-muted); }
+.sp-title small { font-weight: 500; color: var(--sm-muted); }

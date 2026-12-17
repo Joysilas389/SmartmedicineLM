@@ -106,7 +106,10 @@ async function buildIndex() {
   const docs = new Map();
   const df = new Map();
   let total = 0;
+  let k = 0;
   for (const c of chunks) {
+    // Hand the phone back every few hundred passages so building a big book's index never freezes the screen.
+    if (++k % 250 === 0) await new Promise((r) => setTimeout(r, 0));
     const toks = tokenize(`${c.section || ''} ${c.text}`);
     const tf = new Map();
     for (const t of toks) tf.set(t, (tf.get(t) || 0) + 1);
@@ -131,7 +134,22 @@ async function buildIndex() {
 export async function search(query, { docIds = null, k = 6, pinned = null, minScore = 1.2, strict = true, minCoverage = 0.3 } = {}) {
   const idx = index || (warming && (await warming)) || (await buildIndex());
   const allowed = docIds && docIds.length ? new Set(docIds) : null;
-  const base = [...new Set(tokenize(query))];
+  // In a long vignette, sentences that only rule things out ("does not use tobacco", "review of
+  // systems is negative") say nothing about which page to study: leave them out of the search.
+  const stem = String(query);
+  const clueText =
+    stem.split(/\s+/).length > 60
+      ? stem
+          .split(/(?<=[.!?])\s+/)
+          .filter((sn) => !/\b(does not|do not|denies|no (history|known|significant)|negative|unremarkable|feels well|is otherwise healthy|non-?contributory)\b/i.test(sn))
+          .join(' ')
+      : stem;
+  const base = [...new Set(tokenize(clueText))];
+  // A pasted vignette has many rare words (setting, social history) no single page shares; judge
+  // pages on a wider set of its distinctive terms with a lower bar, and let BM25 rank the clues.
+  const longQuery = base.length >= 18;
+  const effMin = longQuery ? Math.min(minCoverage, 0.15) : minCoverage;
+  const topTerms = longQuery ? 14 : 8;
   const qTokens = expand(base);
   // synonyms count as the term they expand (a passage saying "renal" covers "kidney")
   const synonymsOf = new Map(base.map((t) => [t, new Set(expand([t]))]));
@@ -157,24 +175,31 @@ export async function search(query, { docIds = null, k = 6, pinned = null, minSc
       if (qTokens.some((q) => sec.has(q))) score *= 1.25;
     }
     if (score < minScore) continue;
-    const coverage = distinctiveCoverage(base, (t) => [...synonymsOf.get(t)].some((x) => tf.has(x)), (t) => idx.df.get(t) || 0, idx.n);
-    if (strict && !isRelevant({ coverage }, { minCoverage })) continue;
+    const coverage = distinctiveCoverage(base, (t) => [...synonymsOf.get(t)].some((x) => tf.has(x)), (t) => idx.df.get(t) || 0, idx.n, topTerms);
+    if (strict && !isRelevant({ coverage }, { minCoverage: effMin })) continue;
     scored.push({ chunk, score, coverage });
   }
 
   scored.sort((a, b2) => b2.score - a.score);
+  // For a vignette, pages that only share the setting or social history (tobacco, hospital) score far
+  // below the page with the clinical clues: keep the pages close to the best one.
+  if (longQuery && scored.length) {
+    const best = scored[0].score;
+    for (let i = scored.length - 1; i >= 0; i--) if (scored[i].score < best * 0.5) scored.splice(i, 1);
+  }
 
   // Semantic signal: fuse the BM25 ranking with the vector ranking.
   let ranked = scored;
-  const semantic = await vectorSearch(query, { docIds, k: 40 }).catch(() => null);
+  // The on-device embedding model may still be loading: never let it hold up the answer.
+  const semantic = await Promise.race([vectorSearch(query, { docIds, k: 40 }).catch(() => null), new Promise((r) => setTimeout(() => r(null), 1500))]);
   if (semantic?.length) {
     const byId = new Map(scored.map((r) => [r.chunk.id, r]));
     // in strict mode only strong semantic matches may add passages the keyword gate rejected
     const coverageOf = (id) => {
       const tf = idx.docs.get(id)?.tf;
-      return tf ? distinctiveCoverage(base, (t) => [...synonymsOf.get(t)].some((x) => tf.has(x)), (t) => idx.df.get(t) || 0, idx.n) : 0;
+      return tf ? distinctiveCoverage(base, (t) => [...synonymsOf.get(t)].some((x) => tf.has(x)), (t) => idx.df.get(t) || 0, idx.n, topTerms) : 0;
     };
-    const sem = strict ? semantic.filter((r) => byId.has(r.id) || isRelevant({ semantic: r.score, coverage: coverageOf(r.id) }, { minCoverage })) : semantic;
+    const sem = strict ? semantic.filter((r) => byId.has(r.id) || isRelevant({ semantic: r.score, coverage: coverageOf(r.id) }, { minCoverage: effMin })) : semantic;
     const fused = rrf([scored.slice(0, 40).map((r) => r.chunk.id), sem.map((r) => r.id)]);
     ranked = fused
       .map(({ id, score }) => (byId.get(id) ? { ...byId.get(id), score } : idx.docs.get(id) ? { chunk: idx.docs.get(id).chunk, score } : null))

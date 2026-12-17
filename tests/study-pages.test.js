@@ -35,3 +35,36 @@ test('vignette retrieval: words the library never uses do not block a matching p
   const cov = distinctiveCoverage(terms, (t) => page.has(t), (t) => df[t] || 0, 3000);
   assert.ok(cov > 0.6, `coverage ${cov}`);
 });
+
+test('a pasted vignette is routed to the case breakdown even when it says "review of systems"', async () => {
+  const { detectIntent } = await import('../ai/teacher/controller.js');
+  const stem = 'A 58-year-old woman comes to the office for a health checkup. She has hypothyroidism. Review of systems is negative. Her white blood cells are incubated with mycobacterial antigens and a large amount of interferon-gamma is detected. Which of the following cell types is most directly responsible? A. B lymphocytes B. Monocytes C. Neutrophils D. T lymphocytes';
+  assert.equal(detectIntent(stem), 'vignette');
+  assert.equal(detectIntent('Give me a quick review of nephritic syndrome'), 'review');
+});
+
+test('a vignette overrides a selected general mode such as Review', async () => {
+  const { resolveMode } = await import('../ai/teacher/controller.js');
+  const stem = 'A 30-year-old man presents with fever and a new murmur. Blood cultures grow gram-positive cocci. Which of the following is the most likely organism? A. X B. Y C. Z';
+  assert.equal(resolveMode({ mode: 'review' }, stem), 'vignette');
+  assert.equal(resolveMode({ mode: 'recall' }, stem), 'recall');
+});
+
+test('pasted vignettes are recognised even with copied special hyphens and spaces', async () => {
+  const { resolveMode } = await import('../ai/teacher/controller.js');
+  const q = 'A 58\u2011year\u2011old woman comes to the office for a health checkup.\u00a0She takes levothyroxine and feels well. Her white blood cells are incubated with mycobacterial antigens and interferon-gamma is detected. Which of the following cell types is most directly responsible?';
+  assert.equal(resolveMode({ mode: 'review' }, q), 'vignette');
+});
+
+test('a turn that needs the web goes first to a provider that can search', async () => {
+  const { withChain } = await import('../ai/providers/index.js');
+  const used = [];
+  const mk = (id, web) => ({ id, name: id, supportsWeb: web, async stream(a) { used.push(`${id}:${a.web}`); return new ReadableStream({ start(c) { c.enqueue('x'); c.close(); } }); } });
+  const chain = withChain([mk('deepseek', false), mk('anthropic', true)], { onResult: () => {} });
+  assert.equal(chain.supportsWeb, true);
+  await chain.stream({ web: true, messages: [] });
+  assert.deepEqual(used, ['anthropic:true']);
+  used.length = 0;
+  await chain.stream({ web: false, messages: [] });
+  assert.deepEqual(used, ['deepseek:false']);
+});

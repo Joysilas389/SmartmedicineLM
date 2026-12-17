@@ -126,13 +126,16 @@ export function withChain(list, { onResult, firstByteTimeoutMs } = {}) {
     fallback: list[1] ? { id: list[1].id, name: list[1].name, model: list[1].model } : undefined,
     fallbackProvider: list.find((p, i) => i > 0 && p.supportsVision),
     hasVision: list.some((p) => p.supportsVision),
+    supportsWeb: list.some((p) => p.supportsWeb),
     servedBy: first.id,
     async stream(args) {
       let lastErr;
-      for (let i = 0; i < list.length; i++) {
-        const p = list[i];
+      // A turn that needs reputable web sources goes first to a provider that can search the web.
+      const ordered = args?.web ? [...list.filter((p) => p.supportsWeb), ...list.filter((p) => !p.supportsWeb)] : list;
+      for (let i = 0; i < ordered.length; i++) {
+        const p = ordered[i];
         if (args?.messages?.at?.(-1)?.images?.length && !p.supportsVision) continue; // a text-only model cannot read the image
-        const hasBackup = i < list.length - 1;
+        const hasBackup = i < ordered.length - 1;
         const wantWeb = Boolean(args?.web && p.supportsWeb);
         const attempts = wantWeb ? [{ ...args, web: true }, { ...args, web: false }] : [{ ...args, web: false }];
         for (const perProviderArgs of attempts) {

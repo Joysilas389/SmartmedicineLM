@@ -38,6 +38,8 @@ export const SOURCE_LOCKED_MESSAGE =
  * options, long enough to be a real stem. It gets the annotated case breakdown.
  */
 export function isPastedVignette(t = '') {
+  // Text copied from question banks uses non-breaking hyphens and spaces ("58‑year‑old").
+  t = String(t).replace(/[\u2010-\u2015\u2212]/g, '-').replace(/[\u00a0\u2000-\u200b\u202f]/g, ' ').replace(/\s+/g, ' ').toLowerCase();
   const words = t.split(' ').filter(Boolean).length;
   if (words < 20) return false;
   if (/\b(give me|write|make|create|generate|simulate) (me )?(a|an|another|some|\d+)\b[^.?]{0,30}\b(case|vignette|question)/.test(t)) return false;
@@ -54,6 +56,8 @@ export function detectIntent(text = '', hasImages = false) {
   const t = text.toLowerCase().replace(/\s+/g, ' ').trim();
   if (/^(please )?(continue|carry on|keep going|go on)\b/.test(t) && t.split(' ').length <= 12) return 'continue';
   if (/\b(test|quiz|examine|drill|grill) me\b|\bask me (some |a few )?questions\b|\bactive recall\b/.test(t)) return 'recall';
+  // A pasted question stem is a vignette even when it contains words like "review of systems".
+  if (isPastedVignette(t)) return 'vignette';
   if (/absolute zero|from zero|from scratch|know nothing|from the (very )?(beginning|start)|first principles|\bteach me\b/.test(t)) return 'learn';
   if (/\b\d+[- ]?min(ute)?s?\b|\bquick (review|recap|summary)\b|\brecap\b|\breview\b|\brevise\b|\bsummar(y|ise|ize)\b|\bhigh[- ]yield (points|facts)\b/.test(t)) return 'review';
   if (isPastedVignette(t)) return 'vignette';
@@ -78,6 +82,9 @@ export function resolveMode(controls = {}, text = '', hasImages = false) {
   if (!hasImages && controls.imageEval === true && !/^(please )?(continue|carry on)\b/i.test(text.trim())) return 'image_eval';
   const chosen = String(controls.mode || 'auto').toLowerCase();
   // Illustrated notes cannot annotate an attached image; the image teacher takes it.
+  // A pasted question stem always gets the clinical-reasoning case breakdown, whatever general
+  // teaching mode (Learn, Review, Explain…) happens to be selected.
+  if (!hasImages && ['learn', 'review', 'standard', 'concise'].includes(chosen) && isPastedVignette(text.toLowerCase().replace(/\s+/g, ' ').trim())) return 'vignette';
   if (chosen !== 'auto' && chosen !== 'booklet' && chosen !== 'spoterror' && MODES.includes(chosen)) return chosen;
   return detectIntent(text, hasImages);
 }
@@ -211,7 +218,7 @@ function sourceInstructions(knowledgeMode, sources, policy, web = false) {
     return 'KNOWLEDGE: No passages from the learner\'s library matched this question. Answer from general medical knowledge, say once and briefly that the answer is not drawn from their uploaded sources, and never invent citations or page numbers.';
   }
   const citeRule = policy.source_citation
-    ? 'Cite the passages you use with their tags, e.g. [S1] or [S2, S4], placed right after the claim they support. Only cite tags that exist below. Never invent sources, documents or page numbers.'
+    ? 'Cite the passages you use with their tags, e.g. [S1] or [S2, S4], placed right after the claim they support. Only cite tags that exist below. Never invent sources, documents or page numbers.\nLink the lesson to the learner\'s own book: for the 1–3 decisive facts, add a line quoting the book\'s exact words (a short phrase of at most 20 words copied verbatim from the passage, never reworded) with its book and page, in this form: > 📖 **Your book, <book name> p. <page>:** "<exact phrase>" [S#]. Use only the book name and page given with that passage.'
     : 'You may draw on the passages but citations are switched off, so do not add [S#] tags.';
   const scope =
     knowledgeMode === 'library'
