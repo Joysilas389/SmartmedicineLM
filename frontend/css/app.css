@@ -5127,7 +5127,7 @@ a.cite.cite-mem:hover { background: var(--sm-anchor); color: #fff; }
 /* Tested here: notes beside the book page */
 .pdf-with-notes { position: relative; display: flex; flex-direction: column; align-items: center; gap: 12px; }
 .pdf-page { position: relative; }
-@media (min-width: 1000px) { .pdf-with-notes { flex-direction: row; align-items: flex-start; justify-content: center; } .tested-notes { position: sticky; top: 8px; width: 260px; } }
+@media (min-width: 1000px) { .pdf-with-notes { flex-direction: row; align-items: flex-start; justify-content: center; } .tested-notes { position: sticky; top: 8px; width: 270px; flex: 0 0 270px; } }
 .tested-notes { width: min(100%, 560px); display: grid; gap: 8px; padding: 10px; border-radius: 14px; background: #fff8d6; border: 1px solid #f3d36b; color: #1e1b2e; box-shadow: 0 4px 14px rgba(20, 16, 50, .12); }
 .tn-title { font-weight: 800; font-size: .85rem; color: #8a5a00; }
 .tn-note { position: relative; display: grid; gap: 3px; cursor: pointer; padding-left: 34px !important; padding: 8px 10px; border-radius: 10px; background: #fffdf0; border: 1px solid #f0e2a6; color: #1e1b2e; text-decoration: none; font-size: .86rem; }

@@ -333,7 +333,10 @@ async function renderPage() {
   const page = await pdf.getPage(cur.page);
   const stage = $('#stage');
   const base = page.getViewport({ scale: 1 });
-  const avail = Math.max(200, stage.clientWidth - 32);
+  // On a wide screen, a page with questions tested on it leaves room for them beside it.
+  const wide = matchMedia('(min-width: 1000px)').matches;
+  const noteRoom = wide && (await testedOnPage(cur.doc.id, cur.page).catch(() => [])).length ? 300 : 0;
+  const avail = Math.max(200, stage.clientWidth - 32 - noteRoom);
   const scale = Math.min(avail / base.width, 2.2) * cur.zoom;
   const dpr = Math.min(window.devicePixelRatio || 1, 2.5);
   const vp = page.getViewport({ scale: scale * dpr });
