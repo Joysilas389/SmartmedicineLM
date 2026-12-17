@@ -15,7 +15,8 @@ test('dock motion and saving a redraw into the message', () => {
 });
 
 test('drawing rules: structures drawn as themselves, real motion, clean labels; redraw carries them', () => {
-  assert.match(CHAT_VISUAL_SVG, /two heavy and two light chains/);
+  assert.match(CHAT_VISUAL_SVG, /two heavy + two light chains/);
+  for (const scale of [/ORGAN/, /HISTOLOGY/, /MOLECULE/, /VESSEL/]) assert.match(CHAT_VISUAL_SVG, scale);
   assert.match(CHAT_VISUAL_SVG, /data-motion="dock"/);
   assert.doesNotMatch(CHAT_VISUAL_SVG, /data-glyph/, 'no predrawn stamps');
   assert.ok(buildVisualRequest({}).error);
