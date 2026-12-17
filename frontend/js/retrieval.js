@@ -120,7 +120,26 @@ async function buildIndex() {
     total += toks.length;
   }
   index = { docs, df, n: docs.size, avgLen: total / Math.max(1, docs.size) };
+  rememberPageOffsets(chunks).catch(() => {});
   return index;
+}
+
+/** Reads each book's printed page numbering once and keeps it on the document. */
+async function rememberPageOffsets(chunks) {
+  const { inferPageOffset } = await import('./page-labels.js');
+  const { state } = await import('./state.js');
+  const byDoc = new Map();
+  for (const c of chunks) {
+    if (!byDoc.has(c.docId)) byDoc.set(c.docId, new Map());
+    const pages = byDoc.get(c.docId);
+    pages.set(c.page, `${pages.get(c.page) || ''} ${c.text}`);
+  }
+  for (const [docId, pages] of byDoc) {
+    const doc = state.documents?.find((d) => d.id === docId);
+    if (!doc || doc.pageOffset !== undefined || doc.fileType !== 'pdf') continue;
+    doc.pageOffset = inferPageOffset([...pages].map(([page, text]) => ({ page, text })));
+    await db.put('documents', doc);
+  }
 }
 
 /**

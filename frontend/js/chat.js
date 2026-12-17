@@ -1,3 +1,4 @@
+import { printedPage } from './page-labels.js';
 import { studyPages } from './study-pages.js';
 /* Chat workspace: history, composer, retrieval → teaching controller → streaming render. */
 import { state, saveSettings, POLICY_TOGGLES, isOwnerView } from './state.js';
@@ -901,11 +902,13 @@ async function runAssistant(chat, userMsg, images, pinned) {
             const vignette = userMsg.content.split(/\s+/).length >= 40;
             const hits = await search(query, { docIds: scope, k: vignette ? Math.max(s.retrievalK || 6, 8) : s.retrievalK, pinned, ...(vignette ? { minCoverage: 0.18 } : {}) });
             const titles = new Map(state.documents.map((d) => [d.id, d.title]));
+            const docOf = new Map(state.documents.map((d) => [d.id, d]));
             return hits.map((h, i) => ({
               tag: `S${i + 1}`,
               docId: h.chunk.docId,
               docName: titles.get(h.chunk.docId) || 'Document',
               page: h.chunk.page,
+              label: printedPage(docOf.get(h.chunk.docId), h.chunk.page),
               section: h.chunk.section || '',
               text: h.chunk.text,
             }));
@@ -1000,7 +1003,7 @@ async function runAssistant(chat, userMsg, images, pinned) {
     prerequisites: prereq,
     memoryEchoes: echoes.map(({ tag, chatTitle, concept, system, excerpt }) => ({ tag, chatTitle, concept, system, excerpt })),
     messages: [...history, { role: 'user', content: userMsg.content, images: images.map(({ mediaType, data }) => ({ mediaType, data })) }],
-    sources: sources.map(({ tag, docName, page, section, text }) => ({ tag, docName, page, section, text })),
+    sources: sources.map(({ tag, docName, page, label, section, text }) => ({ tag, docName, page: label || page, section, text })),
     controls: {
       mode: bookletMode ? 'booklet' : s.mode,
       booklet: bookletControls || undefined,
@@ -1230,7 +1233,7 @@ async function finishAnswer({ chat, node, aiMsg, text, sources, inputChars, outC
   const { citedTags } = await renderMessage(body, text, { final: true, sources, echoes: aiMsg.echoes || [], booklet: aiMsg.mode === 'booklet', spot: aiMsg.mode === 'spoterror' });
   const check = checkCitations(citedTags, sources);
   const used = sources.filter((s2) => check.valid.includes(s2.tag));
-  aiMsg.sources = (used.length ? used : sources).map(({ tag, docId, docName, page, section, text: t }) => ({ tag, docId, docName, page, section, snippet: t.slice(0, 280) }));
+  aiMsg.sources = (used.length ? used : sources).map(({ tag, docId, docName, page, label, section, text: t }) => ({ tag, docId, docName, page, label: label || page, section, snippet: t.slice(0, 280) }));
   aiMsg.sourcesCited = used.length > 0;
   aiMsg.invalidCitations = check.invalid;
   renderGroundingBadge(node, aiMsg);
@@ -1609,7 +1612,8 @@ async function conceptPagesFor(block) {
   const query = [block.concept, ...links].join(' ').slice(0, 300);
   const hits = await search(query, { docIds: ids, k: 4 });
   const titles = new Map(state.documents.map((d) => [d.id, d.title]));
-  return hits.map((h) => ({ docId: h.chunk.docId, docName: titles.get(h.chunk.docId) || 'Document', page: h.chunk.page, section: h.chunk.section || '', snippet: h.chunk.text.slice(0, 280), concept: block.concept }));
+  const docOf = new Map(state.documents.map((d) => [d.id, d]));
+  return hits.map((h) => ({ docId: h.chunk.docId, docName: titles.get(h.chunk.docId) || 'Document', page: h.chunk.page, label: printedPage(docOf.get(h.chunk.docId), h.chunk.page), section: h.chunk.section || '', snippet: h.chunk.text.slice(0, 280), concept: block.concept }));
 }
 
 function renderSources(el, m) {
@@ -1628,7 +1632,7 @@ function renderSources(el, m) {
     html += `<div class="study-pages"><div class="sp-title"><i class="bi bi-bookmark-star me-1"></i>Study these pages in your book${m.conceptPages?.length ? ` <small>· ${escapeHtml(m.conceptPages[0].concept)}</small>` : ''}</div>${pages
       .map(
         (p) => `<button type="button" class="sp-page" data-study-doc="${escapeHtml(p.docId)}" data-page="${p.page}" data-find="${escapeHtml(p.find)}">
-          <span class="sp-where"><b>p. ${p.page}</b> · ${escapeHtml(p.docName)}${p.section ? ` · ${escapeHtml(p.section)}` : ''}</span>
+          <span class="sp-where"><b>p. ${p.label}</b> · ${escapeHtml(p.docName)}${p.section ? ` · ${escapeHtml(p.section)}` : ''}</span>
           <span class="sp-text">${p.html}</span><i class="bi bi-chevron-right"></i></button>`
       )
       .join('')}</div>`;
@@ -1639,7 +1643,7 @@ function renderSources(el, m) {
       <div class="collapse" id="${cid}"><ul class="sources-list">${list
         .map(
           (s) => `<li><button type="button" data-open-source="${s.docId}" data-page="${s.page || 1}" title="${escapeHtml(s.snippet || '')}">
-            <span class="tag">${s.tag}</span><span><span class="d-block">${escapeHtml(s.docName)}</span><span class="where">${s.page ? `Page ${s.page}` : ''}${s.section ? ` · ${escapeHtml(s.section)}` : ''}</span></span></button></li>`
+            <span class="tag">${s.tag}</span><span><span class="d-block">${escapeHtml(s.docName)}</span><span class="where">${s.page ? `Page ${s.label || s.page}` : ''}${s.section ? ` · ${escapeHtml(s.section)}` : ''}</span></span></button></li>`
         )
         .join('')}</ul></div>`;
   }

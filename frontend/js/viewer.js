@@ -231,7 +231,8 @@ function setZoom(z) {
 function updatePager() {
   $('#pgInput').value = cur.page;
   $('#pgInput').max = cur.total;
-  $('#pgTotal').textContent = cur.total;
+  const printed = cur.doc?.pageOffset ? cur.page - cur.doc.pageOffset : 0;
+  $('#pgTotal').textContent = printed >= 1 ? `${cur.total} · book p. ${printed}` : cur.total;
   $('#pgPrev').disabled = cur.page <= 1;
   $('#pgNext').disabled = cur.page >= cur.total;
   $$('#thumbs .thumb').forEach((t) => t.classList.toggle('active', Number(t.dataset.page) === cur.page));

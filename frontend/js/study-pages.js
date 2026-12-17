@@ -45,7 +45,7 @@ export function studyPages(sources = [], question = '', max = 4) {
     seen.add(key);
     const snippet = String(s.snippet || s.text || '').replace(/\s+/g, ' ').trim().slice(0, 220);
     const hitTerm = terms.find((t) => snippet.toLowerCase().includes(t));
-    out.push({ docId: s.docId, docName: s.docName || 'Document', page: s.page, section: s.section || '', html: highlight(snippet, terms), find: hitTerm || snippet.split(' ').slice(0, 4).join(' ') });
+    out.push({ docId: s.docId, docName: s.docName || 'Document', page: s.page, label: s.label || s.page, section: s.section || '', html: highlight(snippet, terms), find: hitTerm || snippet.split(' ').slice(0, 4).join(' ') });
     if (out.length >= max) break;
   }
   return out;

@@ -78,3 +78,15 @@ test('First Aid Greek letters are searchable words; every teaching answer names 
   assert.equal(t.mode, 'vignette');
   assert.match(JSON.stringify(t), /Knowledge graph block/);
 });
+
+test('printed page numbers: PDF page 279 is First Aid page 257', async () => {
+  const { inferPageOffset, printedPage } = await import('../frontend/js/page-labels.js');
+  const pages = [];
+  for (let p = 30; p < 80; p++) pages.push({ page: p, text: `PUBLIC HEALTH SCIENCES SECTION II ${p - 22} Some text with 3 drugs and 10 mg` });
+  pages.push({ page: 1, text: 'Cover' });
+  const off = inferPageOffset(pages);
+  assert.equal(off, 22);
+  assert.equal(printedPage({ pageOffset: off }, 279), 257);
+  assert.equal(printedPage({}, 12), 12);
+  assert.equal(inferPageOffset([{ page: 5, text: 'no numbers here' }]), 0);
+});
