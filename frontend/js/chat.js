@@ -16,7 +16,7 @@ import { imageForModel, classifyFile } from './ingestion.js';
 import { uploadFiles } from './library.js';
 import { addCards } from './flashcards.js';
 import { openBookletSetup, bookletOpening, bookletBarHtml, printPages, buildStoryMap } from './booklet.js';
-import { questionHeadings, questionsDone, nextRange, looksCutOffMidSentence, formatPastedQuestionDisplay } from './booklet-pure.js';
+import { questionHeadings, questionsDone, nextRange, looksCutOffMidSentence, formatPastedQuestionDisplay, replaceFencedBlock } from './booklet-pure.js';
 import { continuationBase, stitch } from './continue-text.js';
 import { openDialogue } from './dialogue.js';
 import { findMemoryEchoes, renderMemoryEchoesHtml } from './memory-echo.js';
@@ -153,13 +153,16 @@ export function initChat() {
   els.thread.addEventListener('chain:step', (e) =>
     prefill(e.detail.prev ? `In the chain above, why does "${e.detail.prev}" lead to "${e.detail.step}"?` : `In the chain above, explain "${e.detail.step}" from first principles.`)
   );
-  document.addEventListener('illust:enhance', (e) => {
-    if (state.streaming) return;
-    const cap = (e.detail?.caption || 'the illustration above').trim();
-    composeAndSend(
-      `Redraw and enhance the interactive SVG visual for "${cap}" as a crisp modern vector Clinical Atlas plate (clean sans-serif typography, never wobbly cursive): use ONE generous full-width stage (x 24–776) with interactive data-mode state toggles (such as Normal vs Pathology or Drug) occupying that same full-width stage (never empty side-by-side cards), 5–8 short pill-backed callout labels cleanly stacked in the left/right margins with zero overlap, live data-metric/data-value readouts, and explicit data-role="moving|static" + data-legend tags.`,
-      { newChat: false }
-    );
+  // Enhance visual redraws a plate in place; keep the new drawing in the saved message.
+  els.thread.addEventListener('illust:replaced', async (e) => {
+    const id = e.target.closest('.msg')?.dataset.id;
+    const chat = currentChat();
+    const msg = chat?.messages?.find((m) => m.id === id);
+    if (!msg || !e.detail?.old) return;
+    const next = replaceFencedBlock(msg.content, e.detail.old, e.detail.code);
+    if (next === msg.content) return;
+    msg.content = next;
+    await db.put('chats', chat);
   });
 
   // sidebar list + quick-view bar

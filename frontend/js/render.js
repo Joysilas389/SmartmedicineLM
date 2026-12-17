@@ -8,7 +8,7 @@ import { escapeHtml } from './ui.js';
 import { validateMermaid } from './validators.js';
 import { repairSvgLayout, repairSvgContrast, classifyPinLabels } from './svg-layout.js';
 import { splitSentences, parseErrors, matchErrors, gradeSpot } from './spot-pure.js';
-import { HIGHLIGHT_RE, HIGHLIGHT_COLORS, parseHighlightContent, extractSvg, namespaceSvgIds, SVG_PURIFY, isExternalRef, parseRecall, isReferenceText, stripCitationMarks, normalizeMotion, ILLUSTRATION_SPEEDS, normalizeRole, normalizeModeTone, normalizeSpeed, looksCutOffMidSentence, detectDisjointSideBySideModes } from './booklet-pure.js';
+import { HIGHLIGHT_RE, HIGHLIGHT_COLORS, parseHighlightContent, extractSvg, namespaceSvgIds, SVG_PURIFY, isExternalRef, parseRecall, isReferenceText, stripCitationMarks, normalizeMotion, parseDockFrom, ILLUSTRATION_SPEEDS, normalizeRole, normalizeModeTone, normalizeSpeed, looksCutOffMidSentence, detectDisjointSideBySideModes } from './booklet-pure.js';
 import { loadMermaid } from './lazy-lib.js';
 import { renderMedScene } from './medscene.js';
 import { replaceTexMath } from './math-text.js';
@@ -179,12 +179,12 @@ export async function renderMessage(el, raw, { final = false, sources = [], echo
       pre.replaceWith(built);
     }
     else if (lang === 'flashcards') pre.replaceWith(final ? buildDeck(code.textContent) : pending('Building flashcards…'));
-    else if (lang === 'svg') pre.replaceWith(final ? buildIllustration(code.textContent) : pending('Illustrating…'));
+    else if (lang === 'svg') pre.replaceWith(final ? withOrigin(buildIllustration(code.textContent), code.textContent) : pending('Illustrating…'));
     else if (lang === 'medscene') {
       if (!final) pre.replaceWith(pending('Illustrating…'));
       else {
         const compiled = renderMedScene(code.textContent);
-        pre.replaceWith(compiled ? buildIllustration(compiled) : pending('Illustration spec could not be rendered.'));
+        pre.replaceWith(compiled ? withOrigin(buildIllustration(compiled), code.textContent) : pending('Illustration spec could not be rendered.'));
       }
     }
     else if (lang === 'synapse') pre.replaceWith(final ? buildSynapse(code.textContent) : pending('Building concept connections…'));
@@ -1690,12 +1690,7 @@ function attachIllustrationStudio(host, svg, caption, paper, studioMeta = {}) {
       b.classList.toggle('active', on);
       b.setAttribute('aria-pressed', String(on));
     } else if (act === 'enhance') {
-      host.dispatchEvent(
-        new CustomEvent('illust:enhance', {
-          bubbles: true,
-          detail: { caption, hasModes: modes.length >= 2, hasMotion },
-        }),
-      );
+      redrawInPlace(host, svg, caption, b);
     } else if (act === 'download') {
       exportIllustration(svg, caption, paper, e.shiftKey ? 'svg' : 'png', b);
     } else if (act === 'download-svg') {
@@ -1722,6 +1717,26 @@ function prepareMotionIllustration(svg) {
     }
     el.setAttribute('data-motion', m);
     count++;
+    // CSS animation replaces an element's own transform attribute, so a placed actor would jump to
+    // the drawing's corner. Move the motion onto a wrapper group; the actor keeps its placement.
+    const needsWrap = m === 'dock' || (el.hasAttribute('transform') && !isFlowStroke(el));
+    if (needsWrap && el.parentNode) {
+      const wrap = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+      for (const a of ['data-motion', 'data-role', 'data-legend', 'data-step', 'data-label']) {
+        if (el.hasAttribute(a)) {
+          wrap.setAttribute(a, el.getAttribute(a));
+          if (a === 'data-motion') el.removeAttribute(a);
+        }
+      }
+      if (m === 'dock') {
+        const { dx, dy } = parseDockFrom(el.getAttribute('data-from'));
+        wrap.style.setProperty('--dock-dx', `${dx}px`);
+        wrap.style.setProperty('--dock-dy', `${dy}px`);
+      }
+      wrap.classList.add('sm-motion-wrap');
+      el.parentNode.insertBefore(wrap, el);
+      wrap.appendChild(el);
+    }
     if (m === 'flow') {
       if (isFlowStroke(el)) {
         el.classList.add('sm-flow-line');
@@ -1735,6 +1750,47 @@ function prepareMotionIllustration(svg) {
     }
   }
   return count > 0;
+}
+
+/** Remembers the fenced source a plate was drawn from, so a redraw can replace it in the saved message. */
+function withOrigin(host, code) {
+  host._origin = String(code || '');
+  return host;
+}
+
+/**
+ * Enhance visual: asks for a more accurate drawing of the same plate and swaps it in where it stands.
+ * The lesson does not restart and nothing is typed into the chat; the old plate stays (dimmed) until
+ * the new one is ready, and comes back untouched if the redraw fails.
+ */
+async function redrawInPlace(host, svg, caption, btn) {
+  if (host._redrawing) return;
+  host._redrawing = true;
+  const label = btn.innerHTML;
+  btn.disabled = true;
+  btn.innerHTML = '<span class="spinner-border spinner-border-sm" aria-hidden="true"></span><span>Redrawing…</span>';
+  host.classList.add('illust-redrawing');
+  host.setAttribute('aria-busy', 'true');
+  try {
+    const labels = [...svg.querySelectorAll('text')].map((t) => t.textContent.trim()).filter(Boolean).slice(0, 40).join(' | ');
+    const context = (host.closest('.msg')?.querySelector('.prose')?.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 1500);
+    const [{ generateText }, { state }] = await Promise.all([import('./ai-tasks.js'), import('./state.js')]);
+    const raw = await generateText('visual', { caption, labels, context, exam: state.settings?.exam }, { accessCode: state.settings?.accessCode });
+    const next = extractSvg(raw);
+    if (!next) throw new Error('The redraw came back without a drawing. Tap Enhance visual to try again.');
+    const plate = withOrigin(buildIllustration(next), next);
+    if (!plate.querySelector('svg')) throw new Error('The redraw could not be drawn. Tap Enhance visual to try again.');
+    host.replaceWith(plate);
+    plate.dispatchEvent(new CustomEvent('illust:replaced', { bubbles: true, detail: { old: host._origin || '', code: next } }));
+  } catch (err) {
+    const { toast } = await import('./ui.js');
+    toast(err.message || 'The redraw failed. Try again.', 'warning', 5000);
+    btn.disabled = false;
+    btn.innerHTML = label;
+    host.classList.remove('illust-redrawing');
+    host.removeAttribute('aria-busy');
+  }
+  host._redrawing = false;
 }
 
 /** A model-drawn illustration, sanitised: shapes, gradients and text only, nothing external. */

@@ -45,7 +45,15 @@ export function namespaceSvgIds(svg = '', prefix = 'sv') {
 }
 
 /** Semantic motion types supported by the illustration motion engine. */
-export const VALID_MOTIONS = Object.freeze(['flow', 'pulse', 'bind', 'bounce', 'wash', 'contract', 'dilate']);
+export const VALID_MOTIONS = Object.freeze(['flow', 'pulse', 'bind', 'bounce', 'wash', 'contract', 'dilate', 'dock']);
+
+/** "dx,dy" (drawing units) for data-from on a docking actor; defaults to arriving from the left. */
+export function parseDockFrom(value = '') {
+  const m = String(value || '').match(/(-?\d+(?:\.\d+)?)\s*[, ]\s*(-?\d+(?:\.\d+)?)/);
+  if (!m) return { dx: -80, dy: 0 };
+  const clamp = (n) => Math.max(-400, Math.min(400, Number(n)));
+  return { dx: clamp(m[1]), dy: clamp(m[2]) };
+}
 
 /** Normalizes a data-motion attribute to one of the allowed semantic tokens (or '' if invalid). */
 export function normalizeMotion(value = '') {
@@ -97,7 +105,7 @@ export const SVG_PURIFY = {
   ADD_ATTR: [
     'data-motion', 'data-step', 'data-label', 'data-for',
     'data-mode', 'data-mode-label', 'data-mode-tone',
-    'data-role', 'data-legend', 'data-metric', 'data-value',
+    'data-role', 'data-legend', 'data-metric', 'data-value', 'data-from',
   ],
   FORBID_TAGS: ['style', 'image', 'foreignObject', 'a', 'script', 'use', 'animate', 'animateMotion', 'animateTransform', 'set', 'iframe', 'video', 'audio'],
   FORBID_ATTR: ['style', 'href', 'xlink:href', 'onload', 'onclick', 'onerror'],
@@ -280,3 +288,16 @@ export function formatPastedQuestionDisplay(raw = '') {
   return stem ? `${stem}\n\n${formattedChoices}` : formattedChoices;
 }
 
+
+/** Swaps the fenced block whose body is `code` (any language) for a ```svg block of `next`. */
+export function replaceFencedBlock(content = '', code = '', next = '') {
+  const src = String(content ?? '');
+  const body = String(code ?? '').trim();
+  if (!body) return src;
+  const at = src.indexOf(body);
+  if (at < 0) return src;
+  const open = src.lastIndexOf('```', at);
+  const close = src.indexOf('```', at + body.length);
+  if (open < 0 || close < 0) return src;
+  return `${src.slice(0, open)}\`\`\`svg\n${String(next).trim()}\n\`\`\`${src.slice(close + 3)}`;
+}

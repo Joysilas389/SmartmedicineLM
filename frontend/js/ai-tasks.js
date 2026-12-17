@@ -198,6 +198,28 @@ export function validateDialogue(obj) {
 }
 
 /* ------------------------------------------------------------------ browser */
+/** POSTs a task to /api/generate and returns the model's raw text (for tasks that answer in a fenced block). */
+export async function generateText(task, body, { signal, accessCode } = {}) {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) throw new Error('You are offline. Reconnect and try again.');
+  const res = await fetch('/api/generate', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', ...(accessCode ? { 'x-access-code': accessCode } : {}) },
+    body: JSON.stringify({ task, ...body }),
+    signal,
+  });
+  if (!res.ok) {
+    let msg = `The request failed (${res.status}).`;
+    try {
+      msg = (await res.json()).error || msg;
+    } catch { /* not JSON */ }
+    throw new Error(msg);
+  }
+  const raw = await res.text();
+  const warn = raw.match(/⚠️ (.+)$/m);
+  if (warn && raw.trim().startsWith('⚠️')) throw new Error(warn[1]);
+  return raw;
+}
+
 /** POSTs a task to /api/generate and returns the parsed JSON object (throws with a readable message). */
 export async function generateJson(task, body, { signal, accessCode } = {}) {
   if (state.settings?.answerMode === 'offline') {

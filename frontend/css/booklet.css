@@ -1412,3 +1412,27 @@ button.story-node:hover, button.story-node:focus-visible { border-color: var(--s
     display: none !important;
   }
 }
+
+/* Motion wrappers keep each actor's placement; scale-based motions grow from the actor's own centre. */
+.diagram.netter svg .sm-motion-wrap, #diagramFull svg .sm-motion-wrap { transform-box: fill-box; transform-origin: center; }
+/* Dock: an actor travels in from data-from, locks onto its target, holds, then fades and repeats. */
+.diagram.netter.has-motion svg [data-motion="dock"],
+#diagramFull.has-motion svg [data-motion="dock"] {
+  animation: smMotionDock calc(4.2s / var(--illust-speed, 1)) cubic-bezier(.22, .9, .3, 1) infinite;
+}
+@keyframes smMotionDock {
+  0% { transform: translate(var(--dock-dx, -80px), var(--dock-dy, 0)); opacity: 0; }
+  10% { opacity: 1; }
+  45% { transform: translate(0, 0); }
+  50% { transform: translate(0, 0) scale(1.04); }
+  55%, 88% { transform: translate(0, 0) scale(1); opacity: 1; }
+  100% { transform: translate(0, 0); opacity: 0; }
+}
+.diagram.netter.motion-paused svg [data-motion="dock"], #diagramFull.motion-paused svg [data-motion="dock"] { animation: none; transform: none; opacity: 1; }
+/* Enhance visual: the old plate stays, dimmed, while the redraw is prepared in place. */
+.diagram.netter.illust-redrawing { position: relative; }
+.diagram.netter.illust-redrawing .diagram-body { opacity: .35; filter: saturate(.4); transition: opacity .3s; }
+.diagram.netter.illust-redrawing .diagram-body::after { content: 'Redrawing this illustration…'; position: absolute; inset: 0; display: grid; place-content: center; font-weight: 600; color: var(--sm-ink, #1e1b2e); }
+
+/* While labels are being placed, every actor is measured at its resting place. */
+svg.sm-measuring [data-motion], svg.sm-measuring .sm-flow-line { animation: none !important; transform: none !important; opacity: 1 !important; }

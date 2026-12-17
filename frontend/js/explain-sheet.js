@@ -78,8 +78,6 @@ function ensure() {
     if (a === 'chat') composeAndSend(sheet._ctx?.ask || prompt(text), opts);
     if (a === 'quiz') composeAndSend(`Write 2 USMLE-style questions that test this: "${text}". Give each as a clinical vignette with options A–E and hold the answers until I reply.`, opts);
   });
-  // Close the overlay before letting Enhance visual send to Chat so the user sees it live
-  sheet.addEventListener('illust:enhance', () => closeExplain());
   document.addEventListener('keydown', (e) => e.key === 'Escape' && !sheet.hidden && closeExplain());
   return sheet;
 }

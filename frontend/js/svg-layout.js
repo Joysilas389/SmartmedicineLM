@@ -842,6 +842,82 @@ function attachToTargets(svg, labelBoxes = []) {
   return done;
 }
 
+/** Do segments p1–p2 and p3–p4 cross (touching ends excluded)? */
+export function segmentsCross(p1, p2, p3, p4) {
+  const d = (a, b, c) => (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
+  const d1 = d(p3, p4, p1), d2 = d(p3, p4, p2), d3 = d(p1, p2, p3), d4 = d(p1, p2, p4);
+  return ((d1 > 0 && d2 < 0) || (d1 < 0 && d2 > 0)) && ((d3 > 0 && d4 < 0) || (d3 < 0 && d4 > 0));
+}
+
+/**
+ * Two leaders from the same rail that cross each other: their labels trade places (the text moves
+ * with its line's label end), so every line runs straight to its target without crossing another.
+ */
+function uncrossLeaders(svg, labelBoxes) {
+  const texts = [...svg.querySelectorAll('text')].filter((t) => !isHiddenSvgNode(t) && t.textContent.trim());
+  const boxes = new Map(texts.map((t) => [t, userBox(svg, t)]));
+  const items = [];
+  for (const L of leaders(svg)) {
+    const aLabel = labelBoxes.some((lb) => near(L.a, lb, 14));
+    const bLabel = labelBoxes.some((lb) => near(L.b, lb, 14));
+    if (aLabel === bLabel) continue;
+    const end = aLabel ? 'a' : 'b';
+    const tip = end === 'a' ? 'b' : 'a';
+    const label = texts.filter((t) => {
+      const b = boxes.get(t);
+      return b && near(L[end], b, 14);
+    });
+    if (label.length) items.push({ L, end, tip, label });
+  }
+  // Each label block: the text at the line's end plus the lines stacked with it (title + subtitle),
+  // never a text that is the anchor of another line.
+  const anchors = new Set(items.flatMap((it) => it.label));
+  for (const it of items) {
+    for (let grew = true; grew; ) {
+      grew = false;
+      const u = unionBoxes(it.label.map((t) => boxes.get(t)));
+      for (const t of texts) {
+        const b = boxes.get(t);
+        if (!b || it.label.includes(t) || anchors.has(t)) continue;
+        const overlapX = b.x < u.x + u.w && b.x + b.w > u.x;
+        const gap = Math.max(b.y - (u.y + u.h), u.y - (b.y + b.h));
+        if (overlapX && gap <= 10) {
+          it.label.push(t);
+          grew = true;
+        }
+      }
+    }
+  }
+  const move = (t, dy) => {
+    const prev = t.getAttribute('transform') || '';
+    t.setAttribute('transform', `translate(0 ${dy.toFixed(1)}) ${prev}`.trim());
+  };
+  for (let pass = 0; pass < 3; pass++) {
+    let swapped = false;
+    for (let i = 0; i < items.length; i++) {
+      for (let j = i + 1; j < items.length; j++) {
+        const A = items[i], B = items[j];
+        const sameRail = Math.sign(A.L[A.end].x - A.L[A.tip].x) === Math.sign(B.L[B.end].x - B.L[B.tip].x);
+        if (!sameRail || !segmentsCross(A.L[A.end], A.L[A.tip], B.L[B.end], B.L[B.tip])) continue;
+        if (A.label.some((t) => B.label.includes(t))) continue;
+        const top = (it) => unionBoxes(it.label.map((t) => boxes.get(t))).y;
+        const dy = B.L[B.end].y - A.L[A.end].y;
+        if (Math.sign(top(B) - top(A)) !== Math.sign(dy)) continue; // labels not in the line order; leave them
+        for (const t of A.label) move(t, dy);
+        for (const t of B.label) move(t, -dy);
+        const ea = { x: A.L[A.end].x, y: A.L[A.end].y + dy };
+        const eb = { x: B.L[B.end].x, y: B.L[B.end].y - dy };
+        setEnd(svg, A.L, A.end, ea);
+        setEnd(svg, B.L, B.end, eb);
+        A.L[A.end] = ea;
+        B.L[B.end] = eb;
+        swapped = true;
+      }
+    }
+    if (!swapped) break;
+  }
+}
+
 /**
  * Plain label lines (no arrowhead) that stop in empty space are extended to the nearest
  * structure in front of them, so "tumour" ends on the tumour, not beside it.
@@ -1185,9 +1261,19 @@ export function isTextContainerBox(box, bounds, containedShapeCount = 0) {
 }
 
 /** Runs every repair on an illustration that is on screen. Safe to call more than once (use { force: true } when revealing a new data-mode). */
-export function repairSvgLayout(svg, { paper = '#fffdf6', force = false } = {}) {
+export function repairSvgLayout(svg, opts = {}) {
   if (!svg?.isConnected) return;
-  if (svg.dataset.laidOut && !force) return;
+  if (svg.dataset.laidOut && !opts.force) return;
+  // Measure the drawing at rest: a moving actor caught mid-animation would pull leaders off target.
+  svg.classList.add('sm-measuring');
+  try {
+    layoutAtRest(svg, opts);
+  } finally {
+    svg.classList.remove('sm-measuring');
+  }
+}
+
+function layoutAtRest(svg, { paper = '#fffdf6', force = false } = {}) {
   const vb = svg.viewBox?.baseVal;
   if (!vb?.width || !svg.getBoundingClientRect().width) return;
   svg.dataset.laidOut = '1';
@@ -1408,6 +1494,7 @@ export function repairSvgLayout(svg, { paper = '#fffdf6', force = false } = {}) 
   const attached = attachToTargets(svg, allLabelBoxes);
   snapArrowTips(svg, allLabelBoxes, attached);
   snapLabelLines(svg, allLabelBoxes, attached);
+  uncrossLeaders(svg, allLabelBoxes);
   reattachLabelEnds(svg, allLabelBoxes);
 
   // 3c. highlighter strips follow their words

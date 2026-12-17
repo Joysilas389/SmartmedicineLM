@@ -6,7 +6,7 @@
  * Each builder validates the browser's input and returns { system, messages, maxTokens,
  * temperature } or { error }. The model answers in strict JSON; the browser validates it.
  */
-import { EXAMS, examOf } from '../teacher/modules.js';
+import { EXAMS, examOf, CHAT_VISUAL_SVG } from '../teacher/modules.js';
 
 const line = (s, max) => String(s ?? '').replace(/[\r\n]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max);
 const text = (s, max) => String(s ?? '').replace(/\r/g, '').trim().slice(0, max);
@@ -308,4 +308,27 @@ Shape: {"system":"Cardiology | Pulmonology | Nephrology | Endocrinology | Neurol
   };
 }
 
-export const TOOL_TASKS = { pairs: buildPairsRequest, sim: buildSimRequest, dialogue: buildDialogueRequest, ecg: buildEcgRequest, physio: buildPhysioRequest, calc: buildCalcRequest, mech: buildMechRequest, diagnostics: buildDiagnosticsRequest, detective: buildDetectiveRequest };
+/* ------------------------------------------------------------------ redraw one illustration in place */
+export function buildVisualRequest(body = {}) {
+  const caption = line(body.caption, 200);
+  if (!caption) return { error: 'Nothing to redraw.' };
+  const labels = line(body.labels, 1200);
+  const context = text(body.context, 1500);
+  const exam = examOf(body.exam);
+  return {
+    system: `You are a senior medical illustrator drawing for ${EXAMS[exam].label} learners. Redraw one teaching illustration so it is anatomically and physiologically accurate, realistic and easy to read at a glance.
+${ACCURACY}
+${CHAT_VISUAL_SVG}
+Output ONLY one \`\`\`svg fenced block containing a single <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 H"> with a <title> caption. No prose before or after.`,
+    messages: [
+      {
+        role: 'user',
+        content: `Redraw this illustration: "${caption}".${labels ? `\nThe current drawing labels: ${labels}.` : ''}${context ? `\nWhat the lesson is explaining: ${context}` : ''}\nKeep the same teaching point, but draw each structure as itself with its parts labelled, motion only for what truly moves, and no overlapping text.`,
+      },
+    ],
+    maxTokens: 7000,
+    temperature: 0.4,
+  };
+}
+
+export const TOOL_TASKS = { pairs: buildPairsRequest, sim: buildSimRequest, dialogue: buildDialogueRequest, ecg: buildEcgRequest, physio: buildPhysioRequest, calc: buildCalcRequest, mech: buildMechRequest, diagnostics: buildDiagnosticsRequest, detective: buildDetectiveRequest, visual: buildVisualRequest };
