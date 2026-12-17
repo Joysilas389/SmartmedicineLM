@@ -24,6 +24,51 @@ function boundFraction(mode, conc) {
   return Math.round(100 / (1 + c / 20));
 }
 
+/**
+ * An IgG antibody drawn as it really is: two heavy and two light chains folded into oval Ig domains
+ * (VH, CH1 / VL, CL on each Fab arm; CH2, CH3 pairs on the Fc), a flexible hinge with disulfide
+ * bonds, and antigen-binding sites at the Fab tips. Tips sit at (cx ± spread, tipY); the Fc ends at
+ * baseY. tipY above baseY gives the usual upright Y; below it, the antibody points down.
+ */
+function iggSvg(cx, tipY, baseY, spread = 26, { heavy = '#3b4f9a', light = '#7fb4de', vHeavy = '#7a5cc8', vLight = '#c6b6fb', site = '#f5b82e' } = {}) {
+  const dir = Math.sign(baseY - tipY) || 1; // +1: tips above the stem
+  const total = Math.abs(baseY - tipY);
+  const hingeY = baseY - dir * total * 0.5;
+  const fcLen = Math.abs(baseY - hingeY);
+  const w = Math.max(3.2, total * 0.05);
+  const out = [];
+  const oval = (x, y, angle, fill, rx, ry) =>
+    `<ellipse cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" rx="${rx.toFixed(1)}" ry="${ry.toFixed(1)}" transform="rotate(${angle.toFixed(1)} ${x.toFixed(1)} ${y.toFixed(1)})" fill="${fill}" stroke="#1e1b2e" stroke-opacity=".55" stroke-width=".9"/>`;
+  for (const s of [-1, 1]) {
+    const tx = cx + s * spread;
+    const vx = tx - cx;
+    const vy = tipY - hingeY;
+    const len = Math.hypot(vx, vy);
+    const ux = vx / len, uy = vy / len;
+    let nx = -uy, ny = ux; // perpendicular, turned toward the centre line for the heavy chain
+    if (nx * s > 0) { nx = -nx; ny = -ny; }
+    const angle = (Math.atan2(uy, ux) * 180) / Math.PI + 90;
+    const ry = len * 0.22;
+    for (const [t, hc, lc] of [[0.3, heavy, light], [0.74, vHeavy, vLight]]) {
+      const bx = cx + vx * t, by = hingeY + vy * t;
+      out.push(oval(bx + nx * w, by + ny * w, angle, hc, w, ry));
+      out.push(oval(bx - nx * w, by - ny * w, angle, lc, w, ry));
+    }
+    // antigen-binding site: the CDR loops across the tip of VH and VL
+    const ex = cx + vx * 0.98, ey = hingeY + vy * 0.98;
+    out.push(`<path d="M${(ex + nx * w * 1.9).toFixed(1)} ${(ey + ny * w * 1.9).toFixed(1)} L${(ex - nx * w * 1.9).toFixed(1)} ${(ey - ny * w * 1.9).toFixed(1)}" stroke="${site}" stroke-width="${(w * 0.8).toFixed(1)}" stroke-linecap="round"/>`);
+  }
+  // hinge (flexible) with inter-heavy-chain disulfide bonds
+  out.push(`<path d="M${cx - w} ${hingeY.toFixed(1)} v${(dir * fcLen * 0.14).toFixed(1)} M${cx + w} ${hingeY.toFixed(1)} v${(dir * fcLen * 0.14).toFixed(1)}" stroke="#1e1b2e" stroke-width="1.3"/>`);
+  out.push(`<line x1="${cx - w}" y1="${(hingeY + dir * fcLen * 0.07).toFixed(1)}" x2="${cx + w}" y2="${(hingeY + dir * fcLen * 0.07).toFixed(1)}" stroke="#d97706" stroke-width="1.4"/>`);
+  for (const t of [0.3, 0.74]) {
+    const y = hingeY + dir * fcLen * t;
+    out.push(oval(cx - w, y, 0, heavy, w, fcLen * 0.22));
+    out.push(oval(cx + w, y, 0, heavy, w, fcLen * 0.22));
+  }
+  return out.join('');
+}
+
 function renderCompetitiveBindingSvg({ mode = 'distinct', step = 4, conc = 60, paused = false }) {
   const isShared = mode === 'shared';
   const c = Math.max(0, Math.min(100, Number(conc) || 0));
@@ -52,11 +97,7 @@ function renderCompetitiveBindingSvg({ mode = 'distinct', step = 4, conc = 60, p
   // Build antibodies anchored to bottom plate
   const antibodiesSvg = abCenters.map((cx) => `
     <g class="mlab-ab">
-      <path d="M${cx - 5} 342 L${cx - 5} 292 L${cx - 32} 252 L${cx - 24} 246 L${cx} 280 L${cx + 24} 246 L${cx + 32} 252 L${cx + 5} 292 L${cx + 5} 342 Z"
-            fill="url(#mlab-cb-ab)" stroke="var(--mlab-ab-stroke)" stroke-width="1.5" stroke-linejoin="round"/>
-      <!-- Crisp V-shaped Fab binding notches carved for Antigen X -->
-      <path d="M${cx - 34} 252 L${cx - 26} 260 L${cx - 18} 247" fill="none" stroke="var(--mlab-ab-notch)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
-      <path d="M${cx + 18} 247 L${cx + 26} 260 L${cx + 34} 252" fill="none" stroke="var(--mlab-ab-notch)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+      ${iggSvg(cx, 254, 342, 26)}
     </g>`).join('');
 
   // Bound Antigen X* (glowing amber wedge) or Bound Unlabeled Y (blue wedge in shared mode)
@@ -234,7 +275,7 @@ function renderCompetitiveBindingSvg({ mode = 'distinct', step = 4, conc = 60, p
     <!-- Left Panel Bottom Legend (cleanly spaced, zero collisions) -->
     <g transform="translate(34, 374)">
       <rect x="0" y="0" width="426" height="34" rx="9" fill="var(--mlab-surface-2)" stroke="var(--mlab-rule)" stroke-width="1"/>
-      <path d="M18 25 L18 16 L12 10 M18 16 L24 10" fill="none" stroke="#6457bd" stroke-width="2.2" stroke-linecap="round"/>
+      ${iggSvg(17, 9, 28, 5)}
       <text x="32" y="21" font-size="11" font-weight="600" fill="var(--mlab-ink)">Anti-X IgG</text>
 
       <polygon points="146,24 139,11 153,11" fill="#f09a1a" stroke="#9a5b04" stroke-width="1"/>
@@ -332,10 +373,12 @@ function renderMyastheniaSvg({ mode = 'mg', step = 3, paused = false }) {
   // AChE enzymes at edges of synaptic cleft + Pyridostigmine blocker caps
   const acheSvg = [120, 474].map((ex) => `
     <g transform="translate(${ex}, 212)">
-      <path d="M-12 -10 A14 14 0 1 1 -12 10 L-2 0 Z" fill="url(#mlab-mg-ache)" stroke="#9a6408" stroke-width="1.3"/>
-      ${isTx ? `
-        <rect x="-15" y="-6" width="13" height="12" rx="4" fill="#17948c" stroke="#0c5e59" stroke-width="1.2"/>
-        <line x1="-14" y1="-12" x2="14" y2="12" stroke="#17948c" stroke-width="2" stroke-linecap="round"/>` : ''}
+      <circle cx="-6" cy="-6" r="7.5" fill="url(#mlab-mg-ache)" stroke="#9a6408" stroke-width="1"/>
+      <circle cx="6" cy="-6" r="7.5" fill="url(#mlab-mg-ache)" stroke="#9a6408" stroke-width="1"/>
+      <circle cx="-6" cy="6" r="7.5" fill="url(#mlab-mg-ache)" stroke="#9a6408" stroke-width="1"/>
+      <circle cx="6" cy="6" r="7.5" fill="url(#mlab-mg-ache)" stroke="#9a6408" stroke-width="1"/>
+      <path d="M0 -3 L${ex < 300 ? 12 : -12} 0 L0 3 Z" fill="#7a4b06"/>
+      ${isTx ? `<path d="M${ex < 300 ? 5 : -5} -2.5 h${ex < 300 ? 9 : -9} v5 h${ex < 300 ? -9 : 9} Z" fill="#17948c" stroke="#0c5e59" stroke-width="1"/>` : ''}
     </g>`).join('');
 
   // Postsynaptic receptors + Anti-AChR IgG + Na+ influx
@@ -345,8 +388,7 @@ function renderMyastheniaSvg({ mode = 'mg', step = 3, paused = false }) {
     const fill = blocked ? 'url(#mlab-mg-rec-bad)' : open ? 'url(#mlab-mg-rec-ok)' : 'url(#mlab-mg-rec-idle)';
     const igg = blocked ? `
       <g class="mlab-anim-pulse">
-        <path d="M${rx - 14} 238 L${rx - 2} 254 L${rx - 2} 274 L${rx + 2} 274 L${rx + 2} 254 L${rx + 14} 238"
-              fill="none" stroke="#c83760" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+        ${iggSvg(rx, 272, 214, 10, { heavy: '#a3264f', light: '#e88aa8', vHeavy: '#c2375f', vLight: '#f3b3c6' })}
       </g>` : '';
     const boundAch = open ? `
       <circle cx="${rx - 8}" cy="272" r="4.5" fill="#2e9d63" stroke="#145c36" stroke-width="1"/>
@@ -467,7 +509,7 @@ function renderMyastheniaSvg({ mode = 'mg', step = 3, paused = false }) {
       <rect x="74" y="11" width="12" height="12" rx="3" fill="#48c78e"/>
       <text x="92" y="21" font-size="10.5" font-weight="600" fill="var(--mlab-ink)">nAChR</text>
 
-      <path d="M156 11 L162 17 L162 24 M168 11 L162 17" fill="none" stroke="#c83760" stroke-width="2.4" stroke-linecap="round"/>
+      ${iggSvg(163, 9, 28, 5, { heavy: '#a3264f', light: '#e88aa8', vHeavy: '#c2375f', vLight: '#f3b3c6' })}
       <text x="176" y="21" font-size="10.5" font-weight="600" fill="var(--mlab-ink)">Anti-AChR IgG</text>
 
       <rect x="294" y="12" width="12" height="10" rx="3" fill="#17948c"/>
@@ -1831,10 +1873,13 @@ function renderStarlingPerfusionSvg({ mode = 'normal', step = 3, paused = false 
     <g transform="translate(22, 118)">
       <rect x="0" y="0" width="122" height="128" rx="16" fill="var(--mlab-surface)" stroke="var(--mlab-rule)" stroke-width="1.2"/>
       <text x="61" y="20" text-anchor="middle" font-size="10" font-weight="800" fill="var(--mlab-eosin)">FROM LEFT HEART</text>
-      <!-- Anatomical heart silhouette -->
-      <path d="M61 88 C42 74, 30 58, 35 44 C39 33, 52 33, 59 42 C64 31, 79 31, 84 43 C89 56, 78 73, 61 88 Z"
-            fill="url(#mlab-sp-heart)" stroke="#7f1d1d" stroke-width="1.4" class="mlab-anim-glow"/>
-      <path d="M55 38 C55 28, 69 26, 72 36" fill="none" stroke="#c92a2a" stroke-width="4" stroke-linecap="round"/>
+      <!-- Arteriole in cross-section: thick smooth-muscle media around a narrow lumen -->
+      <circle cx="61" cy="60" r="31" fill="#f8e7dc" stroke="#c9a48a" stroke-width="1"/>
+      <circle cx="61" cy="60" r="25" fill="#d9707a" stroke="#9f3a46" stroke-width="1"/>
+      ${[0, 30, 60, 90, 120, 150].map((a) => `<ellipse cx="61" cy="60" rx="21" ry="3.2" transform="rotate(${a} 61 60)" fill="none" stroke="#b44a57" stroke-width=".7" opacity=".6"/>`).join('')}
+      <circle cx="61" cy="60" r="13" fill="#fff0f0" stroke="#7f1d1d" stroke-width="1.2"/>
+      <circle cx="58" cy="58" r="5" fill="#c92a2a"/><circle cx="58" cy="58" r="2" fill="#e88c8c"/>
+      <circle cx="65" cy="63" r="4.5" fill="#c92a2a"/><circle cx="65" cy="63" r="1.8" fill="#e88c8c"/>
       <text x="61" y="106" text-anchor="middle" font-size="10" font-weight="700" fill="var(--mlab-ink)">Arteriole Inflow</text>
       <text x="61" y="120" text-anchor="middle" font-size="9.5" font-weight="600" fill="var(--mlab-muted)">O₂-rich · Pc ${pcArt} mmHg</text>
     </g>
@@ -1843,18 +1888,21 @@ function renderStarlingPerfusionSvg({ mode = 'normal', step = 3, paused = false 
     <g transform="translate(652, 118)">
       <rect x="0" y="0" width="128" height="128" rx="16" fill="var(--mlab-surface)" stroke="var(--mlab-rule)" stroke-width="1.2"/>
       <text x="64" y="20" text-anchor="middle" font-size="10" font-weight="800" fill="var(--mlab-anchor)">TO VEINS &amp; HEART</text>
-      <!-- Venous / target organ drainage silhouette -->
-      <path d="M40 76 C36 52, 48 36, 64 36 C80 36, 92 52, 88 76 C84 86, 44 86, 40 76 Z"
-            fill="url(#mlab-sp-organ)" stroke="#1e3566" stroke-width="1.4"/>
-      <path d="M56 38 V28 M72 38 V28" stroke="#3b5b9a" stroke-width="3.5" stroke-linecap="round"/>
+      <!-- Venule in cross-section: thin wall, wide lumen of deoxygenated blood -->
+      <ellipse cx="64" cy="60" rx="34" ry="28" fill="#eef1f8" stroke="#7d8cb5" stroke-width="1"/>
+      <ellipse cx="64" cy="60" rx="30" ry="24" fill="#dfe6f6" stroke="#3b5b9a" stroke-width="1.4"/>
+      <circle cx="54" cy="56" r="5.5" fill="#8a2a3a"/><circle cx="54" cy="56" r="2.2" fill="#b86a78"/>
+      <circle cx="68" cy="66" r="5.5" fill="#8a2a3a"/><circle cx="68" cy="66" r="2.2" fill="#b86a78"/>
+      <circle cx="76" cy="52" r="5" fill="#8a2a3a"/><circle cx="76" cy="52" r="2" fill="#b86a78"/>
       <text x="64" y="106" text-anchor="middle" font-size="10" font-weight="700" fill="var(--mlab-ink)">Venule Outflow</text>
       <text x="64" y="120" text-anchor="middle" font-size="9.5" font-weight="600" fill="var(--mlab-muted)">Pc ${pcVen} · πc ${piC} mmHg</text>
     </g>
 
     <!-- Interstitial Space & Living Parenchymal Tissue Bed (Lung / Muscle / Kidney interstitium) -->
     <rect x="164" y="210" width="468" height="162" rx="16" fill="${fluidBg}" stroke="var(--mlab-rule)" stroke-width="1.2"/>
-    <text x="176" y="230" font-size="10.2" font-weight="800" fill="var(--mlab-ink)">INTERSTITIAL SPACE (fluid + ECM between organ cells)</text>
-    <text x="622" y="230" text-anchor="end" font-size="9.5" font-weight="800" fill="${badgeInk}">${isEdema ? 'Fluid pushes cells apart' : 'Thin, drained fluid film'}</text>
+    <text x="312" y="230" font-size="10.2" font-weight="800" fill="var(--mlab-ink)">INTERSTITIAL SPACE</text>
+    <text x="312" y="244" font-size="9" font-weight="600" fill="var(--mlab-muted)">fluid + matrix</text>
+    <text x="312" y="259" font-size="9.5" font-weight="800" fill="${badgeInk}">${isEdema ? 'Fluid pushes cells apart' : 'Thin, drained fluid film'}</text>
 
     <!-- Capillary Lumen & Endothelial Walls -->
     <rect x="144" y="160" width="508" height="44" fill="url(#mlab-sp-lumen)"/>
@@ -1895,9 +1943,9 @@ function renderStarlingPerfusionSvg({ mode = 'normal', step = 3, paused = false 
       <text x="400" y="97" font-size="9.5" font-weight="600" fill="var(--mlab-muted)">Oncotic sponge holding water in blood</text>
 
       <circle cx="546" cy="156" r="3" fill="#9d174d" stroke="#ffffff" stroke-width="1.2"/>
-      <polyline points="546,153 546,120 572,120" fill="none" stroke="var(--mlab-muted)" stroke-width="1.2"/>
-      <text x="578" y="117" font-size="10" font-weight="700" fill="var(--mlab-ink)">Capillary Endothelium</text>
-      <text x="578" y="129" font-size="9" font-weight="600" fill="var(--mlab-muted)">${isSepsis ? 'Wide leaky gaps (↑ Kf)' : 'Tight junctions block albumin'}</text>
+      <polyline points="546,153 546,124 540,124" fill="none" stroke="var(--mlab-muted)" stroke-width="1.2"/>
+      <text x="534" y="121" text-anchor="end" font-size="10" font-weight="700" fill="var(--mlab-ink)">Capillary Endothelium</text>
+      <text x="534" y="133" text-anchor="end" font-size="9" font-weight="600" fill="var(--mlab-muted)">${isSepsis ? 'Wide leaky gaps (↑ Kf)' : 'Tight junctions block albumin'}</text>
     </g>
 
     <!-- Bottom Live Starling Telemetry Strip -->
@@ -2041,7 +2089,7 @@ function renderNephronDiureticsSvg({ mode = 'loop', step = 3, paused = false }) 
 
     <!-- LEFT PANEL: Anatomical Looping Nephron -->
     <rect x="16" y="16" width="516" height="408" rx="14" fill="var(--mlab-surface)" stroke="var(--mlab-rule)" stroke-width="1.2"/>
-    <text x="34" y="42" font-size="14" font-weight="800" fill="var(--mlab-ink)">Nephron Segments &amp; Diuretic Targets</text>
+    <text x="34" y="42" font-size="14" font-weight="800" fill="var(--mlab-ink)">Nephron &amp; Diuretic Targets</text>
     <rect x="292" y="25" width="228" height="24" rx="12" fill="${meta.bg}"/>
     <text x="406" y="41" text-anchor="middle" font-size="10" font-weight="800" fill="${meta.color}">${escapeHtml(meta.badge)}</text>
 
@@ -2187,7 +2235,7 @@ function renderCardiacCycleSvg({ mode = 'normal', step = 2, paused = false }) {
 
     <!-- LEFT PANEL: Wiggers Pressure & Sound Curves -->
     <rect x="16" y="16" width="510" height="408" rx="14" fill="var(--mlab-surface)" stroke="var(--mlab-rule)" stroke-width="1.2"/>
-    <text x="34" y="42" font-size="14" font-weight="800" fill="var(--mlab-ink)">Wiggers Pressure Curves &amp; Heart Sounds</text>
+    <text x="34" y="42" font-size="14" font-weight="800" fill="var(--mlab-ink)">Wiggers Diagram</text>
     <rect x="278" y="25" width="234" height="24" rx="12" fill="${badge.bg}"/>
     <text x="395" y="41" text-anchor="middle" font-size="9.5" font-weight="800" fill="${badge.color}">${escapeHtml(badge.text)}</text>
 

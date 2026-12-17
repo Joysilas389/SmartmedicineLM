@@ -842,6 +842,33 @@ function attachToTargets(svg, labelBoxes = []) {
   return done;
 }
 
+/**
+ * Final self-check, run once per drawing after every repair: a label line whose tip still lands on
+ * nothing (empty space) is hidden rather than left pointing at nothing. The drawing records what it
+ * checked in data-audit, so problems are visible in tests and the console.
+ */
+function auditLeaders(svg, labelBoxes) {
+  const all = leaders(svg);
+  const shapes = collectTargetShapes(svg, new Set(all.map((L) => L.el)), 0.25);
+  const boxes = shapes.map((el) => ({ el, b: userBox(svg, el) })).filter((x) => x.b);
+  let checked = 0;
+  let hidden = 0;
+  for (const L of all) {
+    const aLabel = labelBoxes.some((lb) => near(L.a, lb, 14));
+    const bLabel = labelBoxes.some((lb) => near(L.b, lb, 14));
+    if (aLabel === bLabel) continue; // not a label line
+    checked++;
+    const tip = aLabel ? L.b : L.a;
+    const landed = boxes.some(({ el, b }) => near(tip, b, 2) && onShape(svg, el, b, tip));
+    if (!landed) {
+      L.el.style.display = 'none';
+      L.el.setAttribute('data-unattached', '1');
+      hidden++;
+    }
+  }
+  svg.dataset.audit = JSON.stringify({ leaders: checked, hidden });
+}
+
 /** Do segments p1–p2 and p3–p4 cross (touching ends excluded)? */
 export function segmentsCross(p1, p2, p3, p4) {
   const d = (a, b, c) => (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
@@ -1495,6 +1522,7 @@ function layoutAtRest(svg, { paper = '#fffdf6', force = false } = {}) {
   snapArrowTips(svg, allLabelBoxes, attached);
   snapLabelLines(svg, allLabelBoxes, attached);
   uncrossLeaders(svg, allLabelBoxes);
+  auditLeaders(svg, allLabelBoxes);
   reattachLabelEnds(svg, allLabelBoxes);
 
   // 3c. highlighter strips follow their words
