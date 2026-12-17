@@ -209,7 +209,9 @@ function showFind(find) {
   if (!find || !find.trim()) return;
   $('#viewerSearch').hidden = false;
   $('#viewerSearchInput').value = find.trim();
-  runSearch();
+  runSearch().then((n) => {
+    if (!n) $('#viewerSearch').hidden = true;
+  });
   history.replaceState(null, '', `#/viewer/${cur.doc.id}/${cur.page}`);
 }
 
@@ -508,6 +510,7 @@ async function runSearch() {
   out.innerHTML = hits.length
     ? hits.map((h) => `<button type="button" data-page="${h.page}"><strong>p. ${h.page}</strong> · …${escapeHtml(h.before)}<mark>${escapeHtml(h.match)}</mark>${escapeHtml(h.after)}…</button>`).join('')
     : '<div class="small text-body-secondary px-2">No matches.</div>';
+  return hits.length;
 }
 
 /** Renders the current PDF page to an image, for scanned pages with no text layer. */

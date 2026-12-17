@@ -943,6 +943,10 @@ mark.hl-annotated {
 }
 mark.hl-annotated.is-open { box-shadow: 0 0 0 2px var(--sm-hema); }
 .clues-hidden mark.hl { background: transparent !important; color: inherit !important; border-bottom-color: transparent !important; cursor: text; padding: 0; }
+.ann-host { position: relative; }
+.ann-host > .ann-card { background: #fff; }
+html.night .ann-host > .ann-card, [data-bs-theme="dark"] .ann-host > .ann-card { background: #24222f; }
+.ann-host > .ann-card { position: absolute; z-index: 30; margin: 0; box-shadow: 0 10px 28px rgba(0, 0, 0, .28); max-width: 100%; box-sizing: border-box; }
 .ann-card {
   margin: 8px 0 12px;
   padding: 10px 12px;
@@ -970,10 +974,10 @@ mark.hl-annotated.is-open { box-shadow: 0 0 0 2px var(--sm-hema); }
 .ann-pill.ann-yellow { background: color-mix(in srgb, #b45309 14%, transparent); color: #92400e; border-color: color-mix(in srgb, #b45309 35%, transparent); }
 .ann-pill.ann-pink { background: color-mix(in srgb, #be123c 14%, transparent); color: #9f1239; border-color: color-mix(in srgb, #be123c 35%, transparent); }
 .ann-pill.ann-blue { background: color-mix(in srgb, #1d4ed8 14%, transparent); color: #1e40af; border-color: color-mix(in srgb, #1d4ed8 35%, transparent); }
-[data-bs-theme="dark"] .ann-pill.ann-green { color: #86efac; }
-[data-bs-theme="dark"] .ann-pill.ann-yellow { color: #fcd34d; }
-[data-bs-theme="dark"] .ann-pill.ann-pink { color: #fda4af; }
-[data-bs-theme="dark"] .ann-pill.ann-blue { color: #93c5fd; }
+html.night .ann-pill.ann-green, [data-bs-theme="dark"] .ann-pill.ann-green { color: #86efac; }
+html.night .ann-pill.ann-yellow, [data-bs-theme="dark"] .ann-pill.ann-yellow { color: #fcd34d; }
+html.night .ann-pill.ann-pink, [data-bs-theme="dark"] .ann-pill.ann-pink { color: #fda4af; }
+html.night .ann-pill.ann-blue, [data-bs-theme="dark"] .ann-pill.ann-blue { color: #93c5fd; }
 .ann-bar {
   display: flex; flex-wrap: nowrap; align-items: flex-start; gap: 8px;
   margin: 8px 0 14px;
@@ -5124,6 +5128,8 @@ a.cite.cite-mem:hover { background: var(--sm-anchor); color: #fff; }
 .sp-page .bi-chevron-right { grid-column: 2; grid-row: 1 / span 2; color: var(--sm-muted); }
 .sp-title small { font-weight: 500; color: var(--sm-muted); }
 
+.sp-why { display: block; grid-column: 1 / -1; margin-top: 4px; font-size: .78rem; color: #166534; }
+html.night .sp-why, [data-bs-theme="dark"] .sp-why { color: #86efac; }
 .sp-none { font-size: .86rem; color: var(--sm-ink); padding: 8px 10px; border-radius: 10px; background: var(--sm-paper); border: 1px dashed var(--sm-rule); }
 
 /* Tested here: notes beside the book page */

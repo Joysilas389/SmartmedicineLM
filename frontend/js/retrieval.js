@@ -266,11 +266,14 @@ export async function searchInDocument(docId, term, limit = 40) {
   if (t.length < 2) return [];
   const chunks = (await db.byIndex('chunks', 'docId', docId)).sort((a, b) => a.page - b.page || a.order - b.order);
   const hits = [];
+  // Spacing and line breaks in a PDF's text never block a match.
+  const re = new RegExp(t.split(/\s+/).map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('\\s+'), 'i');
   for (const c of chunks) {
-    const i = c.text.toLowerCase().indexOf(t);
-    if (i < 0) continue;
+    const m = re.exec(c.text);
+    if (!m) continue;
+    const i = m.index;
     const start = Math.max(0, i - 60);
-    hits.push({ page: c.page, before: c.text.slice(start, i), match: c.text.slice(i, i + t.length), after: c.text.slice(i + t.length, i + t.length + 80) });
+    hits.push({ page: c.page, before: c.text.slice(start, i), match: m[0], after: c.text.slice(i + m[0].length, i + m[0].length + 80) });
     if (hits.length >= limit) break;
   }
   return hits;

@@ -17,6 +17,23 @@ export function parseHighlightContent(raw = '') {
   return text && note ? { text, note } : { text: s.trim(), note: '' };
 }
 
+/**
+ * The clue's colour when the model gave no g:/p:/b: prefix, read from what its note says:
+ * a trap or distractor → pink, the decisive pivot → green, a mechanism → blue, else yellow.
+ */
+export function clueKindFromNote(note = '') {
+  const n = String(note).toLowerCase();
+  if (/distract|red flag|trap|tempt|no bearing|irrelevant|incidental|unrelated|misdirect|not (the )?(cause|answer)|rules? out option|decoy/.test(n)) return 'pink';
+  if (/decisive|pivot|clinch|pathognomonic|key (finding|clue)|gives the answer|points? (straight )?to (the )?answer|rule-?in|diagnostic of|hallmark/.test(n)) return 'green';
+  if (/mechanism|pathway|because .* (activates|releases|binds)|secret/.test(n)) return 'blue';
+  return 'yellow';
+}
+
+/** Note text without Markdown emphasis marks (they show as literal ** in a tap card). */
+export function cleanNote(note = '') {
+  return String(note).replace(/\*+|__/g, '').replace(/\s{2,}/g, ' ').trim();
+}
+
 /** Extracts the <svg>…</svg> element from a fenced block's text (drops XML prologue, comments, text around it). */
 export function extractSvg(src = '') {
   const s = String(src).replace(/<\?xml[\s\S]*?\?>/gi, '').replace(/<!DOCTYPE[\s\S]*?>/gi, '').replace(/<!--[\s\S]*?-->/g, '');

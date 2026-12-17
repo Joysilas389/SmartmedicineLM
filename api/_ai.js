@@ -29,7 +29,7 @@ export function downFrom(rows, now = Date.now()) {
 
 /** Lightweight chat modes and generation tasks that can route to FAST_PROVIDER / FAST_MODEL. */
 export const FAST_MODES = new Set(['concise', 'recall', 'spoterror']);
-export const FAST_TASKS = new Set(['calc', 'pairs', 'dialogue']);
+export const FAST_TASKS = new Set(['calc', 'pairs', 'dialogue', 'bookpick']);
 
 async function load(db) {
   if (Date.now() - cache.at < TTL) return cache;

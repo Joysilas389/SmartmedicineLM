@@ -6,6 +6,8 @@
  */
 import { db } from './store.js';
 
+const GREEK = { α: 'alpha', β: 'beta', γ: 'gamma', δ: 'delta', κ: 'kappa', μ: 'mu', τ: 'tau' };
+const fold = (s) => String(s || '').toLowerCase().replace(/[αβγδκμτ]/g, (c) => GREEK[c]).replace(/\s+/g, ' ').trim();
 const norm = (s) => String(s || '').toLowerCase().replace(/\s+/g, ' ').trim();
 
 /**
@@ -21,10 +23,7 @@ export function findPhrase(text = '', phrase = '') {
   for (let i = 0; i < src.length; i++) {
     const c = src[i];
     if (/\s/.test(c)) {
-      if (!space && flat) {
-        flat += ' ';
-        map.push(i);
-      }
+      // Spaces are ignored entirely: a PDF text layer often drops the one at a line break.
       space = true;
     } else {
       flat += c.toLowerCase();
@@ -33,7 +32,7 @@ export function findPhrase(text = '', phrase = '') {
     }
   }
   const tryFind = (p) => {
-    const q = norm(p);
+    const q = norm(p).replace(/\s+/g, '');
     if (q.length < 6) return null;
     const at = flat.indexOf(q);
     if (at < 0) return null;
@@ -44,16 +43,39 @@ export function findPhrase(text = '', phrase = '') {
 
 /** The sentence of a passage that carries the most of the concept's words (for pages without a quote). */
 export function bestSentence(text = '', terms = []) {
-  const want = terms.map(norm).filter((t) => t.length >= 4);
+  const want = terms.map(fold).filter((t) => t.length >= 4);
   let best = '';
   let score = -1;
   for (const s of String(text).split(/(?<=[.;:])\s+|\n+/)) {
     const t = s.trim();
     if (t.length < 12 || t.length > 220) continue;
-    const n = want.filter((w) => norm(t).includes(w)).length;
+    const n = want.filter((w) => fold(t).includes(w)).length;
     if (n > score) [best, score] = [t, n];
   }
   return best || String(text).trim().slice(0, 160);
+}
+
+/** The `n` sentences of a passage that carry the most of the concept's words, best first. */
+export function topSentences(text = '', terms = [], n = 3) {
+  const want = terms.map(fold).filter((t) => t.length >= 4);
+  return String(text)
+    .split(/(?<=[.;])\s+|\n+/)
+    .map((s) => s.trim())
+    .filter((t) => t.length >= 25 && t.length <= 260)
+    .map((t) => ({ t, n: want.filter((w) => fold(t).includes(w)).length }))
+    .filter((x) => x.n > 0)
+    .sort((a, b) => b.n - a.n)
+    .slice(0, n)
+    .map((x) => x.t);
+}
+
+/** Validates the book check's reply against what was offered → { page, sentence, why } or null. */
+export function readBookPick(obj, pages) {
+  if (obj?.page == null || obj?.sentence == null) return null;
+  const pi = Number(obj.page);
+  const si = Number(obj?.sentence);
+  if (!Number.isInteger(pi) || !Number.isInteger(si) || !pages[pi] || !pages[pi].sentences?.[si]) return null;
+  return { page: pi, sentence: si, why: String(obj.why || '').slice(0, 160) };
 }
 
 /** The 📖 quotes the lesson wrote: [{ book, page (printed), phrase }]. */
