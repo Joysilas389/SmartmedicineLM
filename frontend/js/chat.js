@@ -1238,8 +1238,12 @@ async function finishAnswer({ chat, node, aiMsg, text, sources, inputChars, outC
   let askedBy = node.previousElementSibling;
   while (askedBy && !askedBy.classList.contains('msg-user')) askedBy = askedBy.previousElementSibling;
   aiMsg.studyFor = (askedBy?.querySelector('.bubble')?.textContent || '').slice(0, 1500);
-  renderSources(node, aiMsg);
   const block = extractConceptBlock(text);
+  // Concept mapping: the answer names the concept it tested; find THAT in the learner's books (a short,
+  // precise query, on the device, after the answer has arrived), so the pages to study are the concept's
+  // pages rather than whatever shares words with the question stem.
+  aiMsg.conceptPages = block?.concept ? await conceptPagesFor(block).catch(() => []) : [];
+  renderSources(node, aiMsg);
   if (block) {
     const concept = mergeLessonBlock(block);
     if (concept) {
@@ -1596,15 +1600,26 @@ function renderGroundingBadge(el, m) {
   }
 }
 
+/** The pages of the learner's ready books that cover an answer's concept (and its key links). */
+async function conceptPagesFor(block) {
+  const ids = state.documents.filter((d) => d.status === 'ready').map((d) => d.id);
+  if (!ids.length) return [];
+  const links = (Array.isArray(block.relations) ? block.relations : []).map((r) => (Array.isArray(r) ? r[1] : '')).filter(Boolean).slice(0, 3);
+  const query = [block.concept, ...links].join(' ').slice(0, 300);
+  const hits = await search(query, { docIds: ids, k: 4 });
+  const titles = new Map(state.documents.map((d) => [d.id, d.title]));
+  return hits.map((h) => ({ docId: h.chunk.docId, docName: titles.get(h.chunk.docId) || 'Document', page: h.chunk.page, section: h.chunk.section || '', snippet: h.chunk.text.slice(0, 280), concept: block.concept }));
+}
+
 function renderSources(el, m) {
   const box = el.querySelector('.msg-sources');
   if (!box) return;
   const list = m.sources || [];
   let html = '';
   // Where to study: the exact pages of the learner's own book this answer drew on.
-  const pages = studyPages(list, m.studyFor || '');
+  const pages = studyPages([...(m.conceptPages || []), ...list], `${m.studyFor || ''} ${m.concept || ''}`);
   if (pages.length)
-    html += `<div class="study-pages"><div class="sp-title"><i class="bi bi-bookmark-star me-1"></i>Study these pages in your book</div>${pages
+    html += `<div class="study-pages"><div class="sp-title"><i class="bi bi-bookmark-star me-1"></i>Study these pages in your book${m.conceptPages?.length ? ` <small>· ${escapeHtml(m.conceptPages[0].concept)}</small>` : ''}</div>${pages
       .map(
         (p) => `<button type="button" class="sp-page" data-study-doc="${escapeHtml(p.docId)}" data-page="${p.page}" data-find="${escapeHtml(p.find)}">
           <span class="sp-where"><b>p. ${p.page}</b> · ${escapeHtml(p.docName)}${p.section ? ` · ${escapeHtml(p.section)}` : ''}</span>
