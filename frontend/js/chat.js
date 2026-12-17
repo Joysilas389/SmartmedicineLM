@@ -897,7 +897,9 @@ async function runAssistant(chat, userMsg, images, pinned) {
             const previousUser = [...els.thread.querySelectorAll('.msg-user .bubble')].slice(-2, -1)[0]?.textContent || '';
             const followUp = userMsg.content.split(/\s+/).length < 8;
             const query = followUp ? `${userMsg.content} ${chat.title.replace(/ — .*/, '')} ${previousUser}` : userMsg.content;
-            const hits = await search(query, { docIds: scope, k: s.retrievalK, pinned });
+            // A pasted vignette has many clinical clues and much filler: weigh more clues, accept a lower share.
+            const vignette = userMsg.content.split(/\s+/).length >= 40;
+            const hits = await search(query, { docIds: scope, k: vignette ? Math.max(s.retrievalK || 6, 8) : s.retrievalK, pinned, ...(vignette ? { minCoverage: 0.18 } : {}) });
             const titles = new Map(state.documents.map((d) => [d.id, d.title]));
             return hits.map((h, i) => ({
               tag: `S${i + 1}`,
