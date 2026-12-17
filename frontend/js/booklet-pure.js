@@ -3,8 +3,8 @@
  */
 
 /** "==clue==", "==g:clue==", "==p:clue==", "==b:clue==" → highlighter marks. */
-export const HIGHLIGHT_RE = /^==(?:([ygpb]):)?(?=\S)([^\n]*?\S)==(?!=)/;
-export const HIGHLIGHT_COLORS = { y: 'yellow', g: 'green', p: 'pink', b: 'blue' };
+export const HIGHLIGHT_RE = /^==(?:(y|g|p|b|r|yellow|green|pink|blue|red)\s*:\s*)?(?=\S)([^\n]*?\S)==(?!=)/i;
+export const HIGHLIGHT_COLORS = { y: 'yellow', g: 'green', p: 'pink', b: 'blue', r: 'pink', yellow: 'yellow', green: 'green', pink: 'pink', blue: 'blue', red: 'pink' };
 
 /** Splits "clue | inline annotation note" into { text, note }. Plain "clue" returns { text, note: '' }. */
 export function parseHighlightContent(raw = '') {
@@ -23,8 +23,8 @@ export function parseHighlightContent(raw = '') {
  */
 export function clueKindFromNote(note = '') {
   const n = String(note).toLowerCase();
-  if (/distract|red flag|trap|tempt|no bearing|irrelevant|incidental|unrelated|misdirect|not (the )?(cause|answer)|rules? out option|decoy/.test(n)) return 'pink';
-  if (/decisive|pivot|clinch|pathognomonic|key (finding|clue)|gives the answer|points? (straight )?to (the )?answer|rule-?in|diagnostic of|hallmark/.test(n)) return 'green';
+  if (/distract|red flag|red herring|trap|tempt|no bearing|irrelevant|not relevant|incidental|unrelated|misdirect|mislead|not (the )?(cause|answer|why)|rules? out|decoy|background (noise|detail)|does ?n.t (matter|explain|change)/.test(n)) return 'pink';
+  if (/decisive|pivot|clinch|pathognomonic|key (finding|clue|contrast)|the tell|gives (away )?the answer|points? (straight |directly )?to (the )?(answer|diagnosis)|rule-?in|diagnostic of|hallmark|proves|isolates|control (group|comparison)|same vaccine|contrast with|only difference|distinguish/.test(n)) return 'green';
   if (/mechanism|pathway|because .* (activates|releases|binds)|secret/.test(n)) return 'blue';
   return 'yellow';
 }
