@@ -1,3 +1,4 @@
+import { studyPages } from './study-pages.js';
 /* Chat workspace: history, composer, retrieval → teaching controller → streaming render. */
 import { state, saveSettings, POLICY_TOGGLES, isOwnerView } from './state.js';
 import { db } from './store.js';
@@ -1231,6 +1232,9 @@ async function finishAnswer({ chat, node, aiMsg, text, sources, inputChars, outC
   aiMsg.invalidCitations = check.invalid;
   renderGroundingBadge(node, aiMsg);
   renderEchoes(node, aiMsg);
+  let askedBy = node.previousElementSibling;
+  while (askedBy && !askedBy.classList.contains('msg-user')) askedBy = askedBy.previousElementSibling;
+  aiMsg.studyFor = (askedBy?.querySelector('.bubble')?.textContent || '').slice(0, 1500);
   renderSources(node, aiMsg);
   const block = extractConceptBlock(text);
   if (block) {
@@ -1590,6 +1594,16 @@ function renderSources(el, m) {
   if (!box) return;
   const list = m.sources || [];
   let html = '';
+  // Where to study: the exact pages of the learner's own book this answer drew on.
+  const pages = studyPages(list, m.studyFor || '');
+  if (pages.length)
+    html += `<div class="study-pages"><div class="sp-title"><i class="bi bi-bookmark-star me-1"></i>Study these pages in your book</div>${pages
+      .map(
+        (p) => `<button type="button" class="sp-page" data-study-doc="${escapeHtml(p.docId)}" data-page="${p.page}" data-find="${escapeHtml(p.find)}">
+          <span class="sp-where"><b>p. ${p.page}</b> · ${escapeHtml(p.docName)}${p.section ? ` · ${escapeHtml(p.section)}` : ''}</span>
+          <span class="sp-text">${p.html}</span><i class="bi bi-chevron-right"></i></button>`
+      )
+      .join('')}</div>`;
   if (list.length) {
     const cid = `src-${m.id}`;
     html += `<button class="sources-toggle" type="button" data-bs-toggle="collapse" data-bs-target="#${cid}" aria-expanded="false" aria-controls="${cid}">
@@ -1614,6 +1628,11 @@ async function onThreadClick(e) {
     const s = msg?.sources?.find((x) => x.tag === cite.dataset.tag);
     if (s) location.hash = `#/viewer/${s.docId}/${s.page || 1}`;
     else toast('That citation does not match any passage that was retrieved for this answer.', 'warning');
+    return;
+  }
+  const study = e.target.closest('[data-study-doc]');
+  if (study) {
+    location.hash = `#/viewer/${study.dataset.studyDoc}/${study.dataset.page || 1}/${encodeURIComponent(study.dataset.find || '')}`;
     return;
   }
   const src = e.target.closest('[data-open-source]');
