@@ -68,3 +68,13 @@ test('a turn that needs the web goes first to a provider that can search', async
   await chain.stream({ web: false, messages: [] });
   assert.deepEqual(used, ['deepseek:false']);
 });
+
+test('First Aid Greek letters are searchable words; every teaching answer names its concept', async () => {
+  const { tokenize } = await import('../frontend/js/retrieval.js');
+  assert.ok(tokenize('Interferon-γ release assay').includes(tokenize('gamma')[0]));
+  const { buildTeachingRequest } = await import('../ai/teacher/controller.js');
+  const q = 'A 58-year-old woman comes to the office. Her white blood cells are incubated with mycobacterial antigens and a large amount of interferon-gamma is detected. Which of the following cell types is most directly responsible for this finding?';
+  const t = buildTeachingRequest({ messages: [{ role: 'user', content: q }], controls: { mode: 'auto' } });
+  assert.equal(t.mode, 'vignette');
+  assert.match(JSON.stringify(t), /Knowledge graph block/);
+});

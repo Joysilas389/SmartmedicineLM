@@ -1242,6 +1242,7 @@ async function finishAnswer({ chat, node, aiMsg, text, sources, inputChars, outC
   // Concept mapping: the answer names the concept it tested; find THAT in the learner's books (a short,
   // precise query, on the device, after the answer has arrived), so the pages to study are the concept's
   // pages rather than whatever shares words with the question stem.
+  aiMsg.conceptName = block?.concept || '';
   aiMsg.conceptPages = block?.concept ? await conceptPagesFor(block).catch(() => []) : [];
   renderSources(node, aiMsg);
   if (block) {
@@ -1617,7 +1618,12 @@ function renderSources(el, m) {
   const list = m.sources || [];
   let html = '';
   // Where to study: the exact pages of the learner's own book this answer drew on.
-  const pages = studyPages([...(m.conceptPages || []), ...list], `${m.studyFor || ''} ${m.concept || ''}`);
+  // When the answer named its concept, its pages are the ones to study (stem word-matches can mislead).
+  const conceptKnown = Array.isArray(m.conceptPages) && m.conceptName;
+  const pages = studyPages(conceptKnown ? m.conceptPages : [...(m.conceptPages || []), ...list], `${m.studyFor || ''} ${m.concept || ''}`);
+  const haveBooks = state.documents.some((d) => d.status === 'ready');
+  if (!pages.length && haveBooks && (conceptKnown || m.studyFor))
+    html += `<div class="study-pages"><div class="sp-title"><i class="bi bi-bookmark-x me-1"></i>Not in your books</div><div class="sp-none">No page in your uploaded books covers ${conceptKnown ? `<b>${escapeHtml(m.conceptName)}</b>` : 'this question'}. ${m.web ? 'The answer used reputable web sources instead.' : 'The answer is from general medical knowledge.'}</div></div>`;
   if (pages.length)
     html += `<div class="study-pages"><div class="sp-title"><i class="bi bi-bookmark-star me-1"></i>Study these pages in your book${m.conceptPages?.length ? ` <small>· ${escapeHtml(m.conceptPages[0].concept)}</small>` : ''}</div>${pages
       .map(

@@ -5110,6 +5110,8 @@ a.cite.cite-mem:hover { background: var(--sm-anchor); color: #fff; }
 .sp-page .sp-where { font-size: .82rem; color: var(--sm-muted); grid-column: 1; }
 .sp-page .sp-where b { color: var(--sm-ink); }
 .sp-page .sp-text { grid-column: 1; font-size: .86rem; line-height: 1.35; }
-.sp-page .sp-text mark { background: #fde68a; color: inherit; padding: 0 1px; border-radius: 2px; }
+.sp-page .sp-text mark { background: #fde68a; color: #1e1b2e; padding: 0 2px; border-radius: 3px; font-weight: 600; }
 .sp-page .bi-chevron-right { grid-column: 2; grid-row: 1 / span 2; color: var(--sm-muted); }
 .sp-title small { font-weight: 500; color: var(--sm-muted); }
+
+.sp-none { font-size: .86rem; color: var(--sm-ink); padding: 8px 10px; border-radius: 10px; background: var(--sm-paper); border: 1px dashed var(--sm-rule); }
