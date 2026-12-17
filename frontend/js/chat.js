@@ -1,3 +1,4 @@
+import { bookQuotes, bestSentence, recordTested } from './tested-notes.js';
 import { printedPage } from './page-labels.js';
 import { studyPages } from './study-pages.js';
 /* Chat workspace: history, composer, retrieval → teaching controller → streaming render. */
@@ -1247,6 +1248,7 @@ async function finishAnswer({ chat, node, aiMsg, text, sources, inputChars, outC
   // pages rather than whatever shares words with the question stem.
   aiMsg.conceptName = block?.concept || '';
   aiMsg.conceptPages = block?.concept ? await conceptPagesFor(block).catch(() => []) : [];
+  linkToBook(aiMsg, text, chat).catch((err) => console.warn('Could not mark the book', err));
   renderSources(node, aiMsg);
   if (block) {
     const concept = mergeLessonBlock(block);
@@ -1602,6 +1604,26 @@ function renderGroundingBadge(el, m) {
     badge.textContent = 'No source: general knowledge · verify';
     badge.title = 'Neither your books nor the web were used for this answer; it is from general medical knowledge. Tap Verify facts to cross-check.';
   }
+}
+
+/**
+ * Marks the book: the phrase the lesson quoted (📖) — or, failing that, the concept page's key
+ * sentence — is highlighted on the real PDF page with a "tested here" note linking back to this question.
+ */
+async function linkToBook(aiMsg, text, chat) {
+  const stem = (aiMsg.studyFor || '').replace(/\s+/g, ' ').trim();
+  if (!stem) return;
+  const test = { chatId: chat.id, msgId: aiMsg.id, concept: aiMsg.conceptName || '', stem: stem.slice(0, 240), at: Date.now() };
+  const marks = [];
+  for (const q of bookQuotes(text).slice(0, 3)) {
+    const doc = state.documents.find((d) => d.title === q.book) || state.documents.find((d) => (aiMsg.sources || []).some((s) => s.docId === d.id));
+    if (doc) marks.push({ docId: doc.id, page: q.page + (Number(doc.pageOffset) || 0), phrase: q.phrase });
+  }
+  if (!marks.length && aiMsg.conceptPages?.length) {
+    const p = aiMsg.conceptPages[0];
+    marks.push({ docId: p.docId, page: p.page, phrase: bestSentence(p.snippet, `${aiMsg.conceptName} ${stem}`.split(/\W+/)) });
+  }
+  for (const m of marks) await recordTested({ ...m, test });
 }
 
 /** The pages of the learner's ready books that cover an answer's concept (and its key links). */

@@ -7,6 +7,7 @@
 import { say, canSpeak } from './speak.js';
 import { db } from './store.js';
 import { uid, toast } from './ui.js';
+import { findPhrase } from './tested-notes.js';
 
 export const INKS = [
   { key: 'yellow', label: 'Yellow', color: '#ffd84d' },
@@ -216,7 +217,16 @@ export async function enableHighlighting(root, target) {
   root.dataset.hlOn = target;
   targets.set(root, target);
   try {
-    for (const h of await load(target)) paint(root, h);
+    for (const h of await load(target)) {
+      // A highlight saved by phrase (a tested passage) is placed on the page's text the first time it is shown.
+      if (h.start == null && h.phrase) {
+        const at = findPhrase(root.textContent, h.phrase);
+        if (!at) continue;
+        Object.assign(h, at);
+        save(h).catch(() => {});
+      }
+      paint(root, h);
+    }
   } catch (err) {
     console.warn('Could not load highlights', err);
   }

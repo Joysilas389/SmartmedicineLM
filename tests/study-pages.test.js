@@ -90,3 +90,14 @@ test('printed page numbers: PDF page 279 is First Aid page 257', async () => {
   assert.equal(printedPage({}, 12), 12);
   assert.equal(inferPageOffset([{ page: 5, text: 'no numbers here' }]), 0);
 });
+
+test('tested here: book quotes parsed, phrase found in messy page text, best sentence chosen', async () => {
+  const { findPhrase, bookQuotes, bestSentence } = await import('../frontend/js/tested-notes.js');
+  const answer = 'Text.\n> 📖 **Your book, USMLE First Aid Step 1 2026 p. 180:** "Interferon-γ release assay (IGRA) — fewer false positives from BCG" [S1]\nMore.';
+  assert.deepEqual(bookQuotes(answer), [{ book: 'USMLE First Aid Step 1 2026', page: 180, phrase: 'Interferon-γ release assay (IGRA) — fewer false positives from BCG' }]);
+  const layer = 'TB tests  Interferon-γ   release assay (IGRA) —\nfewer false positives from BCG vaccination.';
+  const at = findPhrase(layer, 'Interferon-γ release assay (IGRA) — fewer false positives from BCG');
+  assert.ok(at && layer.slice(at.start, at.end).startsWith('Interferon-γ'));
+  assert.equal(findPhrase(layer, 'not on this page at all'), null);
+  assert.match(bestSentence('Renal stuff here today. IGRA measures interferon-gamma from sensitized T cells. Other.', ['interferon', 'gamma', 'sensitized']), /IGRA measures/);
+});

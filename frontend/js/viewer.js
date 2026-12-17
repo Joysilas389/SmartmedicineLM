@@ -1,3 +1,4 @@
+import { testedOnPage } from './tested-notes.js';
 /* Document viewer (spec §10): thumbnails, navigation, zoom, search, selectable text, page actions. */
 import { examShort } from './exams.js';
 import { enableHighlighting } from './highlights.js';
@@ -195,6 +196,27 @@ function showFind(find) {
   history.replaceState(null, '', `#/viewer/${cur.doc.id}/${cur.page}`);
 }
 
+/** "Tested here" notes beside the page: the questions that tested its highlighted phrases. */
+async function showTestedNotes(sheetEl, docId, page) {
+  const notes = await testedOnPage(docId, page).catch(() => []);
+  if (!notes.length || cur.page !== page) return;
+  const box = document.createElement('aside');
+  box.className = 'tested-notes';
+  box.innerHTML = `<div class="tn-title"><i class="bi bi-pin-angle-fill me-1"></i>Tested here</div>${notes
+    .map(
+      (n) => `<a class="tn-note" href="#/chat/${encodeURIComponent(n.chatId)}?msg=${encodeURIComponent(n.msgId || '')}">
+        ${n.concept ? `<b>${escapeHtml(n.concept)}</b>` : ''}
+        <span class="tn-phrase">“${escapeHtml(n.phrase.slice(0, 140))}”</span>
+        <span class="tn-stem">${escapeHtml(n.stem.slice(0, 170))}${n.stem.length > 170 ? '…' : ''}</span>
+        <small>Open the question <i class="bi bi-arrow-right"></i></small></a>`
+    )
+    .join('')}`;
+  const wrap = document.createElement('div');
+  wrap.className = 'pdf-with-notes';
+  sheetEl.replaceWith(wrap);
+  wrap.append(sheetEl, box);
+}
+
 function clamp(n, lo, hi) {
   return Math.min(hi, Math.max(lo, Number.isFinite(n) ? n : lo));
 }
@@ -285,7 +307,10 @@ async function renderPage() {
       layer.style.setProperty('--scale-factor', String(scale));
       const pdfjsLib = await loadPdfJs();
       await pdfjsLib.renderTextLayer({ textContentSource: page.streamTextContent(), container: layer, viewport }).promise;
-      if (shown === cur.page) enableHighlighting(layer, `pdf:${cur.doc.id}:${shown}`);
+      if (shown === cur.page) {
+        await enableHighlighting(layer, `pdf:${cur.doc.id}:${shown}`);
+        showTestedNotes(sheetEl, cur.doc.id, shown);
+      }
     } catch { /* no text layer (scanned page): the page still shows */ }
   } catch (err) {
     if (err?.name !== 'RenderingCancelledException') console.warn(err);
