@@ -12,7 +12,7 @@ import { graph } from './knowledge-store.js';
 import { offlineAnswer } from './offline-gather.js';
 import { estimateCost, formatUsd, SYSTEM_PROMPT_CHARS, pricesForModel } from './cost.js';
 import { checkCitations } from './validators.js';
-import { search } from './retrieval.js';
+import { search, indexReady } from './retrieval.js';
 import { imageForModel, classifyFile } from './ingestion.js';
 import { uploadFiles } from './library.js';
 import { addCards } from './flashcards.js';
@@ -912,7 +912,8 @@ async function runAssistant(chat, userMsg, images, pinned) {
             return [];
           }
         })(),
-        1200,
+        // A big book's index takes a few seconds to build on a phone the first time; wait for it then.
+        indexReady() ? 1200 : 9000,
         [],
       )
     : Promise.resolve([]);
@@ -1570,22 +1571,26 @@ function renderGroundingBadge(el, m) {
   }
   const hasLib = Boolean(m.sourcesCited && m.sources?.length);
   const hasWeb = Boolean(m.web || /```websources\b/i.test(m.content || ''));
+  // Say plainly where the answer came from: which of your books (and how many pages), the web, or neither.
+  const books = [...new Set((m.sources || []).map((x) => x.docName).filter(Boolean))];
+  const pages = new Set((m.sources || []).map((x) => `${x.docId}:${x.page}`)).size;
+  const bookText = `From your book${books.length > 1 ? 's' : ''}: ${books.slice(0, 2).join(', ')}${books.length > 2 ? ` +${books.length - 2}` : ''} · ${pages} page${pages === 1 ? '' : 's'}`;
   if (hasLib && hasWeb) {
     badge.className = 'grounding-tag grounding-verified';
-    badge.textContent = `Library (${m.sources.length}) + Web`;
-    badge.title = 'Grounded in your uploaded library passages and cross-checked with reputable medical web sources.';
+    badge.textContent = `${bookText} + the web`;
+    badge.title = 'From passages in your own uploaded books, cross-checked with reputable medical websites (listed under the answer).';
   } else if (hasLib) {
     badge.className = 'grounding-tag grounding-library';
-    badge.textContent = `Library (${m.sources.length})`;
-    badge.title = 'Grounded in citations from your uploaded study library.';
+    badge.textContent = bookText;
+    badge.title = 'From passages in your own uploaded books, on this device. The pages are listed under the answer.';
   } else if (hasWeb) {
     badge.className = 'grounding-tag grounding-web';
-    badge.textContent = 'Web verified';
-    badge.title = 'Grounded in reputable medical web sources (NCBI/StatPearls, CDC, WHO, specialty societies).';
+    badge.textContent = 'From the web (not your books)';
+    badge.title = 'Your books did not cover this; it comes from reputable medical websites, listed under the answer.';
   } else {
     badge.className = 'grounding-tag grounding-general';
-    badge.textContent = 'AI memory · verify';
-    badge.title = 'Generated from general medical knowledge without a retrieved source — tap Verify facts below to cross-check.';
+    badge.textContent = 'No source: general knowledge · verify';
+    badge.title = 'Neither your books nor the web were used for this answer; it is from general medical knowledge. Tap Verify facts to cross-check.';
   }
 }
 

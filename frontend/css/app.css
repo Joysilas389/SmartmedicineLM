@@ -255,7 +255,7 @@ body.sidebar-collapsed .side-copy { display: none; }
 .msg-ai .msg-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin-bottom: 8px; font-size: .84rem; color: var(--sm-muted); font-weight: 600; }
 .msg-ai .msg-head .brand-mark svg { width: 20px; height: 20px; }
 .mode-tag { font-weight: 500; font-size: .74rem; padding: 2px 8px; border-radius: 99px; background: var(--sm-hema-soft); color: var(--sm-hema); }
-.grounding-tag { font-weight: 600; font-size: .72rem; padding: 2px 8px; border-radius: 99px; line-height: 1.35; white-space: nowrap; }
+.grounding-tag { font-weight: 600; font-size: .72rem; padding: 2px 8px; border-radius: 99px; line-height: 1.35; white-space: normal; max-width: 100%; }
 .grounding-tag.grounding-library,
 .grounding-tag.grounding-verified { background: #ecfdf5; color: #14532d; border: 1px solid #bbf7d0; }
 .grounding-tag.grounding-web { background: #eff6ff; color: #1e40af; border: 1px solid #bfdbfe; }

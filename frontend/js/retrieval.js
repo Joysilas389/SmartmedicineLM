@@ -83,6 +83,22 @@ let index = null; // { docs: Map(chunkId -> {chunk, tf, len}), df: Map, avgLen, 
 
 export function invalidateIndex() {
   index = null;
+  warmIndex();
+}
+
+/** True once the library's search index is built (searches then take milliseconds). */
+export function indexReady() {
+  return Boolean(index);
+}
+
+let warming = null;
+/** Builds the index in the background, so the first question after opening the app is fast. */
+export function warmIndex() {
+  if (index || warming || typeof window === 'undefined') return warming;
+  const run = () => (warming = buildIndex().catch(() => null).finally(() => (warming = null)));
+  if (window.requestIdleCallback) window.requestIdleCallback(run, { timeout: 3000 });
+  else setTimeout(run, 800);
+  return warming;
 }
 
 async function buildIndex() {
@@ -113,7 +129,7 @@ async function buildIndex() {
  * rather than the least-bad passages.
  */
 export async function search(query, { docIds = null, k = 6, pinned = null, minScore = 1.2, strict = true, minCoverage = 0.3 } = {}) {
-  const idx = index || (await buildIndex());
+  const idx = index || (warming && (await warming)) || (await buildIndex());
   const allowed = docIds && docIds.length ? new Set(docIds) : null;
   const base = [...new Set(tokenize(query))];
   const qTokens = expand(base);
