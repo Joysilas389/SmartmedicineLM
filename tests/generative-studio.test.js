@@ -482,8 +482,8 @@ test('Medical illustration precision: relative/H/V path endpoints, pointer-end d
   assert.equal(marchConeToTarget({ x: 100, y: 100 }, { x: 1, y: 0 }, () => false), null);
 
   // 6. Prompts enforce 3-column monotonic-Y layout, coordinate-derived pointers, and layered Bézier craft
-  assert.match(CHAT_VISUAL_SVG, /MONOTONIC Y-ORDER/);
-  assert.match(CHAT_VISUAL_SVG, /COORDINATE-DERIVED EXACT POINTERS/);
+  assert.match(CHAT_VISUAL_SVG, /ordered top-to-bottom like their targets/);
+  assert.match(CHAT_VISUAL_SVG, /ends on its target/);
   const bk = bookletStaticInstructions({ style: 'netter' });
   assert.match(bk, /exact same vertical y-order as their targets/);
   assert.match(bk, /never put the text label inside that id/);

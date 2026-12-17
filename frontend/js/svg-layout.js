@@ -853,11 +853,21 @@ function auditLeaders(svg, labelBoxes) {
   const boxes = shapes.map((el) => ({ el, b: userBox(svg, el) })).filter((x) => x.b);
   let checked = 0;
   let hidden = 0;
+  let moved = 0;
+  const textBoxes = [...svg.querySelectorAll('text')].filter((t) => !isHiddenSvgNode(t) && t.textContent.trim()).map((t) => userBox(svg, t)).filter(Boolean);
+  const allBoxes = [...labelBoxes, ...textBoxes];
   for (const L of all) {
-    const aLabel = labelBoxes.some((lb) => near(L.a, lb, 14));
-    const bLabel = labelBoxes.some((lb) => near(L.b, lb, 14));
-    if (aLabel === bLabel) continue; // not a label line
+    const hit = labelEndOf(L, allBoxes);
+    if (!hit) continue; // not a label line
     checked++;
+    const { end, box } = hit;
+    const aLabel = end === 'a';
+    if (box && edgeGap(L[end], box) > 1.5) {
+      const fixed = { x: Math.max(box.x, Math.min(box.x + box.w, L[end].x)), y: Math.max(box.y, Math.min(box.y + box.h, L[end].y)) };
+      setEnd(svg, L, end, fixed);
+      L[end] = fixed;
+      moved++;
+    }
     const tip = aLabel ? L.b : L.a;
     const landed = boxes.some(({ el, b }) => near(tip, b, 2) && onShape(svg, el, b, tip));
     if (!landed) {
@@ -866,7 +876,27 @@ function auditLeaders(svg, labelBoxes) {
       hidden++;
     }
   }
-  svg.dataset.audit = JSON.stringify({ leaders: checked, hidden });
+  svg.dataset.audit = JSON.stringify({ leaders: checked, hidden, started: moved });
+}
+
+/**
+ * Which end of a leader belongs to a label, and that label's box. Models often start a line a
+ * little way off its pill (16–80 units), so the end nearer a label counts when the other end is
+ * clearly farther from every label.
+ */
+function labelEndOf(L, boxes, reach = 80) {
+  const best = (pt) => boxes.reduce((m, b) => { const g = edgeGap(pt, b); return g < m.g ? { g, b } : m; }, { g: Infinity, b: null });
+  const A = best(L.a), B = best(L.b);
+  if (A.g <= reach && B.g > A.g + 20) return { end: 'a', tip: 'b', box: A.b, gap: A.g };
+  if (B.g <= reach && A.g > B.g + 20) return { end: 'b', tip: 'a', box: B.b, gap: B.g };
+  return null;
+}
+
+/** Distance from a point to the edge of a box (0 when inside or on it). */
+function edgeGap(pt, b) {
+  const dx = Math.max(b.x - pt.x, 0, pt.x - (b.x + b.w));
+  const dy = Math.max(b.y - pt.y, 0, pt.y - (b.y + b.h));
+  return Math.hypot(dx, dy);
 }
 
 /** Do segments p1–p2 and p3–p4 cross (touching ends excluded)? */
@@ -884,15 +914,14 @@ function uncrossLeaders(svg, labelBoxes) {
   const texts = [...svg.querySelectorAll('text')].filter((t) => !isHiddenSvgNode(t) && t.textContent.trim());
   const boxes = new Map(texts.map((t) => [t, userBox(svg, t)]));
   const items = [];
+  const allBoxes = [...labelBoxes, ...[...boxes.values()].filter(Boolean)];
   for (const L of leaders(svg)) {
-    const aLabel = labelBoxes.some((lb) => near(L.a, lb, 14));
-    const bLabel = labelBoxes.some((lb) => near(L.b, lb, 14));
-    if (aLabel === bLabel) continue;
-    const end = aLabel ? 'a' : 'b';
-    const tip = end === 'a' ? 'b' : 'a';
+    const hit = labelEndOf(L, allBoxes);
+    if (!hit) continue;
+    const { end, tip, box } = hit;
     const label = texts.filter((t) => {
       const b = boxes.get(t);
-      return b && near(L[end], b, 14);
+      return b && b.x < box.x + box.w + 2 && b.x + b.w > box.x - 2 && b.y < box.y + box.h + 2 && b.y + b.h > box.y - 2;
     });
     if (label.length) items.push({ L, end, tip, label });
   }
@@ -915,6 +944,18 @@ function uncrossLeaders(svg, labelBoxes) {
       }
     }
   }
+  // The pill or box drawn behind a label travels with its words.
+  const backs = [...svg.querySelectorAll('rect, path, polygon, ellipse')].filter((el) => !isHiddenSvgNode(el) && !el.closest('marker, defs'));
+  for (const it of items) {
+    const u = unionBoxes(it.label.map((t) => boxes.get(t)));
+    if (!u) continue;
+    for (const el of backs) {
+      const b = userBox(svg, el);
+      if (!b || b.w * b.h > u.w * u.h * 8) continue;
+      const holds = b.x <= u.x + 2 && b.y <= u.y + 2 && b.x + b.w >= u.x + u.w - 2 && b.y + b.h >= u.y + u.h - 2;
+      if (holds && !it.label.includes(el)) it.label.push(el);
+    }
+  }
   const move = (t, dy) => {
     const prev = t.getAttribute('transform') || '';
     t.setAttribute('transform', `translate(0 ${dy.toFixed(1)}) ${prev}`.trim());
@@ -927,7 +968,7 @@ function uncrossLeaders(svg, labelBoxes) {
         const sameRail = Math.sign(A.L[A.end].x - A.L[A.tip].x) === Math.sign(B.L[B.end].x - B.L[B.tip].x);
         if (!sameRail || !segmentsCross(A.L[A.end], A.L[A.tip], B.L[B.end], B.L[B.tip])) continue;
         if (A.label.some((t) => B.label.includes(t))) continue;
-        const top = (it) => unionBoxes(it.label.map((t) => boxes.get(t))).y;
+        const top = (it) => unionBoxes(it.label.map((t) => boxes.get(t) || userBox(svg, t)).filter(Boolean)).y;
         const dy = B.L[B.end].y - A.L[A.end].y;
         if (Math.sign(top(B) - top(A)) !== Math.sign(dy)) continue; // labels not in the line order; leave them
         for (const t of A.label) move(t, dy);
