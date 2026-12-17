@@ -331,4 +331,30 @@ Output ONLY one \`\`\`svg fenced block containing a single <svg xmlns="http://ww
   };
 }
 
-export const TOOL_TASKS = { pairs: buildPairsRequest, sim: buildSimRequest, dialogue: buildDialogueRequest, ecg: buildEcgRequest, physio: buildPhysioRequest, calc: buildCalcRequest, mech: buildMechRequest, diagnostics: buildDiagnosticsRequest, detective: buildDetectiveRequest, visual: buildVisualRequest };
+/* ------------------------------------------------------------------ book check */
+/**
+ * Picks the ONE sentence of the learner's own book that explains what a question tested.
+ * The browser sends a few candidate pages with their best sentences; the model answers with
+ * indexes only, so it can never invent book text. "none" when no sentence really explains it.
+ */
+export function buildBookPickRequest(body = {}) {
+  const stem = text(body.stem, 1600);
+  const concept = line(body.concept, 160);
+  const answer = line(body.answer, 300);
+  const pages = (Array.isArray(body.pages) ? body.pages : []).slice(0, 4).map((p) => ({
+    label: line(p?.label, 12),
+    sentences: (Array.isArray(p?.sentences) ? p.sentences : []).slice(0, 4).map((s) => line(s, 260)).filter(Boolean),
+  })).filter((p) => p.sentences.length);
+  if (!stem || !concept || !pages.length) return { error: 'Missing the question, its concept or the book pages.' };
+  const listing = pages.map((p, i) => `Page ${i} (book p. ${p.label}):\n${p.sentences.map((s, j) => `  [${i}.${j}] ${s}`).join('\n')}`).join('\n\n');
+  return {
+    system: `You check a medical student's own textbook. Given an exam question, the concept it tested and numbered sentences from a few pages of the book, choose the ONE sentence that best explains why the correct answer is correct: the line the student should read and remember for this question. It must directly state the tested fact (not a figure label, not a loosely related fact, not a different topic). If none of the sentences does, answer none.
+${JSON_ONLY}
+Shape: {"page": <page number or null>, "sentence": <sentence number or null>, "why": "<under 18 words: how this line answers the question>"}`,
+    messages: [{ role: 'user', content: `Question:\n${stem}\n\nConcept tested: ${concept}${answer ? `\nCorrect answer: ${answer}` : ''}\n\n${listing}` }],
+    maxTokens: 160,
+    temperature: 0,
+  };
+}
+
+export const TOOL_TASKS = { bookpick: buildBookPickRequest, pairs: buildPairsRequest, sim: buildSimRequest, dialogue: buildDialogueRequest, ecg: buildEcgRequest, physio: buildPhysioRequest, calc: buildCalcRequest, mech: buildMechRequest, diagnostics: buildDiagnosticsRequest, detective: buildDetectiveRequest, visual: buildVisualRequest };

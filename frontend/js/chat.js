@@ -1,4 +1,5 @@
-import { bookQuotes, bestSentence, recordTested } from './tested-notes.js';
+import { bookQuotes, bestSentence, recordTested, topSentences, readBookPick } from './tested-notes.js';
+import { generateJson } from './ai-tasks.js';
 import { printedPage } from './page-labels.js';
 import { studyPages } from './study-pages.js';
 /* Chat workspace: history, composer, retrieval → teaching controller → streaming render. */
@@ -890,7 +891,10 @@ async function runAssistant(chat, userMsg, images, pinned) {
   const readyIds = new Set(readyDocs.map((d) => d.id));
   const examScopedIds = docsForExam(readyDocs, s.exam).map((d) => d.id);
   const scope = chat.docIds?.length ? chat.docIds.filter((id) => readyIds.has(id)) : examScopedIds;
-  const needRetrieval = s.knowledgeMode !== 'general' && scope.length > 0;
+  // A pasted exam question is not searched word by word: once the answer names the concept it tested,
+  // that concept alone finds the page, which is highlighted and linked to the question in one step.
+  const pastedQuestion = userMsg.content.split(/\s+/).length >= 40 && /which of the following|most likely|most appropriate|best (next|initial)|most directly/i.test(userMsg.content);
+  const needRetrieval = s.knowledgeMode !== 'general' && scope.length > 0 && !pastedQuestion;
 
   const retrievalTask = needRetrieval
     ? raceTimeout(
@@ -1247,7 +1251,7 @@ async function finishAnswer({ chat, node, aiMsg, text, sources, inputChars, outC
   // precise query, on the device, after the answer has arrived), so the pages to study are the concept's
   // pages rather than whatever shares words with the question stem.
   aiMsg.conceptName = block?.concept || '';
-  aiMsg.conceptPages = block?.concept ? await conceptPagesFor(block).catch(() => []) : [];
+  aiMsg.conceptPages = block?.concept ? await conceptPagesFor(block, aiMsg, text).catch(() => []) : [];
   renderGroundingBadge(node, aiMsg);
   linkToBook(aiMsg, text, chat).catch((err) => console.warn('Could not mark the book', err));
   renderSources(node, aiMsg);
@@ -1627,21 +1631,55 @@ async function linkToBook(aiMsg, text, chat) {
   }
   if (!marks.length && aiMsg.conceptPages?.length) {
     const p = aiMsg.conceptPages[0];
-    marks.push({ docId: p.docId, page: p.page, phrase: bestSentence(p.snippet, `${aiMsg.conceptName} ${stem}`.split(/\W+/)) });
+    // The sentence the book check chose (whole), highlighted exactly.
+    marks.push({ docId: p.docId, page: p.page, phrase: p.snippet || bestSentence(p.text || '', `${aiMsg.conceptName} ${stem}`.split(/\W+/)) });
   }
   for (const m of marks) await recordTested({ ...m, test });
 }
 
-/** The pages of the learner's ready books that cover an answer's concept (and its key links). */
-async function conceptPagesFor(block) {
+/**
+ * The page of the learner's books to study for this answer. The concept (not the question's words)
+ * finds a few candidate pages; for a pasted exam question a short AI check then picks the ONE
+ * sentence that explains the answer, so the question links to one page that makes sense.
+ */
+async function conceptPagesFor(block, aiMsg, answerText = '') {
   const ids = state.documents.filter((d) => d.status === 'ready').map((d) => d.id);
   if (!ids.length) return [];
   const links = (Array.isArray(block.relations) ? block.relations : []).map((r) => (Array.isArray(r) ? r[1] : '')).filter(Boolean).slice(0, 3);
   const query = [block.concept, ...links].join(' ').slice(0, 300);
-  const hits = await search(query, { docIds: ids, k: 4 });
+  const terms = query.split(/[^\p{L}\p{N}+-]+/u);
+  const hits = await search(query, { docIds: ids, k: 6 });
   const titles = new Map(state.documents.map((d) => [d.id, d.title]));
   const docOf = new Map(state.documents.map((d) => [d.id, d]));
-  return hits.map((h) => ({ docId: h.chunk.docId, docName: titles.get(h.chunk.docId) || 'Document', page: h.chunk.page, label: printedPage(docOf.get(h.chunk.docId), h.chunk.page), section: h.chunk.section || '', snippet: bestSentence(h.chunk.text, query.split(/[^\p{L}\p{N}+-]+/u)), concept: block.concept }));
+  const seen = new Set();
+  const pages = [];
+  for (const h of hits) {
+    const key = `${h.chunk.docId}:${h.chunk.page}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const sentences = topSentences(h.chunk.text, terms, 3);
+    if (!sentences.length) continue;
+    pages.push({ docId: h.chunk.docId, docName: titles.get(h.chunk.docId) || 'Document', page: h.chunk.page, label: printedPage(docOf.get(h.chunk.docId), h.chunk.page), section: h.chunk.section || '', sentences, concept: block.concept });
+    if (pages.length >= 4) break;
+  }
+  if (!pages.length) return [];
+  const one = (p, sentence, why = '', checked = false) => [{ ...p, snippet: sentence, why, checked }];
+  const stem = (aiMsg?.studyFor || '').trim();
+  const pasted = stem.split(/\s+/).length >= 40;
+  if (!pasted) return one(pages[0], pages[0].sentences[0]);
+  try {
+    const answer = (String(answerText).match(/\*\*\s*(?:Correct )?answer[^*]*\*\*[^\n]*/i) || [''])[0].replace(/\*/g, '');
+    const reply = await generateJson('bookpick', { stem, concept: block.concept, answer, pages: pages.map((p) => ({ label: p.label, sentences: p.sentences })) });
+    if (reply && reply.page == null) {
+      aiMsg.bookNone = true;
+      return [];
+    }
+    const pick = readBookPick(reply, pages);
+    if (pick) return one(pages[pick.page], pages[pick.page].sentences[pick.sentence], pick.why, true);
+  } catch (err) {
+    console.warn('Book check unavailable', err);
+  }
+  return one(pages[0], pages[0].sentences[0]);
 }
 
 function renderSources(el, m) {
@@ -1657,11 +1695,11 @@ function renderSources(el, m) {
   if (!pages.length && haveBooks && (conceptKnown || m.studyFor))
     html += `<div class="study-pages"><div class="sp-title"><i class="bi bi-bookmark-x me-1"></i>Not in your books</div><div class="sp-none">No page in your uploaded books covers ${conceptKnown ? `<b>${escapeHtml(m.conceptName)}</b>` : 'this question'}. ${m.web ? 'The answer used reputable web sources instead.' : 'The answer is from general medical knowledge.'}</div></div>`;
   if (pages.length)
-    html += `<div class="study-pages"><div class="sp-title"><i class="bi bi-bookmark-star me-1"></i>Study these pages in your book${m.conceptPages?.length ? ` <small>· ${escapeHtml(m.conceptPages[0].concept)}</small>` : ''}</div>${pages
+    html += `<div class="study-pages"><div class="sp-title"><i class="bi bi-bookmark-star me-1"></i>${pages.length === 1 ? 'Study this page in your book' : 'Study these pages in your book'}${m.conceptPages?.length ? ` <small>· ${escapeHtml(m.conceptPages[0].concept)}</small>` : ''}</div>${pages
       .map(
         (p) => `<button type="button" class="sp-page" data-study-doc="${escapeHtml(p.docId)}" data-page="${p.page}" data-find="${escapeHtml(p.find)}">
           <span class="sp-where"><b>p. ${p.label}</b> · ${escapeHtml(p.docName)}${p.section ? ` · ${escapeHtml(p.section)}` : ''}</span>
-          <span class="sp-text">${p.html}</span><i class="bi bi-chevron-right"></i></button>`
+          <span class="sp-text">${p.html}</span>${p.why ? `<span class="sp-why"><i class="bi bi-check2-circle me-1"></i>${escapeHtml(p.why)}</span>` : ''}<i class="bi bi-chevron-right"></i></button>`
       )
       .join('')}</div>`;
   if (list.length) {

@@ -120,3 +120,19 @@ test('concept sentence is found through Greek letters, not figure labels', () =>
   const page = 'Vertebrae (Pott disease) Spleen Adrenal gland. PPD ⊕ if current/past infection. Interferon-γ release assay (IGRA) has fewer false positives from BCG vaccination.';
   assert.match(bestS(page, ['Interferon-gamma', 'release', 'assay', 'positive']), /^Interferon-γ release assay/);
 });
+
+import { topSentences, readBookPick } from '../frontend/js/tested-notes.js';
+import { buildBookPickRequest } from '../ai/tasks/tools.js';
+test('book check: candidates, strict reply validation, request shape', () => {
+  const page = 'Vertebrae (Pott disease) Spleen Adrenal gland. PPD ⊕ if current/past infection (or BCG vaccination). Interferon-γ release assay (IGRA) has fewer false positives from BCG vaccination.';
+  const s = topSentences(page, ['interferon-gamma', 'release', 'assay'], 3);
+  assert.match(s[0], /^Interferon-γ release assay/);
+  const pages = [{ label: '138', sentences: s }];
+  assert.deepEqual(readBookPick({ page: 0, sentence: 0, why: 'IGRA measures IFN-γ from T cells' }, pages).sentence, 0);
+  assert.equal(readBookPick({ page: 3, sentence: 0 }, pages), null);
+  assert.equal(readBookPick({ page: null, sentence: null }, pages), null);
+  const r = buildBookPickRequest({ stem: 'A 58-year-old woman…', concept: 'IGRA', pages });
+  assert.equal(r.maxTokens, 160);
+  assert.match(r.messages[0].content, /\[0\.0\] Interferon-γ release assay/);
+  assert.ok(buildBookPickRequest({ stem: 'x', concept: 'y', pages: [] }).error);
+});
