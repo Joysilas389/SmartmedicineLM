@@ -8,6 +8,7 @@ import { pageText, searchInDocument } from './retrieval.js';
 import { imageForModel } from './ingestion.js';
 import { composeAndSend } from './chat.js';
 import { loadPdfJs } from './lazy-lib.js';
+import { openPdfBlob } from './pdf-open.js';
 
 const cache = new Map(); // docId -> pdf proxy (keep at most 2 open)
 const cur = { doc: null, pdf: null, page: 1, total: 1, zoom: 1, task: null, imgUrl: null, thumbObserver: null };
@@ -98,8 +99,7 @@ async function loadPdf(docId) {
   const rec = await db.get('files', docId);
   if (!rec) throw new Error('The original file is missing from this device.');
   const pdfjsLib = await loadPdfJs();
-  const data = new Uint8Array(await rec.blob.arrayBuffer());
-  const pdf = await pdfjsLib.getDocument({ data, isEvalSupported: false }).promise;
+  const pdf = await openPdfBlob(pdfjsLib, rec.blob);
   cache.set(docId, pdf);
   if (cache.size > 2) {
     const [oldId, old] = cache.entries().next().value;
@@ -111,7 +111,7 @@ async function loadPdf(docId) {
   return pdf;
 }
 
-export async function openViewer(docId, page = 1) {
+export async function openViewer(docId, page = 1, find = '') {
   const doc = state.documents.find((d) => d.id === docId);
   const stage = $('#stageInner');
   if (!doc) {
@@ -160,6 +160,7 @@ export async function openViewer(docId, page = 1) {
     $('#thumbs').innerHTML = '';
     cur.missingOriginal = missingOriginal;
     await renderTextPage();
+    showFind(find);
     return;
   }
 
@@ -173,6 +174,7 @@ export async function openViewer(docId, page = 1) {
       buildThumbs();
     }
     await renderPage();
+    showFind(find);
     try {
       if (matchMedia('(pointer: coarse)').matches && !localStorage.getItem('sm.viewerTip')) {
         localStorage.setItem('sm.viewerTip', '1');
@@ -182,6 +184,15 @@ export async function openViewer(docId, page = 1) {
   } catch (err) {
     stage.innerHTML = `<div class="empty-block"><i class="bi bi-exclamation-triangle"></i><p class="mb-0">${escapeHtml(err.message || 'This PDF could not be opened.')}</p></div>`;
   }
+}
+
+/** Opened from "Study these pages": find the passage, so its words are highlighted with their page. */
+function showFind(find) {
+  if (!find || !find.trim()) return;
+  $('#viewerSearch').hidden = false;
+  $('#viewerSearchInput').value = find.trim();
+  runSearch();
+  history.replaceState(null, '', `#/viewer/${cur.doc.id}/${cur.page}`);
 }
 
 function clamp(n, lo, hi) {
@@ -300,7 +311,7 @@ async function attachOriginal(file) {
   if (String.fromCharCode(...head) !== '%PDF-') return toast('That file is not a PDF.', 'warning');
   const doc = cur.doc;
   const pdfjsLib = await loadPdfJs();
-  const pages = await pdfjsLib.getDocument({ data: new Uint8Array(await file.arrayBuffer()), isEvalSupported: false }).promise.then((p) => p.numPages).catch(() => 0);
+  const pages = await openPdfBlob(pdfjsLib, file).then((p) => p.numPages).catch(() => 0);
   if (!pages) return toast('That PDF could not be opened.', 'warning');
   if (doc.pageCount && pages !== doc.pageCount && !(await confirmDialog('Different page count', `This file has ${pages} pages but “${doc.title}” has ${doc.pageCount}. Use it anyway?`, 'Use it'))) return;
   await db.put('files', { id: doc.id, blob: file });

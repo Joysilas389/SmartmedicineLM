@@ -10,8 +10,10 @@ import { db } from './store.js';
 import { uid } from './ui.js';
 import { repairAll, hasBrokenLetters } from './ligatures.js';
 import { loadPdfJs } from './lazy-lib.js';
+import { openPdfBlob, deviceRoomFor } from './pdf-open.js';
 
-const LIMITS = { pdf: 150 * 1024 * 1024, image: 15 * 1024 * 1024, text: 10 * 1024 * 1024, docx: 30 * 1024 * 1024 };
+// PDFs stay on this device and are read page by page, so large review books (First Aid, etc.) fit.
+const LIMITS = { pdf: 1024 * 1024 * 1024, image: 15 * 1024 * 1024, text: 10 * 1024 * 1024, docx: 30 * 1024 * 1024 };
 const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/webp'];
 
 export function classifyFile(file) {
@@ -27,7 +29,7 @@ export function validateFile(file) {
   const kind = classifyFile(file);
   if (!kind) return { ok: false, error: `${file.name}: this file type isn't supported. Use PDF, PNG, JPG, WEBP, TXT, Markdown, CSV or DOCX.` };
   if (file.size === 0) return { ok: false, error: `${file.name} is empty.` };
-  if (file.size > LIMITS[kind]) return { ok: false, error: `${file.name} is larger than the ${Math.round(LIMITS[kind] / 1048576)} MB limit for this type.` };
+  if (file.size > LIMITS[kind]) return { ok: false, error: `${file.name} is larger than the ${LIMITS[kind] >= 1073741824 ? '1 GB' : `${Math.round(LIMITS[kind] / 1048576)} MB`} limit for this type.` };
   return { ok: true, kind };
 }
 
@@ -61,6 +63,10 @@ export async function ingestFile(file, onProgress = () => {}) {
         return d;
       }
     }
+  }
+  if (file.size > 50 * 1024 * 1024) {
+    const room = await deviceRoomFor(file.size);
+    if (!room.ok) throw new Error(`${file.name} needs about ${Math.round(file.size / 1048576)} MB but this device has about ${Math.round(room.free / 1048576)} MB free for the app. Free some space and try again.`);
   }
   const doc = {
     id: uid('doc'),
@@ -117,8 +123,7 @@ export async function ingestFile(file, onProgress = () => {}) {
 /* ------------------------------ PDF ------------------------------ */
 async function extractPdf(file, doc, onProgress) {
   const pdfjsLib = await loadPdfJs();
-  const data = new Uint8Array(await file.arrayBuffer());
-  const pdf = await pdfjsLib.getDocument({ data, isEvalSupported: false }).promise;
+  const pdf = await openPdfBlob(pdfjsLib, file);
   doc.pageCount = pdf.numPages;
   await db.put('documents', doc);
   const chunks = [];

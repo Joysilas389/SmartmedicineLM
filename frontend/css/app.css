@@ -5102,3 +5102,13 @@ a.cite.cite-mem:hover { background: var(--sm-anchor); color: #fff; }
 .pull-refresh.ready { background: var(--sm-hema); color: #fff; }
 .pull-refresh.spinning i { animation: pr-spin .7s linear infinite; }
 @keyframes pr-spin { to { transform: rotate(360deg); } }
+
+/* Study these pages in your book */
+.study-pages { margin: 10px 0 6px; padding: 10px; border-radius: 14px; background: var(--sm-hema-soft); display: grid; gap: 6px; }
+.sp-title { font-weight: 700; font-size: .88rem; color: var(--sm-hema); }
+.sp-page { display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; align-items: center; text-align: left; padding: 8px 10px; border-radius: 10px; border: 1px solid var(--sm-rule); background: var(--sm-paper); color: var(--sm-ink); }
+.sp-page .sp-where { font-size: .82rem; color: var(--sm-muted); grid-column: 1; }
+.sp-page .sp-where b { color: var(--sm-ink); }
+.sp-page .sp-text { grid-column: 1; font-size: .86rem; line-height: 1.35; }
+.sp-page .sp-text mark { background: #fde68a; color: inherit; padding: 0 1px; border-radius: 2px; }
+.sp-page .bi-chevron-right { grid-column: 2; grid-row: 1 / span 2; color: var(--sm-muted); }

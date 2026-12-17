@@ -125,7 +125,7 @@ async function routeView() {
   const [path, query = ''] = location.hash.replace(/^#\/?/, '').split('?');
   const parts = (path || 'chat').split('/').map(decodeURIComponent);
   const params = Object.fromEntries(new URLSearchParams(query));
-  const [view, a, b] = parts;
+  const [view, a, b, c] = parts;
   closeOffcanvas();
 
   switch (view) {
@@ -146,7 +146,7 @@ async function routeView() {
     case 'viewer':
       showView('viewer', 'library');
       setTitle(TITLES.library);
-      await openViewer(a, Number(b) || 1);
+      await openViewer(a, Number(b) || 1, c || '');
       // The document's name is shown once, next to the back arrow; the top bar says where you are.
       document.title = `${state.documents.find((d) => d.id === a)?.title || 'Document'} · SmartMedicineLM`;
       break;
