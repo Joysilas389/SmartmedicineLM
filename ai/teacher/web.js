@@ -79,5 +79,6 @@ export function webInstructions(hasLibrarySources) {
 - ${hasLibrarySources ? 'The learner\'s library passages above stay the primary source and keep their [S#] tags; use the web to check them, add what they lack, and flag any conflict or outdated recommendation.' : 'The learner\'s library has nothing relevant to this question, so ground the answer in what you find on the web. Say so once, briefly and warmly, at the start (for example "This is not covered in your library, so I have used reputable online sources."), then teach as usual.'}
 - Search 1–2 times with precise clinical queries (prefer the current guideline or a review). Base specific claims, numbers, drug choices and recommendations on what you found; do not stretch a source beyond what it says.
 - Citations to web results are attached automatically: do not write [W#] tags, URLs or a reference list yourself.
+- Teach in your own plain words. Never copy a source's sentences or its research phrasing (animal studies, "in aged mice", study jargon) into the lesson; turn what you found into the simple, step-by-step explanation the format asks for, and keep each cited sentence short and beginner-readable.
 - Keep the teaching format exactly as instructed; the search is evidence for the lesson, not a replacement for it.`;
 }

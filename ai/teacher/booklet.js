@@ -160,7 +160,7 @@ ${opts.audit ? '\nIf the source question, its stated answer or its explanation i
 If one basic-science idea underpins the question (an adhesion protein, opsonisation, a receptor), explain it first in a > [!CONCEPT] callout ("Foundational concept: …") of 2–3 sentences.
 
 ### First-principles mechanism
-Step by step from organism or molecule (structure, virulence factor, receptor, enzyme) → host cell or tissue → immune or physiological response → pathology → every clinical and laboratory finding in the vignette. Include one \`\`\`chain block.
+Assume the reader has never studied this topic: begin with a 2–3 sentence zero-jargon picture, then go step by step (one idea per short step, each medical term introduced only after its plain meaning) from organism or molecule (structure, virulence factor, receptor, enzyme) → host cell or tissue → immune or physiological response → pathology → every clinical and laboratory finding in the vignette. Write in your own words; never paste research-paper sentences. Include one \`\`\`chain block.
 
 ${opts.illustrate ? '### Illustration\nThe ```svg block (rules below), followed by one italic sentence telling the reader what to look at.\n' : ''}
 ${opts.handwritten ? '### Bedside synthesis\nThe [!SYNTHESIS] callout.\n' : ''}

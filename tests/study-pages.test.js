@@ -136,3 +136,14 @@ test('book check: candidates, strict reply validation, request shape', () => {
   assert.match(r.messages[0].content, /\[0\.0\] Interferon-γ release assay/);
   assert.ok(buildBookPickRequest({ stem: 'x', concept: 'y', pages: [] }).error);
 });
+
+import { webInstructions } from '../ai/teacher/web.js';
+test('mechanism teaches from zero and web evidence is put in plain words', async () => {
+  const P = await import('../ai/teacher/pedagogy.js');
+  const all = Object.values(P).filter((v) => typeof v === 'string').join('\n') + (typeof P.VIGNETTE_BREAKDOWN === 'function' ? P.VIGNETTE_BREAKDOWN({}) : '');
+  const src = (await import('node:fs')).readFileSync(new URL('../ai/teacher/pedagogy.js', import.meta.url), 'utf8');
+  assert.match(src, /Assume the learner has NEVER studied this topic/);
+  assert.match(src, /only after its plain meaning/);
+  assert.match(webInstructions(false), /own plain words/);
+  assert.ok(all.length > 0);
+});
