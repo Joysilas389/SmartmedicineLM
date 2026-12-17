@@ -1336,6 +1336,13 @@ export function repairSvgLayout(svg, opts = {}) {
   svg.classList.add('sm-measuring');
   try {
     layoutAtRest(svg, opts);
+    // Labels the app places itself go on last, measured from the finished drawing.
+    // (A mode switch re-lays the drawing: its labels are placed again for what is now visible.)
+    if (opts.force) for (const old of svg.querySelectorAll('.sm-autolabels')) old.remove();
+    if (!svg.dataset.autoLabelled || opts.force) {
+      svg.dataset.autoLabelled = '1';
+      autoLabel(svg);
+    }
   } finally {
     svg.classList.remove('sm-measuring');
   }
@@ -1607,4 +1614,149 @@ function layoutAtRest(svg, { paper = '#fffdf6', force = false } = {}) {
     t.setAttribute('paint-order', 'stroke');
     t.dataset.haloApplied = '1';
   }
+}
+
+/* ------------------------------------------------------------------ automatic labelling */
+const SVG_NS = 'http://www.w3.org/2000/svg';
+
+/** Words of a label broken into lines of at most `max` characters (at most `lines` lines). */
+export function wrapLabel(text = '', max = 22, lines = 2) {
+  const words = String(text || '').trim().split(/\s+/).filter(Boolean);
+  const out = [];
+  let cur = '';
+  for (const w of words) {
+    if (!cur) cur = w;
+    else if ((cur + ' ' + w).length <= max) cur += ' ' + w;
+    else {
+      out.push(cur);
+      cur = w;
+    }
+  }
+  if (cur) out.push(cur);
+  if (out.length > lines) {
+    const kept = out.slice(0, lines);
+    kept[lines - 1] = kept[lines - 1].replace(/.?$/, '…');
+    return kept;
+  }
+  return out;
+}
+
+/**
+ * Stacks label pills down a rail in the order of their targets: each pill sits as close to its
+ * target's height as it can without touching its neighbour (gap) or leaving [yMin, yMax].
+ * Entries: { ty, h }. Returns the top y of each pill, in the same order as given.
+ */
+export function stackRail(entries, { yMin, yMax, gap = 10 }) {
+  const order = entries.map((e, i) => ({ ...e, i })).sort((a, b) => a.ty - b.ty);
+  for (const e of order) e.y = Math.max(yMin, Math.min(yMax - e.h, e.ty - e.h / 2));
+  for (let k = 1; k < order.length; k++) order[k].y = Math.max(order[k].y, order[k - 1].y + order[k - 1].h + gap);
+  const over = order.length ? order[order.length - 1].y + order[order.length - 1].h - yMax : 0;
+  if (over > 0) {
+    order[order.length - 1].y -= over;
+    for (let k = order.length - 2; k >= 0; k--) order[k].y = Math.min(order[k].y, order[k + 1].y - order[k].h - gap);
+  }
+  const ys = [];
+  for (const e of order) ys[e.i] = e.y;
+  return ys;
+}
+
+/** A point that is really ON the element's drawn shape, as near its middle as possible. */
+function anchorOn(svg, el) {
+  const shapes = (el.matches('rect, circle, ellipse, polygon, path, polyline, line') ? [el] : [...el.querySelectorAll('rect, circle, ellipse, polygon, path, polyline, line')])
+    .filter((sh) => !isHiddenSvgNode(sh) && typeof sh.isPointInFill === 'function')
+    .map((sh) => ({ sh, b: userBox(svg, sh) }))
+    .filter((x) => x.b);
+  if (!shapes.length) return null;
+  const all = unionBoxes(shapes.map((x) => x.b));
+  const mid = { x: all.x + all.w / 2, y: all.y + all.h / 2 };
+  const on = (pt) => shapes.some(({ sh, b }) => onShape(svg, sh, b, pt));
+  if (on(mid)) return mid;
+  let best = null;
+  for (let i = 0; i <= 8; i++) {
+    for (let j = 0; j <= 8; j++) {
+      const pt = { x: all.x + (all.w * i) / 8, y: all.y + (all.h * j) / 8 };
+      if (!on(pt)) continue;
+      const d = Math.hypot(pt.x - mid.x, pt.y - mid.y);
+      if (!best || d < best.d) best = { ...pt, d };
+    }
+  }
+  return best ? { x: best.x, y: best.y } : mid;
+}
+
+/**
+ * Structures marked data-callout="Label" (and optionally data-note="few words") are labelled by the
+ * app, not the model: pills in a rail on the structure's side, stacked in the order of their
+ * targets (so leaders cannot cross), each leader running from the pill's edge to a point measured
+ * ON the structure. Rails sit outside the drawing; the canvas widens when there is no room.
+ */
+export function autoLabel(svg) {
+  const marked = [...svg.querySelectorAll('[data-callout]')].filter((el) => !isHiddenSvgNode(el) && el.getAttribute('data-callout').trim());
+  if (!marked.length) return 0;
+  const vb = svg.viewBox.baseVal;
+  const RAIL = 176, PAD = 14, GAP = 10, LINE = 13;
+  // the drawing's extent, ignoring full-canvas backgrounds
+  const canvas = vb.width * vb.height;
+  const art = unionBoxes([...svg.querySelectorAll('rect, circle, ellipse, polygon, path')]
+    .filter((el) => !isHiddenSvgNode(el) && !el.closest('marker, defs'))
+    .map((el) => userBox(svg, el))
+    .filter((b) => b && b.w * b.h < canvas * 0.85)) || { x: vb.x, y: vb.y, w: vb.width, h: vb.height };
+  const items = marked
+    .map((el) => {
+      const at = anchorOn(svg, el);
+      if (!at) return null;
+      const title = wrapLabel(el.getAttribute('data-callout'), 22, 2);
+      const note = el.getAttribute('data-note') ? wrapLabel(el.getAttribute('data-note'), 30, 2) : [];
+      return { el, at, title, note, side: at.x < art.x + art.w / 2 ? 'left' : 'right', h: PAD + title.length * LINE + note.length * 11 + 4 };
+    })
+    .filter(Boolean);
+  // make room for the rails outside the drawing
+  let x0 = vb.x, x1 = vb.x + vb.width;
+  const needL = items.some((it) => it.side === 'left');
+  const needR = items.some((it) => it.side === 'right');
+  const leftEdge = art.x - 24, rightEdge = art.x + art.w + 24;
+  if (needL && leftEdge - RAIL < x0 + 8) x0 = leftEdge - RAIL - 8;
+  if (needR && rightEdge + RAIL > x1 - 8) x1 = rightEdge + RAIL + 8;
+  const yMin = vb.y + 8, yMax = vb.y + vb.height - 8;
+  if (x0 !== vb.x || x1 !== vb.x + vb.width) svg.setAttribute('viewBox', `${x0} ${vb.y} ${x1 - x0} ${vb.height}`);
+  const layer = document.createElementNS(SVG_NS, 'g');
+  layer.setAttribute('class', 'sm-autolabels');
+  layer.setAttribute('font-family', 'Inter, system-ui, Arial, sans-serif');
+  for (const side of ['left', 'right']) {
+    const group = items.filter((it) => it.side === side);
+    const ys = stackRail(group.map((it) => ({ ty: it.at.y, h: it.h })), { yMin, yMax, gap: GAP });
+    group.forEach((it, k) => {
+      const y = ys[k];
+      const px = side === 'left' ? leftEdge - RAIL : rightEdge;
+      const id = it.el.id || (it.el.id = `sm-cl-${Math.random().toString(36).slice(2, 8)}`);
+      const pill = document.createElementNS(SVG_NS, 'rect');
+      for (const [a, v] of [['x', px], ['y', y], ['width', RAIL], ['height', it.h], ['rx', 9], ['fill', '#ffffff'], ['stroke', '#cfc8e3'], ['stroke-width', 1.2]]) pill.setAttribute(a, v);
+      layer.appendChild(pill);
+      let ty = y + PAD / 2 + 10;
+      for (const [k2, ln] of it.title.entries()) {
+        const t = document.createElementNS(SVG_NS, 'text');
+        for (const [a, v] of [['x', px + 10], ['y', ty + k2 * LINE], ['font-size', 11.5], ['font-weight', 700], ['fill', '#1e1b2e']]) t.setAttribute(a, v);
+        t.textContent = ln;
+        layer.appendChild(t);
+      }
+      ty += it.title.length * LINE - 1;
+      for (const [k3, ln] of it.note.entries()) {
+        const t = document.createElementNS(SVG_NS, 'text');
+        for (const [a, v] of [['x', px + 10], ['y', ty + k3 * 11], ['font-size', 9.5], ['fill', '#5b5670']]) t.setAttribute(a, v);
+        t.textContent = ln;
+        layer.appendChild(t);
+      }
+      const sx = side === 'left' ? px + RAIL : px;
+      const sy = y + it.h / 2;
+      const line = document.createElementNS(SVG_NS, 'polyline');
+      const elbow = side === 'left' ? sx + 12 : sx - 12;
+      line.setAttribute('points', `${sx},${sy} ${elbow},${sy} ${it.at.x.toFixed(1)},${it.at.y.toFixed(1)}`);
+      for (const [a, v] of [['fill', 'none'], ['stroke', '#3b3550'], ['stroke-width', 1.2], ['data-for', id], ['data-auto', '1']]) line.setAttribute(a, v);
+      layer.appendChild(line);
+      const dot = document.createElementNS(SVG_NS, 'circle');
+      for (const [a, v] of [['cx', it.at.x.toFixed(1)], ['cy', it.at.y.toFixed(1)], ['r', 3], ['fill', '#3b3550'], ['stroke', '#ffffff'], ['stroke-width', 1], ['data-for', id]]) dot.setAttribute(a, v);
+      layer.appendChild(dot);
+    });
+  }
+  svg.appendChild(layer);
+  return items.length;
 }
