@@ -101,3 +101,8 @@ test('tested here: book quotes parsed, phrase found in messy page text, best sen
   assert.equal(findPhrase(layer, 'not on this page at all'), null);
   assert.match(bestSentence('Renal stuff here today. IGRA measures interferon-gamma from sensitized T cells. Other.', ['interferon', 'gamma', 'sensitized']), /IGRA measures/);
 });
+
+test('a highlighted clue never shows the template word "clue:"', async () => {
+  const { parseHighlightContent } = await import('../frontend/js/booklet-pure.js');
+  assert.deepEqual(parseHighlightContent('clue:feels well, negative review of systems'), { text: 'feels well, negative review of systems', note: '' });
+});

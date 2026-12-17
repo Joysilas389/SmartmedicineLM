@@ -196,25 +196,87 @@ function showFind(find) {
   history.replaceState(null, '', `#/viewer/${cur.doc.id}/${cur.page}`);
 }
 
-/** "Tested here" notes beside the page: the questions that tested its highlighted phrases. */
+/**
+ * "Tested here": each tested phrase on the page gets a numbered pin, and the question that tested it
+ * sits beside the page under the same number (joined by a line on wide screens). Tap a pin to jump to
+ * its question; tap a question to jump back to its phrase, which pulses.
+ */
 async function showTestedNotes(sheetEl, docId, page) {
   const notes = await testedOnPage(docId, page).catch(() => []);
   if (!notes.length || cur.page !== page) return;
+  const order = [...new Set(notes.map((n) => n.hlId))];
+  const numOf = (id) => order.indexOf(id) + 1;
   const box = document.createElement('aside');
   box.className = 'tested-notes';
   box.innerHTML = `<div class="tn-title"><i class="bi bi-pin-angle-fill me-1"></i>Tested here</div>${notes
     .map(
-      (n) => `<a class="tn-note" href="#/chat/${encodeURIComponent(n.chatId)}?msg=${encodeURIComponent(n.msgId || '')}">
+      (n) => `<div class="tn-note" data-hl="${escapeHtml(n.hlId)}">
+        <span class="tn-num">${numOf(n.hlId)}</span>
         ${n.concept ? `<b>${escapeHtml(n.concept)}</b>` : ''}
         <span class="tn-phrase">“${escapeHtml(n.phrase.slice(0, 140))}”</span>
-        <span class="tn-stem">${escapeHtml(n.stem.slice(0, 170))}${n.stem.length > 170 ? '…' : ''}</span>
-        <small>Open the question <i class="bi bi-arrow-right"></i></small></a>`
+        <details class="tn-stem"><summary>${escapeHtml(n.stem.slice(0, 120))}${n.stem.length > 120 ? '…' : ''}</summary>${escapeHtml(n.stem)}</details>
+        <a class="tn-open" href="#/chat/${encodeURIComponent(n.chatId)}?msg=${encodeURIComponent(n.msgId || '')}">Open the question <i class="bi bi-arrow-right"></i></a></div>`
     )
     .join('')}`;
   const wrap = document.createElement('div');
   wrap.className = 'pdf-with-notes';
   sheetEl.replaceWith(wrap);
   wrap.append(sheetEl, box);
+  // pins on the page, at the start of each highlighted phrase
+  const pins = new Map();
+  for (const id of order) {
+    const mark = sheetEl.querySelector(`mark.hl[data-hl-id="${CSS.escape(id)}"]`);
+    if (!mark) continue;
+    const r = mark.getBoundingClientRect();
+    const base = sheetEl.getBoundingClientRect();
+    const pin = document.createElement('button');
+    pin.type = 'button';
+    pin.className = 'tn-pin';
+    pin.textContent = numOf(id);
+    pin.setAttribute('aria-label', `Question ${numOf(id)} tested this phrase`);
+    pin.style.left = `${Math.max(0, r.left - base.left - 22)}px`;
+    pin.style.top = `${r.top - base.top + r.height / 2 - 10}px`;
+    pin.addEventListener('click', () => {
+      const note = box.querySelector(`.tn-note[data-hl="${CSS.escape(id)}"]`);
+      note?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      note?.classList.add('tn-flash');
+      setTimeout(() => note?.classList.remove('tn-flash'), 1400);
+    });
+    sheetEl.appendChild(pin);
+    pins.set(id, pin);
+  }
+  box.querySelectorAll('.tn-note').forEach((note) =>
+    note.addEventListener('click', (e) => {
+      if (e.target.closest('a, summary')) return;
+      const marks = sheetEl.querySelectorAll(`mark.hl[data-hl-id="${CSS.escape(note.dataset.hl)}"]`);
+      marks[0]?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      marks.forEach((m) => m.classList.add('hl-pulse'));
+      setTimeout(() => marks.forEach((m) => m.classList.remove('hl-pulse')), 1600);
+    })
+  );
+  drawLinks(wrap, sheetEl, box, pins);
+}
+
+/** On wide screens, a line joins each pin on the page to its question beside the page. */
+function drawLinks(wrap, sheetEl, box, pins) {
+  if (!matchMedia('(min-width: 1000px)').matches || !pins.size) return;
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.classList.add('tn-links');
+  const w = wrap.getBoundingClientRect();
+  svg.setAttribute('width', w.width);
+  svg.setAttribute('height', w.height);
+  for (const [id, pin] of pins) {
+    const note = box.querySelector(`.tn-note[data-hl="${CSS.escape(id)}"]`);
+    if (!note) continue;
+    const a = pin.getBoundingClientRect();
+    const b = note.getBoundingClientRect();
+    const x1 = a.right - w.left, y1 = a.top + a.height / 2 - w.top;
+    const x2 = b.left - w.left, y2 = b.top + 16 - w.top;
+    const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    path.setAttribute('d', `M${x1} ${y1} C${x1 + 60} ${y1}, ${x2 - 60} ${y2}, ${x2} ${y2}`);
+    svg.appendChild(path);
+  }
+  wrap.appendChild(svg);
 }
 
 function clamp(n, lo, hi) {

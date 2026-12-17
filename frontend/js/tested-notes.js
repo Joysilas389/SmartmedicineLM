@@ -79,5 +79,5 @@ export async function recordTested({ docId, page, phrase, test }) {
 /** Notes tested on a page, newest first. */
 export async function testedOnPage(docId, page) {
   const list = await db.byIndex('highlights', 'target', `pdf:${docId}:${page}`);
-  return list.flatMap((h) => (h.tested || []).map((t) => ({ ...t, phrase: h.phrase || h.text }))).sort((a, b) => (b.at || 0) - (a.at || 0));
+  return list.flatMap((h) => (h.tested || []).map((t) => ({ ...t, hlId: h.id, phrase: h.phrase || h.text }))).sort((a, b) => (b.at || 0) - (a.at || 0));
 }
