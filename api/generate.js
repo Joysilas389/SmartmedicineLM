@@ -67,7 +67,8 @@ export default async function handler(req) {
   if (request.error) return json({ error: request.error }, 400);
 
   const fast = isTool && FAST_TASKS.has(taskName);
-  const provider = await liveProvider(process.env, 'questions', { fast });
+  // Redrawing an illustration goes to the model the owner chose for drawings (Claude by default).
+  const provider = await liveProvider(process.env, 'questions', { fast, drawing: taskName === 'visual' });
 
   if (req.signal?.aborted) return new Response(null, { status: 499 });
   if (isTool && provider.id === 'demo')

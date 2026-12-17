@@ -126,7 +126,8 @@ test('Gap 7: medscene declarative compiler produces zero-overlap 3-column SVGs f
 
 test('Token economy v2: pathway & curve medscene templates, compressed CHAT_VISUAL_SVG, history compaction, and quick fast-routing', async () => {
   const { CHAT_VISUAL_SVG } = await import('../ai/teacher/modules.js');
-  assert.ok(CHAT_VISUAL_SVG.length < 3500, `Expected CHAT_VISUAL_SVG < 3500 chars, got ${CHAT_VISUAL_SVG.length}`);
+  // Realism rules and the glyph catalogue add ~1.8k chars; still well under the old 7k prompt.
+  assert.ok(CHAT_VISUAL_SVG.length < 5600, `Expected CHAT_VISUAL_SVG < 5600 chars, got ${CHAT_VISUAL_SVG.length}`);
   for (const tpl of ['synapse', 'membrane', 'vessel', 'pathway', 'curve']) {
     assert.ok(CHAT_VISUAL_SVG.includes(tpl), `CHAT_VISUAL_SVG should mention ${tpl} template`);
   }

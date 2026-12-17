@@ -231,7 +231,7 @@ test('render.js, chat.js, and booklet.css implement Live Generative Visual Studi
     '--illust-speed',
     'data-illust="spotlight-moving"',
     'data-illust="enhance"',
-    'illust:enhance',
+    'illust:replaced',
     'svg-mode-hidden',
     'illust-mode-bar',
     'illust-telemetry',
@@ -243,7 +243,7 @@ test('render.js, chat.js, and booklet.css implement Live Generative Visual Studi
   }
   assert.doesNotMatch(renderSrc, /\bon(?:click|input|change)\s*=/i, 'render.js must have zero inline handlers');
   assert.doesNotMatch(chatSrc, /\bon(?:click|input|change)\s*=/i, 'chat.js must have zero inline handlers');
-  assert.match(chatSrc, /addEventListener\(['"]illust:enhance['"]/);
+  assert.match(chatSrc, /addEventListener\(['"]illust:replaced['"]/); // Enhance visual redraws in place and saves
   assert.match(chatSrc, /composeAndSend\(/);
 
   // Motion speed scaling + dark mode selector hygiene + WCAG dark solid accent ink
@@ -288,7 +288,7 @@ test('Wave 3 regression guards: transparent/mid-gray WCAG contrast, namespaceSvg
   // Global illust:enhance listener in chat.js and .svg-mode-hidden leader filter in render.js
   const chatSrc = read('frontend/js/chat.js');
   const renderSrc = read('frontend/js/render.js');
-  assert.match(chatSrc, /document\.addEventListener\(\s*['"]illust:enhance['"]/);
+  assert.match(chatSrc, /addEventListener\(\s*['"]illust:replaced['"]/);
   assert.match(renderSrc, /el\.closest\(\s*['"]defs,\s*marker,\s*\.svg-pin-layer,\s*\.svg-mode-hidden['"]\s*\)/);
 });
 
