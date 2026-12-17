@@ -28,6 +28,23 @@ export function initViewer() {
     if (!box.hidden) $('#viewerSearchInput').focus();
   });
   $('#viewerTextToggle').addEventListener('click', toggleText);
+  // Full-screen reading: the page fills the screen like any PDF reader, with pins and tested questions.
+  $('#viewerFull').addEventListener('click', () => setReading(true));
+  $('#readerExit').addEventListener('click', () => setReading(false));
+  $('#readerPrev').addEventListener('click', () => turn(-1));
+  $('#readerNext').addEventListener('click', () => turn(1));
+  document.addEventListener('fullscreenchange', () => {
+    if (!document.fullscreenElement && document.body.classList.contains('reading')) setReading(false);
+  });
+  document.addEventListener('keydown', (e) => {
+    if (!document.body.classList.contains('reading')) return;
+    if (e.key === 'Escape') setReading(false);
+    else if (e.key === 'ArrowRight' || e.key === 'PageDown') turn(1);
+    else if (e.key === 'ArrowLeft' || e.key === 'PageUp') turn(-1);
+  });
+  window.addEventListener('hashchange', () => {
+    if (!location.hash.startsWith('#/viewer') && document.body.classList.contains('reading')) setReading(false);
+  });
   $('#viewerSearchInput').addEventListener('input', debounce(runSearch, 220));
   $('#viewerResults').addEventListener('click', (e) => {
     const b = e.target.closest('[data-page]');
@@ -279,6 +296,19 @@ function drawLinks(wrap, sheetEl, box, pins) {
   wrap.appendChild(svg);
 }
 
+/** Full-screen reading on or off (browser full screen where allowed; the app's own chrome hides either way). */
+function setReading(on) {
+  document.body.classList.toggle('reading', on);
+  try {
+    if (on && !document.fullscreenElement) document.documentElement.requestFullscreen?.({ navigationUI: 'hide' })?.catch?.(() => {});
+    if (!on && document.fullscreenElement) document.exitFullscreen?.().catch?.(() => {});
+  } catch { /* full screen not allowed here: the reading layout still applies */ }
+  // the page is redrawn for the new width
+  setTimeout(() => {
+    if (cur.pdf) renderPage();
+  }, 120);
+}
+
 function clamp(n, lo, hi) {
   return Math.min(hi, Math.max(lo, Number.isFinite(n) ? n : lo));
 }
@@ -314,6 +344,8 @@ function setZoom(z) {
 
 function updatePager() {
   $('#pgInput').value = cur.page;
+  const printedNow = cur.doc?.pageOffset ? cur.page - cur.doc.pageOffset : 0;
+  $('#readerPage').textContent = printedNow >= 1 ? `Book p. ${printedNow} · ${cur.page}/${cur.total}` : `${cur.page} / ${cur.total}`;
   $('#pgInput').max = cur.total;
   const printed = cur.doc?.pageOffset ? cur.page - cur.doc.pageOffset : 0;
   $('#pgTotal').textContent = printed >= 1 ? `${cur.total} · book p. ${printed}` : cur.total;

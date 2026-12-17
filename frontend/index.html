@@ -380,6 +380,7 @@
           <button class="btn btn-icon" id="zoomIn" type="button" aria-label="Zoom in"><i class="bi bi-zoom-in"></i></button>
           <button class="btn btn-icon" id="viewerSearchToggle" type="button" aria-label="Search document"><i class="bi bi-search"></i></button>
           <button class="btn btn-icon" id="viewerTextToggle" type="button" aria-label="Show selectable page text"><i class="bi bi-text-paragraph"></i></button>
+          <button class="btn btn-icon" id="viewerFull" type="button" aria-label="Read full screen" title="Read full screen"><i class="bi bi-arrows-fullscreen"></i></button>
         </div>
       </div>
       <div class="viewer-search" id="viewerSearch" hidden>
@@ -392,6 +393,12 @@
           <div class="stage-inner" id="stageInner"></div>
           <div class="page-text" id="pageText" hidden></div>
         </div>
+      </div>
+      <div class="reader-bar" id="readerBar" aria-label="Full-screen reading">
+        <button class="btn-icon" type="button" id="readerPrev" aria-label="Previous page"><i class="bi bi-chevron-left"></i></button>
+        <span id="readerPage"></span>
+        <button class="btn-icon" type="button" id="readerNext" aria-label="Next page"><i class="bi bi-chevron-right"></i></button>
+        <button class="btn-icon" type="button" id="readerExit" aria-label="Leave full screen"><i class="bi bi-fullscreen-exit"></i></button>
       </div>
       <div class="viewer-actions" id="viewerActions">
         <button class="btn btn-sm btn-outline-primary" data-page-action="explain"><i class="bi bi-lightbulb me-1"></i>Explain this page</button>
