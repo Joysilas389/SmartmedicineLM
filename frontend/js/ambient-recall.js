@@ -11,6 +11,7 @@ import { escapeHtml, toast, uid } from './ui.js';
 import { swipeToDismiss } from './swipe.js';
 import { migrateCard, getScheduler } from './srs.js';
 import { updateDueBadge } from './flashcards.js';
+import { parseSolvedQuestion, fromBankQuestion, isDue, gradeRecall, feedbackFor, readQuiz, writeQuiz, whenNext } from './recall-quiz.js';
 
 const SEEN_KEY = 'sm.ambient.seen.v1';
 const SNOOZE_KEY = 'sm.ambient.snooze.v1';
@@ -23,6 +24,7 @@ const TYPING_COOLDOWN_MS = 10_000;
 const KIND_META = {
   flashcard: { label: 'Flashcard Due', icon: 'bi-stack', tone: 'hema' },
   synapse: { label: 'Synapse Link', icon: 'bi-diagram-3', tone: 'green' },
+  quiz: { label: 'Recall question', icon: 'bi-patch-question', tone: 'amber' },
   vignette: { label: 'Vignette Recall', icon: 'bi-clipboard2-pulse', tone: 'amber' },
   pearl: { label: 'Memory Pearl', icon: 'bi-bookmark-star', tone: 'eosin' },
 };
@@ -67,7 +69,20 @@ function extractSynapseLines(md = '') {
  * Builds an interleaved pool of ambient recall items from the learner's own
  * flashcards, past lessons (Synapse links, vignette answers, pearls), and questions.
  */
-export function buildAmbientPool({ flashcards = [], messages = [], chats = [], questions = [], now = Date.now() } = {}) {
+export function buildAmbientPool({ flashcards = [], messages = [], chats = [], questions = [], quizState = {}, now = Date.now() } = {}) {
+  const quizItems = [];
+  // The learner's own message just before each lesson (the pasted question).
+  const askedBefore = new Map();
+  const byChat = new Map();
+  for (const x of messages) if (x?.chatId) (byChat.get(x.chatId) || byChat.set(x.chatId, []).get(x.chatId)).push(x);
+  for (const list of byChat.values()) {
+    list.sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
+    let lastUser = null;
+    for (const x of list) {
+      if (x.role === 'user') lastUser = x;
+      else if (x.role === 'assistant' && lastUser) askedBefore.set(x.id, lastUser);
+    }
+  }
   const chatMap = new Map(chats.map((c) => [c.id, c]));
   const dueCards = [];
   const synapseItems = [];
@@ -125,8 +140,18 @@ export function buildAmbientPool({ flashcards = [], messages = [], chats = [], q
       });
     }
 
-    // Vignette answer callout
-    const ans = extractCallout(m.content, 'ANSWER') || extractCallout(m.content, 'SYNTHESIS');
+    // A solved exam question comes back to be answered again, on its own spaced schedule.
+    const asked = askedBefore.get(m.id);
+    const quiz = asked ? parseSolvedQuestion(asked.content, m.content) : null;
+    if (quiz) {
+      const qid = `rq:${m.id}`;
+      if (isDue(quizState[qid], m.createdAt || 0, now)) {
+        quizItems.push({ id: qid, kind: 'quiz', badge: 'Recall question', meta, prompt: quiz.stem, quiz, href, hrefLabel: 'Open lesson', priority: 10, rec: quizState[qid] || null });
+      }
+    }
+
+    // Vignette answer callout (a lesson that is not a full exam question)
+    const ans = !quiz && (extractCallout(m.content, 'ANSWER') || extractCallout(m.content, 'SYNTHESIS'));
     if (ans) {
       vignetteItems.push({
         id: `vig:${m.id}`,
@@ -164,6 +189,12 @@ export function buildAmbientPool({ flashcards = [], messages = [], chats = [], q
     if (!q?.stem || !Array.isArray(q.options)) continue;
     const right = q.options.find((o) => o.correct);
     if (!right) continue;
+    const bq = fromBankQuestion(q);
+    if (bq) {
+      const qid = `rq:q:${q.id}`;
+      if (isDue(quizState[qid], q.createdAt || q.answeredAt || 0, now)) quizItems.push({ id: qid, kind: 'quiz', badge: 'Recall question', meta: [q.concept, q.system].filter(Boolean).join(' · '), prompt: bq.stem, quiz: bq, href: '#/questions', hrefLabel: 'Practice bank', priority: 9, rec: quizState[qid] || null });
+      continue;
+    }
     vignetteItems.push({
       id: `q:${q.id}`,
       kind: 'vignette',
@@ -186,7 +217,8 @@ export function buildAmbientPool({ flashcards = [], messages = [], chats = [], q
       if (b[i]) out.push(b[i]);
     }
   }
-  return out;
+  // Questions whose review is due come first; they are what keeps the answers from fading.
+  return [...quizItems, ...out];
 }
 
 /**
@@ -227,6 +259,8 @@ let hovering = false;
 let revealed = false;
 let currentItem = null;
 let poolCache = [];
+let pickedId = null;
+let nextNote = '';
 
 function readSeen() {
   try {
@@ -264,6 +298,9 @@ function pickNextItem(pool) {
   if (!pool.length) return null;
   const seen = readSeen();
   const sorted = [...pool].sort((a, b) => {
+    const qa = a.kind === 'quiz' ? 1 : 0;
+    const qb = b.kind === 'quiz' ? 1 : 0;
+    if (qa !== qb) return qb - qa; // a due recall question before anything else
     const sa = seen[a.id] || 0;
     const sb = seen[b.id] || 0;
     if (sa !== sb) return sa - sb; // least recently shown first
@@ -316,6 +353,22 @@ function armAutoHide(ms = VISIBLE_MS) {
   }, ms);
 }
 
+/** The body of a recall question: the stem and its options, then the feedback once picked. */
+function quizBody(item) {
+  const { quiz } = item;
+  const fb = pickedId ? feedbackFor(quiz, pickedId) : null;
+  const opts = quiz.options
+    .map((o) => {
+      const state = !fb ? '' : o.correct ? ' is-right' : o.id === pickedId ? ' is-wrong' : ' is-dim';
+      return `<button type="button" class="rq-opt${state}" data-sp="pick" data-opt="${escapeHtml(o.id)}" ${fb ? 'disabled' : ''}><b>${escapeHtml(o.id)}.</b> ${escapeHtml(o.text)}${fb && o.correct ? ' <i class="bi bi-check-circle-fill"></i>' : ''}${fb && !o.correct && o.id === pickedId ? ' <i class="bi bi-x-circle-fill"></i>' : ''}</button>`;
+    })
+    .join('');
+  const feedback = fb
+    ? `<div class="rq-fb ${fb.correct ? 'rq-good' : 'rq-miss'}" role="status"><div class="rq-fb-title">${escapeHtml(fb.title)}</div>${fb.lines.map((l) => `<p>${escapeHtml(l)}</p>`).join('')}<p class="rq-next">${escapeHtml(nextNote)}</p></div>`
+    : '';
+  return `<div class="rq-stem">${escapeHtml(quiz.stem)}</div><div class="rq-opts">${opts}</div>${feedback}`;
+}
+
 function renderCard(item) {
   const el = ensureHost();
   const meta = KIND_META[item.kind] || KIND_META.pearl;
@@ -336,12 +389,12 @@ function renderCard(item) {
         </div>
       </div>
       <div class="sp-body">
-        <div class="sp-prompt">${escapeHtml(item.prompt)}</div>
+        ${item.kind === 'quiz' ? quizBody(item) : `<div class="sp-prompt">${escapeHtml(item.prompt)}</div>
         ${
           showAns
             ? `<div class="sp-answer">${escapeHtml(item.answer)}</div>`
             : `<button type="button" class="sp-reveal-btn" data-sp="reveal"><i class="bi bi-eye"></i><span>Tap to reveal answer</span></button>`
-        }
+        }`}
       </div>
       <div class="sp-foot">
         ${
@@ -356,8 +409,10 @@ function renderCard(item) {
       </div>
       <div class="sp-progress" aria-hidden="true"><span></span></div>
     </div>`;
+  el.classList.toggle('sp-quiz', item.kind === 'quiz');
   requestAnimationFrame(() => el.classList.add('open'));
-  if (!hovering && !revealed) armAutoHide(VISIBLE_MS);
+  // A question waits longer to be answered; once answered it stays until the learner moves on.
+  if (!hovering && !revealed) armAutoHide(item.kind === 'quiz' ? 45_000 : VISIBLE_MS);
 }
 
 async function onCardClick(e) {
@@ -372,6 +427,22 @@ async function onCardClick(e) {
     toast('Study Reminders snoozed for 30 minutes.', 'info', 2200);
   } else if (act === 'open') {
     hideCard();
+  } else if (act === 'pick' && currentItem.kind === 'quiz' && !pickedId) {
+    pickedId = btn.dataset.opt;
+    const now = Date.now();
+    const fb = feedbackFor(currentItem.quiz, pickedId, now);
+    const rec = gradeRecall(currentItem.rec, fb.correct, now);
+    writeQuiz(currentItem.id, rec);
+    nextNote = fb.correct ? `Next review ${whenNext(rec.due - now)}.` : `It will come back ${whenNext(rec.due - now)} so it sticks.`;
+    revealed = true;
+    clearTimeout(hideTimer);
+    renderCard(currentItem);
+    // Bring the feedback into view inside the card.
+    requestAnimationFrame(() => {
+      const fbEl = hostEl?.querySelector('.rq-fb');
+      const body = hostEl?.querySelector('.sp-body');
+      if (fbEl && body) body.scrollTo({ top: fbEl.offsetTop - body.offsetTop - 120, behavior: 'smooth' });
+    });
   } else if (act === 'reveal') {
     revealed = true;
     clearTimeout(hideTimer);
@@ -399,7 +470,7 @@ async function refreshPool() {
     db.all('messages').catch(() => []),
     db.all('questions').catch(() => []),
   ]);
-  poolCache = buildAmbientPool({ flashcards, messages, chats: state.chats || [], questions, now: Date.now() });
+  poolCache = buildAmbientPool({ flashcards, messages, chats: state.chats || [], questions, quizState: readQuiz(), now: Date.now() });
   return poolCache;
 }
 
@@ -415,6 +486,8 @@ async function showNextFromPool(force = false) {
     return;
   }
   currentItem = next;
+  pickedId = null;
+  nextNote = '';
   revealed = Boolean(next.revealedByDefault);
   markSeen(next.id);
   renderCard(next);

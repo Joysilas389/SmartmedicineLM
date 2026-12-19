@@ -5166,3 +5166,20 @@ body.reading .reader-bar { display: flex; position: fixed; z-index: 1060; left: 
 body.reading .reader-bar .btn-icon { color: #fff; background: transparent; border: 0; width: 36px; height: 36px; border-radius: 50%; }
 body.reading .reader-bar #readerPage { font-size: .82rem; font-weight: 600; white-space: nowrap; text-align: center; padding: 0 4px; }
 body.reading .tested-notes { margin-bottom: 70px; }
+
+/* ---------- Recall question (a solved question returns to be answered again) ---------- */
+.sp-dock.sp-quiz .sp-body { max-height: min(62vh, 520px); overflow-y: auto; overscroll-behavior: contain; }
+.rq-stem { font-size: .9rem; line-height: 1.5; margin-bottom: 10px; }
+.rq-opts { display: grid; gap: 6px; }
+.rq-opt { text-align: left; border: 1px solid var(--sm-rule); background: transparent; color: inherit; border-radius: 10px; padding: 9px 12px; font-size: .9rem; line-height: 1.35; min-height: 44px; }
+.rq-opt:not(:disabled):hover, .rq-opt:not(:disabled):focus-visible { border-color: #7c3aed; background: rgba(124, 58, 237, .08); }
+.rq-opt.is-right { border-color: #15803d; background: #dcfce7; color: #14532d; }
+.rq-opt.is-wrong { border-color: #be123c; background: #ffe4e6; color: #881337; }
+.rq-opt.is-dim { opacity: .55; }
+.rq-opt:disabled { cursor: default; }
+.rq-fb { margin-top: 10px; border-radius: 12px; padding: 10px 12px; font-size: .86rem; line-height: 1.45; }
+.rq-fb p { margin: 4px 0 0; }
+.rq-fb-title { font-weight: 700; font-size: .95rem; }
+.rq-good { background: #dcfce7; color: #14532d; }
+.rq-miss { background: #fef3c7; color: #78350f; }
+.rq-next { opacity: .8; font-style: italic; }
