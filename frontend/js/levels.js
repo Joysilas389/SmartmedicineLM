@@ -7,4 +7,3 @@ export const LEVELS = [
   ['resident', 'Resident'],
   ['specialist', 'Specialist / advanced'],
 ];
-export const levelKey = (l) => (LEVELS.some(([k]) => k === l) ? l : 'auto');

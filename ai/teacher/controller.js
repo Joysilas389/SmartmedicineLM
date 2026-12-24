@@ -4,6 +4,7 @@ import { prepareBooklet, bookletStaticInstructions, bookletDynamicInstructions, 
 import { SPOT_INSTRUCTIONS } from './spot.js';
 import { wantsWeb, webInstructions } from './web.js';
 import { prepareSources } from '../sources.js';
+import { isPastedVignette } from '../../frontend/js/vignette-rule.js';
 
 export { prepareSources };
 
@@ -33,20 +34,8 @@ export const KNOWLEDGE_MODES = ['hybrid', 'library', 'general'];
 export const SOURCE_LOCKED_MESSAGE =
   "I couldn't find enough support for this answer in the selected sources. Try uploading a document that covers this topic, widening the documents selected for this chat, or switching Knowledge to **Hybrid**.";
 
-/**
- * A pasted exam-style vignette: a patient ("a 64-year-old woman…") plus a question or answer
- * options, long enough to be a real stem. It gets the annotated case breakdown.
- */
-export function isPastedVignette(t = '') {
-  // Text copied from question banks uses non-breaking hyphens and spaces ("58‑year‑old").
-  t = String(t).replace(/[\u2010-\u2015\u2212]/g, '-').replace(/[\u00a0\u2000-\u200b\u202f]/g, ' ').replace(/\s+/g, ' ').toLowerCase();
-  const words = t.split(' ').filter(Boolean).length;
-  if (words < 20) return false;
-  if (/\b(give me|write|make|create|generate|simulate) (me )?(a|an|another|some|\d+)\b[^.?]{0,30}\b(case|vignette|question)/.test(t)) return false;
-  const patient = /\b\d{1,3}[- ](year|month|week|day)s?[- ]old\b|\b(newborn|neonate|infant|toddler) (boy|girl|presents|is brought)\b/.test(t);
-  const asks = /\?|\b(which of the following|what is the (most likely|best|next|cause|diagnosis|mechanism))\b/.test(t) || /(^|\s)\(?[a-e][.)]\s+\S/.test(t);
-  return patient && asks;
-}
+/** A pasted exam-style vignette gets the annotated case breakdown (one rule, shared with the browser). */
+export { isPastedVignette };
 
 /**
  * Spec §78: the system must adapt to what was actually asked.

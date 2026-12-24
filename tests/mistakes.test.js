@@ -36,3 +36,16 @@ test('an AI-written exam question is checked blind as plain text with lettered o
   const t = asCheckText({ stem: 'Stem?', options: [{ id: 'A', text: 'x' }, { id: 'B', text: 'y' }] });
   assert.equal(t, 'Stem?\nA. x\nB. y');
 });
+
+test('mistake reasons and learner-model error types map onto each other', async () => {
+  const { REASON_ERROR, reasonForError } = await import('../frontend/js/mistakes.js');
+  const { ERROR_TYPES } = await import('../frontend/js/learner-model.js');
+  for (const t of Object.values(REASON_ERROR)) assert.ok(ERROR_TYPES[t], t);
+  for (const t of Object.keys(ERROR_TYPES)) assert.ok(reasonForError(t), t);
+});
+
+test('browser and server use the very same pasted-question rule', async () => {
+  const { isPastedVignette } = await import('../ai/teacher/controller.js');
+  const shared = await import('../frontend/js/vignette-rule.js');
+  assert.equal(isPastedVignette, shared.isPastedVignette);
+});

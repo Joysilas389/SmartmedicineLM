@@ -47,7 +47,6 @@ export function runSummary(row) {
   };
 }
 
-export const IMPROVE_KINDS = ['correction', 'teaching'];
 export const IMPROVE_ACTIONS = { approve: 'approved', reject: 'rejected', reopen: 'pending' };
 
 const words = (s) =>

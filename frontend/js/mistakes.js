@@ -16,6 +16,32 @@ export const REASONS = {
   trap: 'Fell for a trap',
 };
 
+/*
+ * One picture of the learner: the three quick reasons are the plain-language face of the learner
+ * model's error types (Progress page), and question-bank error types fold back into them.
+ */
+export const REASON_ERROR = { gap: 'knowledge_gap', misread: 'misread_clue', trap: 'distractor_trap' };
+const ERROR_REASON = {
+  knowledge_gap: 'gap', mechanism_gap: 'gap', recall_failure: 'gap', recognition_failure: 'gap',
+  misread_clue: 'misread', calculation_error: 'misread',
+  distractor_trap: 'trap', differential_confusion: 'trap',
+};
+export const reasonForError = (type) => ERROR_REASON[type] || '';
+
+/** Feeds one answer or one reason into the learner model (Progress, weak concepts, test builder). */
+async function feed(topic, event) {
+  if (!topic || typeof indexedDB === 'undefined') return;
+  try {
+    const { recordEvidence } = await import('./knowledge-store.js');
+    await recordEvidence(topic, event);
+  } catch { /* the learner model is optional here; the mistake log still has it */ }
+}
+
+/** A recall card or exam answer, right or wrong, counts as applying the concept. */
+export function noteAnswer(topic, correct) {
+  return feed(topic, { kind: 'question', correct: Boolean(correct), confidence: 'unsure' });
+}
+
 function read() {
   try {
     return JSON.parse(localStorage.getItem(KEY) || '[]');
@@ -39,19 +65,17 @@ export function logMistake({ qid = '', topic = '', stem = '', source = 'recall',
   return id;
 }
 
-/** Saves why the learner missed it. */
-export function setReason(id, reason) {
+/** Saves why the learner missed it (and tells the learner model, unless the caller already did). */
+export function setReason(id, reason, { feedModel = true } = {}) {
   if (!REASONS[reason]) return;
   const list = read();
   const e = list.find((x) => x.id === id);
   if (e) {
+    const first = !e.reason;
     e.reason = reason;
     write(list);
+    if (first && feedModel) feed(e.topic, { kind: 'error', type: REASON_ERROR[reason] });
   }
-}
-
-export function allMistakes() {
-  return read();
 }
 
 /**

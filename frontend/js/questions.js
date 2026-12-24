@@ -21,6 +21,7 @@ import { EXAMS, examKey, examShort, currentExam } from './exams.js';
 import { shareItems } from './flashcards.js';
 import { buzz } from './delight.js';
 import { rushThreshold } from './fingerprint.js';
+import { logMistake, setReason, reasonForError } from './mistakes.js';
 
 const TRAP_LABEL = { differential_confusion: 'Look-alike', distractor_trap: 'Tempting trap', mechanism_gap: 'Mechanism gap', knowledge_gap: 'Fact gap', recognition_failure: 'Missed pattern', misread_clue: 'Misread clue', calculation_error: 'Calculation' };
 import { STATUS_FILTERS, EXCLUDES, DIFFICULTIES, ORDERS, TIMERS, SECONDS_PER_QUESTION, MAX_QUESTIONS, emptyCriteria, questionStates, matching, facetCounts, ordered, planTest, resolveIds, shortId, describe } from './test-builder.js';
@@ -849,6 +850,11 @@ async function commitAttempt(q, a) {
   });
   await recordEvidence(q.concept, { kind: 'question', correct: Boolean(a.correct), confidence: a.confidence || 'unsure' }, q.system);
   // A missed question becomes a flashcard (spec §26: knowledge gap → flashcard → spaced repetition).
+  // A missed bank question also goes into the mistake log, so the tutor's weak topics and the
+  // recall cards see every miss, wherever it happened. (The learner model has it already.)
+  if (!a.correct && a.chosen && !a.mistakeId) {
+    a.mistakeId = logMistake({ qid: q.id, topic: q.concept || '', stem: q.stem || '', source: 'bank', picked: a.chosen, right: q.answer || '' });
+  }
   if (!a.correct && q.flashcard) {
     const n = await addCards([q.flashcard], { concept: q.concept, system: q.system, source: 'question' });
     a.cardAdded = n > 0 || a.cardAdded;
@@ -1050,6 +1056,7 @@ async function classifyError(q, a, type, host) {
     await db.put('attempts', last);
   }
   if (first) await recordEvidence(q.concept, { kind: 'error', type }, q.system);
+  if (a.mistakeId) setReason(a.mistakeId, reasonForError(type), { feedModel: false });
   toast(`Classified as ${ERROR_TYPES[type].label.toLowerCase()}.`, 'success', 2000);
   renderReveal(host, q, a);
 }

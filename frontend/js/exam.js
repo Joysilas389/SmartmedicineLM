@@ -9,7 +9,7 @@ import { escapeHtml, toast } from './ui.js';
 import { generateJson } from './ai-tasks.js';
 import { parseSolvedQuestion, feedbackFor, readQuiz, writeQuiz, gradeRecall } from './recall-quiz.js';
 import { buildBlock, scoreBlock, weakTopics, clock, readNewQuestion, asCheckText } from './exam-pure.js';
-import { logMistake, reasonButtonsHtml } from './mistakes.js';
+import { logMistake, noteAnswer, reasonButtonsHtml } from './mistakes.js';
 import { studyChanged } from './study-sync.js';
 
 const HISTORY = 'sm.exams.v1';
@@ -140,6 +140,7 @@ function runExam(block, kind) {
     const quiz = readQuiz();
     for (const r of result.rows) {
       const q = block.items[r.i];
+      noteAnswer(q.topic, r.correct);
       if (r.correct) continue;
       if (q.src) writeQuiz(q.src, gradeRecall(quiz[q.src], false));
       q.mistakeId = logMistake({ qid: q.src || '', topic: q.topic, stem: q.stem, source: 'exam', picked: r.picked || '', right: r.right });

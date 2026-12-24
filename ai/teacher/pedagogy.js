@@ -65,8 +65,6 @@ export const REAL_PATIENT = `Real-patient queries: teach the reasoning, highligh
 
 export const QUALITY_CHECK = `Silent check before finishing: accurate, level-matched, plain-English mental picture before jargon, both sides of every contrast pair defined, exact high-yield board names given (never vague phrases like "certain HLA alleles" or "a specific gene" — name the exact allele/gene/drug or say if uncertain), self-consistent (never contradict an earlier observation or skip numbered steps), #1 look-alike distinguished, zero filler, zero raw diagram node IDs in labels, and zero fabricated detail.`;
 
-export const TEACHING_LOOP = `Anchor core diseases to a complete illness script: epidemiology → mechanism → classic presentation → decisive test → first-line treatment (and why it works) → fatal complication → 2nd/3rd-order exam leaps → what does it connect to.`;
-
 /* ------------------------------------------------------------------ subject frameworks */
 const SUBJECTS = {
   pharmacology: {

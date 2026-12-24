@@ -33,9 +33,9 @@ test('no book source: the answer must be backed by a web search, not memory', ()
 });
 
 test('a pasted question is recognised like the server does (age + question or options)', async () => {
+  const { isPastedVignette: isPastedQuestion } = await import('../frontend/js/vignette-rule.js');
   const src = (await import('node:fs')).readFileSync(new URL('../frontend/js/chat.js', import.meta.url), 'utf8');
-  const body = src.slice(src.indexOf('const isPastedQuestion = (raw'), src.indexOf('export function initChat'));
-  const isPastedQuestion = new Function(`${body}; return isPastedQuestion;`)();
+  assert.match(src, /const isPastedQuestion = isPastedVignette;/);
   const kidney = 'A 44-year-old man with diabetes mellitus and end-stage kidney disease receives a deceased-donor kidney transplant. Three months later his creatinine rises. Biopsy shows arteriolar hyalinosis and tubular vacuolization. What is the best explanation for these findings?';
   assert.equal(isPastedQuestion(kidney), true);
   assert.equal(isPastedQuestion('Teach me nephrotic syndrome from absolute zero please, step by step, with every word explained simply for a beginner who never studied it.'), false);
