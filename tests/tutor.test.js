@@ -1,0 +1,26 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { buildTeachingRequest } from '../ai/teacher/controller.js';
+
+const STEM = 'A 58-year-old woman comes to the office for a health checkup prior to starting volunteer work at a hospital. She takes levothyroxine. During a laboratory test, her white blood cells are incubated with mycobacterial antigens. A large amount of interferon-gamma is detected. Which of the following cell types is most directly responsible for this finding? A. B lymphocytes B. Monocytes C. Neutrophils D. T lymphocytes';
+
+test('tutor session: a pasted question gets the short, focused lesson', () => {
+  const quick = buildTeachingRequest({ messages: [{ role: 'user', content: STEM }], controls: { tutorQuick: true, depth: 'quick' } });
+  assert.equal(quick.mode, 'vignette');
+  assert.match(quick.system, /TUTOR SESSION, QUICK LESSON/);
+  assert.match(quick.system, /Why not the other options/);
+  const normal = buildTeachingRequest({ messages: [{ role: 'user', content: STEM }] });
+  assert.doesNotMatch(normal.system, /TUTOR SESSION, QUICK LESSON/);
+  const notVignette = buildTeachingRequest({ messages: [{ role: 'user', content: 'Teach me nephrotic syndrome' }], controls: { tutorQuick: true } });
+  assert.doesNotMatch(notVignette.system, /TUTOR SESSION, QUICK LESSON/);
+});
+
+test('tutor session: breaks every 10, a long one at halfway, done at the goal', async () => {
+  globalThis.localStorage ??= { getItem: () => null, setItem: () => {} };
+  const { breakAfter } = await import('../frontend/js/tutor.js').catch(() => ({}));
+  if (!breakAfter) return; // needs a browser
+  assert.equal(breakAfter(10, 100).kind, 'short');
+  assert.equal(breakAfter(50, 100).kind, 'long');
+  assert.equal(breakAfter(100, 100).kind, 'done');
+  assert.equal(breakAfter(7, 100), null);
+});

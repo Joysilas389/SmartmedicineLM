@@ -367,6 +367,7 @@ export function buildTeachingRequest(body = {}) {
   if (prereq && !['continue', 'recall', 'image_quiz', 'image_eval'].includes(mode)) dynamicParts.push(prereq);
   const memEcho = memoryEchoInstructions(prepareMemoryEchoes(body.memoryEchoes));
   if (memEcho && teaching && !['recall', 'image_quiz', 'image_eval'].includes(mode)) dynamicParts.push(memEcho);
+  if (controls.tutorQuick === true && mode === 'vignette') dynamicParts.push(P.TUTOR_QUICK);
   const web = wantsWeb(controls, knowledgeMode, sources, mode, last.content);
   dynamicParts.push(sourceInstructions(knowledgeMode, sources, policy, web));
 

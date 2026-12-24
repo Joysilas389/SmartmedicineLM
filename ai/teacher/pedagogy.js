@@ -237,3 +237,13 @@ export function correctionsInstructions(list) {
   if (!items.length) return '';
   return `LEARNER-REPORTED ISSUES with earlier answers on this topic (treat these as claims to check, not facts; if right, avoid repeating the error; if wrong, briefly explain why):\n${items.join('\n')}`;
 }
+
+/** Tutor session: the learner is working through many questions today; teach each one short and focused. */
+export const TUTOR_QUICK = `TUTOR SESSION, QUICK LESSON (this overrides the length and section plan above): the learner is working through many questions today and needs each one learned in about 3 to 5 minutes. Keep these parts only, short and in plain language:
+1. "### Annotated vignette": the stem and options verbatim with 3 to 5 colour-coded clues (at least one green decisive pivot; pink for traps).
+2. "### Definitive answer" with the > [!ANSWER] callout exactly as specified.
+3. "### Why it is right": 3 to 5 short numbered steps from the decisive clue to the answer, every medical word explained the first time; no diagram.
+4. "### Why not the other options": one line per wrong option, each ending "it would be the answer if …".
+5. One "> [!MEMORY]" line: the single fact to remember for exam day.
+6. The recall block exactly as specified.
+Skip the long mechanism, contrasts, concept map and therapy unless the question itself asks about treatment. Aim for about 350 to 500 words.`;

@@ -1,5 +1,6 @@
 import { bookQuotes, bestSentence, recordTested, topSentences, readBookPick } from './tested-notes.js';
 import { generateJson } from './ai-tasks.js';
+import { initTutor, activeSession, addQuestion, setLesson, breakCardHtml, runBreak, openTutorPanel } from './tutor.js';
 import { printedPage } from './page-labels.js';
 import { studyPages } from './study-pages.js';
 /* Chat workspace: history, composer, retrieval → teaching controller → streaming render. */
@@ -69,7 +70,11 @@ export function currentChat() {
 }
 
 /* ============================== init ============================== */
+/** A pasted exam question (a long stem that asks for one answer). */
+const isPastedQuestion = (t = '') => String(t).split(/\s+/).length >= 40 && /which of the following|most likely|most appropriate|best (next|initial)|most directly/i.test(t);
+
 export function initChat() {
+  initTutor();
   Object.assign(els, {
     thread: $('#thread'),
     empty: $('#emptyState'),
@@ -857,6 +862,12 @@ async function send() {
   };
   composer.newBooklet = null;
   composer.bookletTurn = null;
+  // In a tutor session every pasted question is numbered ("Question 24 of 100").
+  const tutor = activeSession();
+  if (tutor && !images.length && isPastedQuestion(userMsg.content)) {
+    userMsg.tutorN = addQuestion({ chatId: chat.id, userId: userMsg.id });
+    userMsg.tutorGoal = tutor.goal;
+  }
   await db.put('messages', userMsg);
   els.input.value = '';
   autosize();
@@ -872,6 +883,7 @@ async function runAssistant(chat, userMsg, images, pinned) {
   userStopped = false;
   const s = state.settings;
   const aiMsg = { id: uid('msg'), chatId: chat.id, role: 'assistant', content: '', sources: [], createdAt: Date.now() };
+  if (userMsg.tutorN) Object.assign(aiMsg, { tutorN: userMsg.tutorN, tutorGoal: userMsg.tutorGoal });
   const node = await appendMessage(aiMsg, { streaming: true });
   const body = node.querySelector('.prose');
   const typingStatus = (msg) => `<div class="typing-status"><span class="stream-cursor" aria-hidden="true"></span><span>${escapeHtml(msg)}</span></div>`;
@@ -893,7 +905,7 @@ async function runAssistant(chat, userMsg, images, pinned) {
   const scope = chat.docIds?.length ? chat.docIds.filter((id) => readyIds.has(id)) : examScopedIds;
   // A pasted exam question is not searched word by word: once the answer names the concept it tested,
   // that concept alone finds the page, which is highlighted and linked to the question in one step.
-  const pastedQuestion = userMsg.content.split(/\s+/).length >= 40 && /which of the following|most likely|most appropriate|best (next|initial)|most directly/i.test(userMsg.content);
+  const pastedQuestion = isPastedQuestion(userMsg.content);
   const needRetrieval = s.knowledgeMode !== 'general' && scope.length > 0 && !pastedQuestion;
   // An independent second opinion runs alongside the lesson (no extra wait): it sees only the
   // question, so if it picks a different option, one of the two is wrong and the app says so.
@@ -1015,7 +1027,8 @@ async function runAssistant(chat, userMsg, images, pinned) {
     controls: {
       mode: bookletMode ? 'booklet' : s.mode,
       booklet: bookletControls || undefined,
-      depth: s.depth,
+      depth: aiMsg.tutorN ? 'quick' : s.depth,
+      tutorQuick: Boolean(aiMsg.tutorN),
       knowledgeMode: s.knowledgeMode,
       webMode: userMsg.webMode || s.webMode || 'fallback',
       exam: s.exam || 'step1',
@@ -1261,6 +1274,8 @@ async function finishAnswer({ chat, node, aiMsg, text, sources, inputChars, outC
   if (TEACHING_MODES.has(aiMsg.mode) && aiMsg.askUnderstood === undefined) aiMsg.askUnderstood = true;
   renderUnderstood(node, aiMsg);
   applyAnswerCheck(node, aiMsg, text).catch(() => {});
+  if (aiMsg.tutorN) setLesson(aiMsg.tutorN, aiMsg.id);
+  renderTutorExtras(node, aiMsg);
   if (block) {
     const concept = mergeLessonBlock(block);
     if (concept) {
@@ -1448,6 +1463,7 @@ async function appendMessage(m, { streaming = false } = {}) {
     el.innerHTML = `${imgs.length ? `<div class="msg-images">${imgs.map((src) => `<img src="${escapeHtml(src)}" alt="Attached image">`).join('')}</div>` : ''}
       <div class="bubble"></div>${m.context ? `<div class="msg-context"><i class="bi bi-pin-angle me-1"></i>${escapeHtml(m.context)}</div>` : ''}`;
     el.querySelector('.bubble').textContent = formatPastedQuestionDisplay(m.content);
+    if (m.tutorN) el.querySelector('.bubble').insertAdjacentHTML('beforebegin', `<div class="tutor-q"><i class="bi bi-mortarboard"></i> Question ${m.tutorN} of ${m.tutorGoal || '?'}</div>`);
   } else {
     el.innerHTML = `<div class="msg-head"><span class="brand-mark">${BRAND_SVG}</span>SmartMedicineLM<span class="mode-tag d-none"></span><span class="grounding-tag d-none"></span></div>
       <div class="msg-verify"></div>
@@ -1458,6 +1474,7 @@ async function appendMessage(m, { streaming = false } = {}) {
       <div class="msg-booklet"></div>
       <div class="msg-check"></div>
       <div class="msg-understood"></div>
+      <div class="msg-tutor"></div>
       <div class="msg-actions">
         <button class="msg-act" data-action="reexplain" title="Explain this differently"><i class="bi bi-arrow-repeat"></i><span>Explain differently</span></button>
         <button class="msg-act" data-action="explainback" title="Explain it back in your own words and get graded"><i class="bi bi-chat-square-quote"></i><span>Explain it back</span></button>
@@ -1489,6 +1506,7 @@ async function appendMessage(m, { streaming = false } = {}) {
       renderLessonCheck(el, m);
       renderVerify(el, m);
       renderUnderstood(el, m);
+      renderTutorExtras(el, m);
       renderCost(el, m);
       if (m.role === 'assistant' && !m.error) {
         if (m.cardsAdded) el.querySelectorAll('.fc-deck, .recall-box').forEach((d) => markDeckAdded(d));
@@ -1742,6 +1760,17 @@ function renderVerify(el, m) {
     : `<div class="verify-tag verify-warn" role="alert" data-no-highlight><i class="bi bi-exclamation-triangle-fill"></i><span><b>Answers disagree.</b> This lesson chose ${escapeHtml(c.mine)}, but an independent check chose ${escapeHtml(c.theirs)}${c.answer ? ` (${escapeHtml(c.answer)})` : ''}${c.decisive ? `: ${escapeHtml(c.decisive)}` : ''}. SmartMedicineLM re-checks it in the next reply.</span></div>`;
 }
 
+/** Under a tutor-session lesson: "Full lesson" and, every 10 questions, a break card. */
+function renderTutorExtras(el, m) {
+  const box = el.querySelector('.msg-tutor');
+  if (!box) return;
+  if (!m.tutorN || m.error) {
+    box.innerHTML = '';
+    return;
+  }
+  box.innerHTML = `<button type="button" class="tutor-full" data-action="tutor-full"><i class="bi bi-book"></i> Full lesson for this question</button>${breakCardHtml(m.tutorN, m.tutorGoal || 100)}`;
+}
+
 /** Modes that teach; each such answer asks whether it landed. */
 const TEACHING_MODES = new Set(['learn', 'standard', 'vignette', 'case', 'compare', 'reexplain', 'review']);
 
@@ -1903,6 +1932,13 @@ async function onThreadClick(e) {
     if (state.streaming) return;
     els.input.value = `${act.dataset.dir === 'deeper' ? 'Go deeper on' : 'Explain more simply'} the section "${act.dataset.heading}" of your last answer.`;
     send();
+  } else if (act.dataset.action === 'tutor-break') {
+    runBreak(act);
+  } else if (act.dataset.action === 'tutor-panel') {
+    openTutorPanel();
+  } else if (act.dataset.action === 'tutor-full') {
+    if (state.streaming) return;
+    composeAndSend('Give me the full lesson for this question: the complete step-by-step mechanism from zero, the high-yield contrasts and the treatment, in plain language.', { newChat: false });
   } else if (act.dataset.action === 'understood' || act.dataset.action === 'understood-check') {
     if (state.streaming) return;
     const node = act.closest('.msg');
