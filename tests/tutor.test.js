@@ -24,3 +24,10 @@ test('tutor session: breaks every 10, a long one at halfway, done at the goal', 
   assert.equal(breakAfter(100, 100).kind, 'done');
   assert.equal(breakAfter(7, 100), null);
 });
+
+import { webInstructions, wantsWeb } from '../ai/teacher/web.js';
+test('no book source: the answer must be backed by a web search, not memory', () => {
+  assert.match(webInstructions(false), /You MUST run web_search at least once BEFORE writing/);
+  assert.doesNotMatch(webInstructions(true), /You MUST run web_search/);
+  assert.equal(wantsWeb({}, 'hybrid', [], 'vignette', 'x'), true);
+});

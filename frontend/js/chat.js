@@ -1614,6 +1614,9 @@ function renderGroundingBadge(el, m) {
     badge.className = 'grounding-tag d-none';
     return;
   }
+  badge.removeAttribute('data-action');
+  badge.removeAttribute('role');
+  badge.removeAttribute('tabindex');
   const hasLib = Boolean(m.sourcesCited && m.sources?.length);
   const hasWeb = Boolean(m.web || /```websources\b/i.test(m.content || ''));
   // Say plainly where the answer came from: which of your books (and how many pages), the web, or neither.
@@ -1635,13 +1638,22 @@ function renderGroundingBadge(el, m) {
   } else if (m.conceptPages?.length) {
     const p = m.conceptPages[0];
     badge.className = 'grounding-tag grounding-library';
-    badge.textContent = `In your book: ${p.docName} p. ${p.label} · explained from general knowledge`;
-    badge.title = 'Your book covers this concept on the pages listed under the answer; the explanation itself is from general medical knowledge.';
+    badge.textContent = `In your book: ${p.docName} p. ${p.label} · tap to add web evidence`;
+    badge.title = 'Your book covers this concept on the pages listed under the answer. Tap to back the explanation with cited reputable sources.';
+    asEvidenceButton(badge);
   } else {
     badge.className = 'grounding-tag grounding-general';
-    badge.textContent = 'No source: general knowledge · verify';
-    badge.title = 'Neither your books nor the web were used for this answer; it is from general medical knowledge. Tap Verify facts to cross-check.';
+    badge.textContent = 'No source cited yet · Find the evidence';
+    badge.title = 'This answer has no cited source yet. Tap to look up reputable medical sources for its key facts and cite them.';
+    asEvidenceButton(badge);
   }
+}
+
+/** The source label becomes a button that backs the answer with cited sources. */
+function asEvidenceButton(badge) {
+  badge.dataset.action = 'evidence';
+  badge.setAttribute('role', 'button');
+  badge.setAttribute('tabindex', '0');
 }
 
 /**
@@ -1932,6 +1944,12 @@ async function onThreadClick(e) {
     if (state.streaming) return;
     els.input.value = `${act.dataset.dir === 'deeper' ? 'Go deeper on' : 'Explain more simply'} the section "${act.dataset.heading}" of your last answer.`;
     send();
+  } else if (act.dataset.action === 'evidence') {
+    if (state.streaming) return;
+    composeAndSend(
+      'Find the evidence for your last answer. Look up reputable medical sources (StatPearls or the NCBI Bookshelf, current guidelines, review articles) for its key facts: the answer itself, the decisive mechanism and any number or drug. Cite them. Say plainly, in short simple sentences, which facts the sources confirm, and correct anything they contradict.',
+      { newChat: false, webMode: 'always' },
+    );
   } else if (act.dataset.action === 'tutor-break') {
     runBreak(act);
   } else if (act.dataset.action === 'tutor-panel') {
