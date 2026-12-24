@@ -119,12 +119,11 @@ export function renderTutorBar() {
   }
   const done = s.items.length;
   const pct = Math.min(100, Math.round((done / s.goal) * 100));
-  host.innerHTML = `<div class="tutor-live"><button type="button" class="tutor-count" data-tutor="panel" title="Open the session list"><i class="bi bi-mortarboard-fill"></i> Tutor session · <b>${done}</b> of ${s.goal}<span class="tutor-progress"><span style="width:${pct}%"></span></span></button><button type="button" class="tutor-end" data-tutor="end" title="End this session">End</button></div>
-    ${done ? '' : '<div class="tutor-hint">Paste each question into the chat. It is numbered and taught as a short, focused lesson.</div>'}`;
+  host.innerHTML = `<div class="tutor-live"><button type="button" class="tutor-count" data-tutor="panel" title="Session list"><i class="bi bi-mortarboard-fill"></i><b>${done}</b>/${s.goal}<span class="tutor-progress"><span style="width:${pct}%"></span></span></button><button type="button" class="tutor-mini" data-tutor="focus" title="Full screen" aria-label="Full screen"><i class="bi bi-arrows-fullscreen"></i></button><button type="button" class="tutor-mini" data-tutor="end" title="End this session" aria-label="End this session"><i class="bi bi-stop-circle"></i></button></div>`;
 }
 
 function startPicker() {
-  host.innerHTML = `<div class="tutor-pick"><span>How many questions today?</span>${[20, 40, 60, 100].map((g) => `<button type="button" data-tutor="start" data-goal="${g}">${g}</button>`).join('')}<input type="number" min="1" max="300" placeholder="Other" aria-label="Other number of questions" class="tutor-other"><button type="button" data-tutor="start-other">Start</button><button type="button" class="tutor-cancel" data-tutor="cancel" aria-label="Cancel">✕</button></div>`;
+  host.innerHTML = `<div class="tutor-pick"><span>How many questions today? Then paste each one into the chat.</span>${[20, 40, 60, 100].map((g) => `<button type="button" data-tutor="start" data-goal="${g}">${g}</button>`).join('')}<input type="number" min="1" max="300" placeholder="Other" aria-label="Other number of questions" class="tutor-other"><button type="button" data-tutor="start-other">Start</button><button type="button" class="tutor-cancel" data-tutor="cancel" aria-label="Cancel">✕</button></div>`;
 }
 
 /* ------------------------------------------------------------------ session list + summary */
@@ -174,11 +173,54 @@ export async function openTutorPanel() {
   document.body.appendChild(panel);
 }
 
+/* ------------------------------------------------------------------ full-screen reading */
+
+/** Full screen for reading lessons: hides the app bars and the session bar; a small button exits. */
+export function setChatFocus(on) {
+  document.body.classList.toggle('chat-focus', on);
+  let exit = document.getElementById('chatFocusExit');
+  if (on && !exit) {
+    exit = document.createElement('button');
+    exit.id = 'chatFocusExit';
+    exit.type = 'button';
+    exit.className = 'chat-focus-exit';
+    exit.setAttribute('aria-label', 'Exit full screen');
+    exit.innerHTML = '<i class="bi bi-fullscreen-exit"></i>';
+    exit.addEventListener('click', () => setChatFocus(false));
+    document.body.appendChild(exit);
+  }
+  if (exit) exit.hidden = !on;
+  try {
+    if (on && !document.fullscreenElement) document.documentElement.requestFullscreen?.().catch(() => {});
+    if (!on && document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
+  } catch { /* some phones refuse; the app bars are still hidden */ }
+}
+
+/** The session bar slides away while the learner scrolls down a lesson and returns on scrolling up. */
+function hideOnScroll() {
+  const thread = document.getElementById('thread');
+  if (!thread || !host) return;
+  let last = thread.scrollTop;
+  thread.addEventListener('scroll', () => {
+    const y = thread.scrollTop;
+    if (Math.abs(y - last) < 12) return;
+    host.classList.toggle('tucked', y > last && y > 80);
+    last = y;
+  }, { passive: true });
+}
+
 /** Wires the bar (call once). */
 export function initTutor() {
   host = document.getElementById('tutorBar');
   if (!host) return;
   renderTutorBar();
+  hideOnScroll();
+  document.addEventListener('fullscreenchange', () => {
+    if (!document.fullscreenElement && document.body.classList.contains('chat-focus')) setChatFocus(false);
+  });
+  window.addEventListener('hashchange', () => {
+    if (!location.hash.startsWith('#/chat')) setChatFocus(false);
+  });
   host.addEventListener('click', (e) => {
     const b = e.target.closest('[data-tutor]');
     if (!b) return;
@@ -190,6 +232,7 @@ export function initTutor() {
       const v = Number(host.querySelector('.tutor-other')?.value);
       if (v > 0) startSession(v);
     } else if (act === 'panel') openTutorPanel();
+    else if (act === 'focus') setChatFocus(true);
     else if (act === 'end') {
       const s = activeSession();
       endSession();

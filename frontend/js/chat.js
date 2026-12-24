@@ -1,6 +1,6 @@
 import { bookQuotes, bestSentence, recordTested, topSentences, readBookPick } from './tested-notes.js';
 import { generateJson } from './ai-tasks.js';
-import { initTutor, activeSession, addQuestion, setLesson, breakCardHtml, runBreak, openTutorPanel } from './tutor.js';
+import { initTutor, activeSession, addQuestion, setLesson, breakCardHtml, runBreak, openTutorPanel, setChatFocus } from './tutor.js';
 import { printedPage } from './page-labels.js';
 import { studyPages } from './study-pages.js';
 /* Chat workspace: history, composer, retrieval → teaching controller → streaming render. */
@@ -71,7 +71,15 @@ export function currentChat() {
 
 /* ============================== init ============================== */
 /** A pasted exam question (a long stem that asks for one answer). */
-const isPastedQuestion = (t = '') => String(t).split(/\s+/).length >= 40 && /which of the following|most likely|most appropriate|best (next|initial)|most directly/i.test(t);
+const isPastedQuestion = (raw = '') => {
+  // Same rule as the server: a patient (age or newborn) plus a question or answer options.
+  const t = String(raw).replace(/[\u2010-\u2015\u2212]/g, '-').replace(/[\u00a0\u2000-\u200b\u202f]/g, ' ').replace(/\s+/g, ' ').toLowerCase();
+  if (t.split(' ').filter(Boolean).length < 20) return false;
+  if (/\b(give me|write|make|create|generate|simulate) (me )?(a|an|another|some|\d+)\b[^.?]{0,30}\b(case|vignette|question)/.test(t)) return false;
+  const patient = /\b\d{1,3}[- ](year|month|week|day)s?[- ]old\b|\b(newborn|neonate|infant|toddler) (boy|girl|presents|is brought)\b/.test(t);
+  const asks = /\?|\b(which of the following|what is the (most likely|best|next|cause|diagnosis|mechanism))\b/.test(t) || /(^|\s)\(?[a-e][.)]\s+\S/.test(t);
+  return patient && asks;
+};
 
 export function initChat() {
   initTutor();
@@ -1479,6 +1487,7 @@ async function appendMessage(m, { streaming = false } = {}) {
         <button class="msg-act" data-action="reexplain" title="Explain this differently"><i class="bi bi-arrow-repeat"></i><span>Explain differently</span></button>
         <button class="msg-act" data-action="explainback" title="Explain it back in your own words and get graded"><i class="bi bi-chat-square-quote"></i><span>Explain it back</span></button>
         <button class="msg-act" data-action="verify" title="Cross-check facts, alleles, targets, and guidelines against reputable sources"><i class="bi bi-shield-check"></i><span>Verify facts</span></button>
+        <button class="btn-icon" data-action="focus" type="button" aria-label="Read full screen" title="Read full screen"><i class="bi bi-arrows-fullscreen"></i></button>
         <button class="btn-icon" data-action="listen" type="button" aria-label="Listen" title="Listen"><i class="bi bi-volume-up"></i></button>
         <button class="btn-icon" data-action="dialogue" type="button" aria-label="Listen as a tutor dialogue" title="Listen as a tutor–student dialogue"><i class="bi bi-headphones"></i></button>
         <button class="btn-icon" data-action="print" type="button" aria-label="Print summary" title="Print a one-page summary"><i class="bi bi-printer"></i></button>
@@ -1944,6 +1953,9 @@ async function onThreadClick(e) {
     if (state.streaming) return;
     els.input.value = `${act.dataset.dir === 'deeper' ? 'Go deeper on' : 'Explain more simply'} the section "${act.dataset.heading}" of your last answer.`;
     send();
+  } else if (act.dataset.action === 'focus') {
+    setChatFocus(true);
+    act.closest('.msg')?.scrollIntoView({ block: 'start' });
   } else if (act.dataset.action === 'evidence') {
     if (state.streaming) return;
     composeAndSend(
