@@ -81,7 +81,7 @@ export function breakCardHtml(n, goal) {
   const b = breakAfter(n, goal);
   if (!b) return '';
   if (b.kind === 'done')
-    return `<div class="tutor-break done" data-no-highlight><b>🎉 Session goal reached: ${n} of ${goal} questions.</b><p>Great work. Open the session list to see what needs another look.</p><button type="button" data-action="tutor-panel">See session summary</button></div>`;
+    return `<div class="tutor-break done" data-no-highlight><b>🎉 Session goal reached: ${n} of ${goal} questions.</b><p>Great work. Open the session list to see what needs another look.</p><button type="button" data-action="tutor-panel">See session summary and start the timed exam</button></div>`;
   const head = b.kind === 'long' ? `Halfway there: ${n} of ${goal}.` : `${n} of ${goal} done.`;
   const tip = b.kind === 'long' ? 'Take a proper break: eat, walk, rest your eyes.' : 'Stand up, drink some water, look away from the screen.';
   return `<div class="tutor-break" data-no-highlight><b>☕ Break time. ${head}</b><p>${tip}</p><button type="button" data-action="tutor-break" data-min="${b.minutes}">Start ${b.minutes}-minute break timer</button><span class="tutor-timer" aria-live="polite"></span></div>`;
@@ -153,6 +153,7 @@ export async function openTutorPanel() {
   panel.setAttribute('aria-label', 'Tutor session');
   panel.innerHTML = `<div class="tutor-panel-card">
     <div class="tutor-panel-head"><b>${s.endedAt ? 'Last tutor session' : 'Tutor session'}</b><button type="button" class="btn-icon" data-close aria-label="Close"><i class="bi bi-x-lg"></i></button></div>
+    ${rows.length ? '<button type="button" class="tutor-exam" data-exam><i class="bi bi-stopwatch"></i> Start timed exam on these questions</button>' : ''}
     <div class="tutor-sum"><span><b>${rows.length}</b> of ${s.goal} questions</span><span><b>${mins}</b> min</span><span><b>${weak.length}</b> to look at again</span></div>
     ${weak.length ? `<p class="tutor-weak"><b>Look at again:</b> ${weak.map((r) => `Q${r.n} ${escapeHtml(r.topic)}`).join(' · ')}</p>` : ''}
     <ol class="tutor-list">${rows
@@ -161,7 +162,13 @@ export async function openTutorPanel() {
       )
       .join('') || '<li class="text-body-secondary">No questions yet. Paste your first question into the chat.</li>'}</ol>
   </div>`;
-  panel.addEventListener('click', (e) => {
+  panel.addEventListener('click', async (e) => {
+    if (e.target.closest('[data-exam]')) {
+      panel.remove();
+      const { openExamSetup } = await import('./exam.js');
+      openExamSetup(s);
+      return;
+    }
     if (e.target === panel || e.target.closest('[data-close]')) panel.remove();
   });
   document.body.appendChild(panel);

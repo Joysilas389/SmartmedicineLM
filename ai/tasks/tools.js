@@ -376,4 +376,23 @@ Shape: {"reasoning": "<at most 90 words>", "letter": "<A-H>", "answer": "<the op
   };
 }
 
-export const TOOL_TASKS = { answercheck: buildAnswerCheckRequest, bookpick: buildBookPickRequest, pairs: buildPairsRequest, sim: buildSimRequest, dialogue: buildDialogueRequest, ecg: buildEcgRequest, physio: buildPhysioRequest, calc: buildCalcRequest, mech: buildMechRequest, diagnostics: buildDiagnosticsRequest, detective: buildDetectiveRequest, visual: buildVisualRequest };
+/* ------------------------------------------------------------------ exam: new question */
+/**
+ * One NEW exam question that tests the same concept as a question the learner studied, with a
+ * different patient and different clues, so the exam checks understanding, not memory of a letter.
+ */
+export function buildExamQuestionRequest(body = {}) {
+  const concept = line(body.concept, 200);
+  const original = text(body.original, 3000);
+  if (!concept || !original) return { error: 'Missing the concept or the studied question.' };
+  return {
+    system: `You are a senior USMLE Step 1 item writer. Write ONE new single-best-answer question that tests the same concept as the studied question, but with a different patient, setting and wording, and different clues pointing to the same idea (or the closely linked next-step idea). Standard NBME style: a clinical vignette of 80 to 160 words ending in a clear question, then 5 options (one correct, four plausible distractors of the same kind). Medically accurate, no trick wording, never copy sentences from the studied question. For each option give a one-sentence reason in plain language, and for each wrong option the situation in which it WOULD be correct.
+${JSON_ONLY}
+Shape: {"stem": "<vignette and question>", "options": [{"text": "...", "correct": true|false, "why": "<one sentence>", "flip": "<wrong options only: when it would be right>"}]}`,
+    messages: [{ role: 'user', content: `Concept tested: ${concept}\n\nStudied question (for the concept only; do not copy it):\n${original}` }],
+    maxTokens: 1200,
+    temperature: 0.7,
+  };
+}
+
+export const TOOL_TASKS = { examq: buildExamQuestionRequest, answercheck: buildAnswerCheckRequest, bookpick: buildBookPickRequest, pairs: buildPairsRequest, sim: buildSimRequest, dialogue: buildDialogueRequest, ecg: buildEcgRequest, physio: buildPhysioRequest, calc: buildCalcRequest, mech: buildMechRequest, diagnostics: buildDiagnosticsRequest, detective: buildDetectiveRequest, visual: buildVisualRequest };

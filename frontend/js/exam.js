@@ -1,0 +1,214 @@
+/*
+ * Exam mode: after a tutor session, a timed NBME-style block on the session's questions, either
+ * the same questions (shuffled, options relabelled) or new AI-written questions on the same
+ * topics. No explanations until the block ends; then score, review and weak topics. Missed
+ * studied questions come back soon as recall cards.
+ */
+import { db } from './store.js';
+import { escapeHtml, toast } from './ui.js';
+import { generateJson } from './ai-tasks.js';
+import { parseSolvedQuestion, feedbackFor, readQuiz, writeQuiz, gradeRecall } from './recall-quiz.js';
+import { buildBlock, scoreBlock, weakTopics, clock, readNewQuestion } from './exam-pure.js';
+
+const HISTORY = 'sm.exams.v1';
+
+/** The session's studied questions in recall-question shape (disputed answers left out). */
+async function sessionQuestions(session) {
+  const out = [];
+  for (const it of session.items || []) {
+    if (!it.aiId) continue;
+    const [u, a] = await Promise.all([db.get('messages', it.userId).catch(() => null), db.get('messages', it.aiId).catch(() => null)]);
+    if (!u || !a || a.answerCheck?.agree === false) continue;
+    const q = parseSolvedQuestion(u.content, a.content);
+    if (!q) continue;
+    const topic = (a.conceptName || a.content.match(/^##\s+(.+)$/m)?.[1] || '').replace(/[*_`]/g, '').slice(0, 90);
+    out.push({ ...q, topic, src: `rq:${a.id}` });
+  }
+  return out;
+}
+
+/** New questions on the same topics, written by the AI a few at a time. */
+async function newQuestions(studied, count, onProgress) {
+  const picks = studied.slice(0, count);
+  const out = [];
+  let done = 0;
+  const work = picks.map((q) => async () => {
+    try {
+      const res = await generateJson('examq', { concept: q.topic || q.answer.text, original: q.stem });
+      const nq = readNewQuestion(res, q.topic);
+      if (nq) out.push(nq);
+    } catch { /* a question that fails is simply left out */ }
+    onProgress(++done, picks.length);
+  });
+  const pool = Array.from({ length: Math.min(3, work.length) }, async () => {
+    while (work.length) await work.shift()();
+  });
+  await Promise.all(pool);
+  return out;
+}
+
+/* ------------------------------------------------------------------ setup */
+
+export async function openExamSetup(session) {
+  const studied = await sessionQuestions(session);
+  if (!studied.length) {
+    toast('Finish at least one question in a tutor session first. Its lesson needs an answer box and the "Why not the other options" part.', 'info');
+    return;
+  }
+  const max = studied.length;
+  const el = overlay(`<div class="ex-setup">
+    <h2>Exam mode</h2>
+    <p>${max} studied question${max === 1 ? '' : 's'} from this session. Timed at 90 seconds per question, like the real exam. Explanations come at the end.</p>
+    <label class="ex-row">Questions <input type="number" class="ex-count" min="1" max="${Math.max(max, 40)}" value="${Math.min(40, max)}"></label>
+    <fieldset class="ex-kind"><legend>Which questions?</legend>
+      <label><input type="radio" name="exkind" value="same" checked> <b>The same questions you studied</b>, in a new order with shuffled options. Uses no AI.</label>
+      <label><input type="radio" name="exkind" value="new"> <b>New questions on the same topics</b>, written by the AI (a new patient and new clues). Tests real understanding; uses AI credits.</label>
+    </fieldset>
+    <div class="ex-actions"><button type="button" class="ex-btn ghost" data-ex="close">Cancel</button><button type="button" class="ex-btn" data-ex="go">Start timed block</button></div>
+    <div class="ex-progress" aria-live="polite"></div>
+  </div>`);
+  el.addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-ex]');
+    if (!b) return;
+    if (b.dataset.ex === 'close') return el.remove();
+    if (b.dataset.ex !== 'go' || b.disabled) return;
+    const kind = el.querySelector('input[name="exkind"]:checked').value;
+    const count = Math.max(1, Math.round(Number(el.querySelector('.ex-count').value) || 1));
+    let pool = studied;
+    if (kind === 'new') {
+      b.disabled = true;
+      const prog = el.querySelector('.ex-progress');
+      pool = await newQuestions(studied, Math.min(count, studied.length), (d, n) => (prog.textContent = `Writing new questions… ${d} of ${n}`));
+      if (!pool.length) {
+        prog.textContent = 'Could not write new questions right now. Try the studied questions instead.';
+        b.disabled = false;
+        return;
+      }
+    }
+    el.remove();
+    runExam(buildBlock(pool, { count }), kind);
+  });
+}
+
+/* ------------------------------------------------------------------ the block */
+
+function overlay(html) {
+  const el = document.createElement('div');
+  el.className = 'ex-overlay';
+  el.setAttribute('role', 'dialog');
+  el.setAttribute('aria-modal', 'true');
+  el.innerHTML = `<div class="ex-card">${html}</div>`;
+  document.body.appendChild(el);
+  return el;
+}
+
+function runExam(block, kind) {
+  let cur = 0;
+  let timer = null;
+  const el = overlay('');
+  const card = el.querySelector('.ex-card');
+  card.classList.add('ex-live');
+  const left = () => block.seconds - (Date.now() - block.startedAt) / 1000;
+
+  const draw = () => {
+    const q = block.items[cur];
+    const picked = block.answers[cur];
+    card.innerHTML = `<div class="ex-top"><span>Question <b>${cur + 1}</b> of ${block.items.length}</span><span class="ex-clock">${clock(left())}</span>
+        <button type="button" class="ex-flag${block.flags[cur] ? ' on' : ''}" data-ex="flag" aria-pressed="${Boolean(block.flags[cur])}"><i class="bi bi-flag${block.flags[cur] ? '-fill' : ''}"></i> Flag</button>
+        <button type="button" class="ex-end" data-ex="end">End block</button></div>
+      <div class="ex-body"><div class="ex-stem">${escapeHtml(q.stem)}</div>
+        <div class="ex-opts">${q.options.map((o) => `<button type="button" class="ex-opt${picked === o.id ? ' sel' : ''}" data-ex="pick" data-id="${o.id}"><b>${o.id}.</b> ${escapeHtml(o.text)}</button>`).join('')}</div></div>
+      <div class="ex-nav"><button type="button" class="ex-btn ghost" data-ex="prev" ${cur ? '' : 'disabled'}>← Previous</button><button type="button" class="ex-btn ghost" data-ex="map">${Object.keys(block.answers).length}/${block.items.length} answered</button><button type="button" class="ex-btn" data-ex="next">${cur < block.items.length - 1 ? 'Next →' : 'Review & end'}</button></div>
+      <div class="ex-map" hidden>${block.items.map((_, i) => `<button type="button" data-ex="go-q" data-i="${i}" class="${i === cur ? 'cur ' : ''}${block.answers[i] ? 'ans ' : ''}${block.flags[i] ? 'flg' : ''}">${i + 1}</button>`).join('')}</div>`;
+  };
+  const finish = () => {
+    clearInterval(timer);
+    block.endedAt = Date.now();
+    const result = scoreBlock(block);
+    saveHistory(block, result, kind);
+    // Missed studied questions come back soon as recall cards.
+    const quiz = readQuiz();
+    for (const r of result.rows) {
+      const src = block.items[r.i].src;
+      if (src && !r.correct) writeQuiz(src, gradeRecall(quiz[src], false));
+    }
+    showResults(card, block, result, kind, () => el.remove());
+  };
+  timer = setInterval(() => {
+    const c = card.querySelector('.ex-clock');
+    if (c) c.textContent = clock(left());
+    if (left() <= 0) finish();
+  }, 1000);
+  draw();
+  card.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-ex]');
+    if (!b || block.endedAt) return;
+    const a = b.dataset.ex;
+    if (a === 'pick') block.answers[cur] = b.dataset.id;
+    else if (a === 'flag') block.flags[cur] = !block.flags[cur];
+    else if (a === 'prev') cur = Math.max(0, cur - 1);
+    else if (a === 'next') {
+      if (cur < block.items.length - 1) cur++;
+      else return armEnd(card.querySelector('[data-ex="end"]'), block);
+    } else if (a === 'go-q') cur = Number(b.dataset.i);
+    else if (a === 'map') {
+      card.querySelector('.ex-map').hidden = !card.querySelector('.ex-map').hidden;
+      return;
+    } else if (a === 'end') {
+      if (b.dataset.armed) return finish();
+      return armEnd(b, block);
+    }
+    draw();
+  });
+}
+
+/** First tap on End: say what is left; a second tap ends the block. */
+function armEnd(btn, block) {
+  if (!btn) return;
+  const open = block.items.length - Object.keys(block.answers).length;
+  btn.dataset.armed = '1';
+  btn.classList.add('armed');
+  btn.textContent = open ? `${open} unanswered · tap again to end` : 'Tap again to end and score';
+}
+
+/* ------------------------------------------------------------------ results + review */
+
+function showResults(card, block, result, kind, close) {
+  const used = Math.round((block.endedAt - block.startedAt) / 1000);
+  const weak = weakTopics(result);
+  card.classList.remove('ex-live');
+  card.innerHTML = `<div class="ex-results">
+    <h2>Your score: ${result.percent}%</h2>
+    <p><b>${result.correct}</b> of ${result.total} correct · ${result.answered} answered · time ${clock(used)} (about ${Math.round(used / Math.max(1, result.total))} s per question)</p>
+    ${weak.length ? `<p class="ex-weak"><b>Topics to review:</b> ${weak.map((w) => `${escapeHtml(w.topic)}${w.missed > 1 ? ` (${w.missed})` : ''}`).join(' · ')}</p>` : '<p class="ex-good">👍 No topic missed. Well done.</p>'}
+    ${kind === 'same' && result.correct < result.total ? '<p class="ex-note">The questions you missed will come back soon as recall cards.</p>' : ''}
+    <ol class="ex-rows">${result.rows.map((r) => `<li><button type="button" data-ex="review" data-i="${r.i}"><span class="${r.correct ? 'ok' : 'no'}">${r.correct ? '✓' : '✗'}</span> Q${r.i + 1} ${escapeHtml(block.items[r.i].topic || '')}${r.flagged ? ' <i class="bi bi-flag-fill"></i>' : ''}${r.picked ? '' : ' <em>(not answered)</em>'}</button></li>`).join('')}</ol>
+    <div class="ex-actions"><button type="button" class="ex-btn" data-ex="done">Close</button></div></div>`;
+  card.onclick = (e) => {
+    const b = e.target.closest('[data-ex]');
+    if (!b) return;
+    if (b.dataset.ex === 'done') return close();
+    if (b.dataset.ex === 'review') reviewOne(card, block, Number(b.dataset.i), () => showResults(card, block, result, kind, close));
+  };
+}
+
+function reviewOne(card, block, i, back) {
+  const q = block.items[i];
+  const picked = block.answers[i];
+  const fb = feedbackFor(q, picked || '__none__');
+  card.innerHTML = `<div class="ex-review"><div class="ex-top"><span>Review · Question ${i + 1}</span><button type="button" class="ex-btn ghost" data-ex="back">← Results</button></div>
+    <div class="ex-stem">${escapeHtml(q.stem)}</div>
+    <div class="ex-opts">${q.options.map((o) => `<div class="ex-opt ${o.correct ? 'right' : o.id === picked ? 'wrong' : 'dim'}"><b>${o.id}.</b> ${escapeHtml(o.text)}${o.correct ? ' ✓' : o.id === picked ? ' ✗' : ''}</div>`).join('')}</div>
+    <div class="rq-fb ${fb.correct ? 'rq-good' : 'rq-miss'}"><div class="rq-fb-title">${escapeHtml(picked ? fb.title : 'Not answered.')}</div>${fb.lines.map((l) => `<p>${escapeHtml(l)}</p>`).join('')}</div></div>`;
+  card.onclick = (e) => {
+    if (e.target.closest('[data-ex="back"]')) back();
+  };
+}
+
+function saveHistory(block, result, kind) {
+  try {
+    const list = JSON.parse(localStorage.getItem(HISTORY) || '[]');
+    list.unshift({ at: block.startedAt, kind, total: result.total, correct: result.correct, seconds: Math.round((block.endedAt - block.startedAt) / 1000) });
+    localStorage.setItem(HISTORY, JSON.stringify(list.slice(0, 50)));
+  } catch { /* history is a convenience */ }
+}
