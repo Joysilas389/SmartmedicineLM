@@ -5287,3 +5287,19 @@ html.night .ex-card { background: #1a1826; color: #ece9f5; }
 .ex-review .rq-fb { margin-top: 12px; }
 .ex-end.armed { border-color: #be123c; color: #be123c; font-weight: 700; }
 .grounding-tag[data-action="evidence"] { cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
+
+/* Slim tutor bar: one short row that slides away while reading */
+.tutor-bar { transition: max-height .2s ease, opacity .2s ease, padding .2s ease; max-height: 80px; overflow: hidden; }
+.tutor-bar.tucked { max-height: 0; opacity: 0; padding-top: 0; }
+.tutor-live { gap: 6px; }
+.tutor-live .tutor-count { flex-wrap: nowrap; min-height: 36px; padding: 4px 12px; border-radius: 999px; font-size: .85rem; gap: 8px; }
+.tutor-live .tutor-progress { flex: 1; flex-basis: auto; min-width: 40px; height: 4px; }
+.tutor-mini { width: 36px; height: 36px; border-radius: 50%; border: 1px solid var(--sm-rule); background: transparent; color: inherit; display: inline-flex; align-items: center; justify-content: center; }
+.tutor-start { min-height: 34px; padding: 4px 12px; font-size: .82rem; }
+
+/* Full-screen reading of lessons */
+body.chat-focus .topbar, body.chat-focus .tab-bar, body.chat-focus #sidebar, body.chat-focus .tutor-bar, body.chat-focus .composer-wrap, body.chat-focus #synapsePulse { display: none !important; }
+body.chat-focus #view-chat { position: fixed; inset: 0; z-index: 1040; background: var(--sm-paper, #fff); padding-top: env(safe-area-inset-top, 0); }
+html.night body.chat-focus #view-chat { background: #17151f; }
+body.chat-focus .thread { padding-bottom: 80px; }
+.chat-focus-exit { position: fixed; z-index: 1060; right: 14px; bottom: calc(16px + env(safe-area-inset-bottom, 0)); width: 48px; height: 48px; border-radius: 50%; border: 0; background: rgba(20, 16, 40, .8); color: #fff; font-size: 1.2rem; box-shadow: 0 6px 20px rgba(0,0,0,.3); }
