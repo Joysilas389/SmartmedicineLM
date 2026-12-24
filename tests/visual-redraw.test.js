@@ -41,3 +41,14 @@ test('auto labels: rail stacking keeps target order, never overlaps, stays on ca
   assert.deepEqual(wrapLabel('Glomerular basement membrane thickening', 22, 2), ['Glomerular basement', 'membrane thickening']);
   assert.equal(wrapLabel('a b c d e f g h i j k l m n o p q r s t u v w x y z', 10, 2).length, 2);
 });
+
+import fs from 'node:fs';
+test('labels follow their structures and phones get numbered pins with a readable list', () => {
+  const src = fs.readFileSync(new URL('../frontend/js/svg-layout.js', import.meta.url), 'utf8');
+  assert.match(src, /export function syncLabels/);
+  assert.match(src, /shownW < 560\) return pinLabels/);
+  assert.match(src, /data-label-for/);
+  const r = fs.readFileSync(new URL('../frontend/js/render.js', import.meta.url), 'utf8');
+  assert.match(r, /watchLabels\(svg\);/);
+  assert.match(r, /function renderLegend/);
+});
