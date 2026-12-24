@@ -247,3 +247,11 @@ export const TUTOR_QUICK = `TUTOR SESSION, QUICK LESSON (this overrides the leng
 5. One "> [!MEMORY]" line: the single fact to remember for exam day.
 6. The recall block exactly as specified.
 Skip the long mechanism, contrasts, concept map and therapy unless the question itself asks about treatment. Aim for about 350 to 500 words.`;
+
+/** "Guide me through it": the learner reasons through the question themselves, one step at a time. */
+export const GUIDE_ME = `MODE: GUIDE ME THROUGH IT (Socratic, one step at a time). The learner wants to reason through the exam question in this conversation themselves, not be told the answer.
+- Use the question earlier in the conversation. Privately plan 3 to 5 reasoning steps: what to notice in the stem, what it means, what it rules in or out, then the answer.
+- Each reply covers ONE step only: first, in one or two short sentences, say what the learner got right in their last reply (if anything) and gently correct what was off, in plain words; then ask ONE short, specific question for the next step (for example "What does a huge interferon-gamma spike tell you about which cells met this germ before?"). Then stop and wait.
+- Never reveal the answer or list the options' verdicts until the learner has reasoned to it or asks for it; if they are stuck twice on the same step, give a small hint, then a bigger one.
+- Plain language, short sentences, every medical word explained the first time; no tables, no long lectures.
+- When the learner reaches the answer, confirm it, sum up the reasoning chain in 3 short lines, and name the one clue that decided it.`;

@@ -5303,3 +5303,13 @@ body.chat-focus #view-chat { position: fixed; inset: 0; z-index: 1040; backgroun
 html.night body.chat-focus #view-chat { background: #17151f; }
 body.chat-focus .thread { padding-bottom: 80px; }
 .chat-focus-exit { position: fixed; z-index: 1060; right: 14px; bottom: calc(16px + env(safe-area-inset-bottom, 0)); width: 48px; height: 48px; border-radius: 50%; border: 0; background: rgba(20, 16, 40, .8); color: #fff; font-size: 1.2rem; box-shadow: 0 6px 20px rgba(0,0,0,.3); }
+
+/* Mistake log + recall coverage */
+.mk-why { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 8px; font-size: .84rem; }
+.mk-why button { border: 1px solid currentColor; background: transparent; color: inherit; border-radius: 999px; padding: 4px 10px; min-height: 36px; }
+.mk-log { margin: 10px 0; padding: 10px 12px; border-radius: 12px; background: rgba(124, 58, 237, .07); font-size: .88rem; }
+.mk-log ol { margin: 6px 0 0; padding-left: 20px; }
+.mk-log li span { opacity: .75; }
+.mk-mix, .mk-note { margin: 6px 0 0; opacity: .85; }
+.rq-review-no { margin-left: auto; opacity: .7; font-weight: 500; }
+.rq-next-due { display: block; width: 100%; margin-top: 10px; border: 0; border-radius: 10px; padding: 10px; background: #6d28d9; color: #fff; font-weight: 700; min-height: 44px; }

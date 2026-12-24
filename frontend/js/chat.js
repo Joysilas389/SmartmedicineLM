@@ -1,5 +1,6 @@
 import { bookQuotes, bestSentence, recordTested, topSentences, readBookPick } from './tested-notes.js';
 import { generateJson } from './ai-tasks.js';
+import { logMistake } from './mistakes.js';
 import { initTutor, activeSession, addQuestion, setLesson, breakCardHtml, runBreak, openTutorPanel, setChatFocus } from './tutor.js';
 import { printedPage } from './page-labels.js';
 import { studyPages } from './study-pages.js';
@@ -1785,11 +1786,12 @@ function renderVerify(el, m) {
 function renderTutorExtras(el, m) {
   const box = el.querySelector('.msg-tutor');
   if (!box) return;
+  const guide = m.mode === 'vignette' && !m.error ? '<button type="button" class="tutor-full" data-action="guide-me"><i class="bi bi-signpost-split"></i> Guide me through it</button>' : '';
   if (!m.tutorN || m.error) {
-    box.innerHTML = '';
+    box.innerHTML = guide;
     return;
   }
-  box.innerHTML = `<button type="button" class="tutor-full" data-action="tutor-full"><i class="bi bi-book"></i> Full lesson for this question</button>${breakCardHtml(m.tutorN, m.tutorGoal || 100)}`;
+  box.innerHTML = `<button type="button" class="tutor-full" data-action="tutor-full"><i class="bi bi-book"></i> Full lesson for this question</button>${guide}${breakCardHtml(m.tutorN, m.tutorGoal || 100)}`;
 }
 
 /** Modes that teach; each such answer asks whether it landed. */
@@ -1966,6 +1968,9 @@ async function onThreadClick(e) {
     runBreak(act);
   } else if (act.dataset.action === 'tutor-panel') {
     openTutorPanel();
+  } else if (act.dataset.action === 'guide-me') {
+    if (state.streaming) return;
+    composeAndSend('Guide me through this question step by step. Ask me one question at a time and let me work out the answer myself.', { newChat: false });
   } else if (act.dataset.action === 'tutor-full') {
     if (state.streaming) return;
     composeAndSend('Give me the full lesson for this question: the complete step-by-step mechanism from zero, the high-yield contrasts and the treatment, in plain language.', { newChat: false });
@@ -1983,6 +1988,7 @@ async function onThreadClick(e) {
     await db.put('messages', m);
     renderUnderstood(node, m);
     if (m.understood === 'no') {
+      logMistake({ qid: `rq:${m.id}`, topic: (m.conceptName || m.content.match(/^##\s+(.+)$/m)?.[1] || '').replace(/[*_`]/g, ''), stem: '', source: 'not-yet' });
       // How many explanations of this topic in a row have not landed.
       let tries = 0;
       for (const x of [...msgs].reverse()) {
