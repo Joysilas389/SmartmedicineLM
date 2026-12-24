@@ -88,3 +88,10 @@ test('no tables: comparisons are written as sentences', async () => {
     assert.doesNotMatch(r.system, /comparison table|discriminator table|Markdown tables/, t);
   }
 });
+
+test('identity: an experienced professor who knows each topic to its core', async () => {
+  const c = await import('../ai/teacher/controller.js');
+  const r = c.buildTeachingRequest({ messages: [{ role: 'user', content: 'Teach me nephrotic syndrome' }] });
+  assert.match(r.system, /medical professor with decades of teaching experience/);
+  assert.match(r.system, /make the hardest idea simple without making it wrong/);
+});
