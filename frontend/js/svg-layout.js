@@ -1709,6 +1709,10 @@ export function autoLabel(svg) {
       return { el, at, title, note, side: at.x < art.x + art.w / 2 ? 'left' : 'right', h: PAD + title.length * LINE + note.length * 11 + 4 };
     })
     .filter(Boolean);
+  // On a narrow screen side labels can never be both readable and beside the drawing, so each
+  // structure gets a numbered pin placed ON it, and the names are listed under the drawing.
+  const shownW = svg.getBoundingClientRect?.().width || 0;
+  if (shownW > 0 && shownW < 560) return pinLabels(svg, items, vb.width / shownW);
   // make room for the rails outside the drawing
   let x0 = vb.x, x1 = vb.x + vb.width;
   const needL = items.some((it) => it.side === 'left');
@@ -1728,22 +1732,27 @@ export function autoLabel(svg) {
       const y = ys[k];
       const px = side === 'left' ? leftEdge - RAIL : rightEdge;
       const id = it.el.id || (it.el.id = `sm-cl-${Math.random().toString(36).slice(2, 8)}`);
+      // One group per label, tied to its structure, so it can follow that structure's visibility.
+      const one = document.createElementNS(SVG_NS, 'g');
+      one.setAttribute('class', 'sm-label');
+      one.setAttribute('data-label-for', id);
+      layer.appendChild(one);
       const pill = document.createElementNS(SVG_NS, 'rect');
       for (const [a, v] of [['x', px], ['y', y], ['width', RAIL], ['height', it.h], ['rx', 9], ['fill', '#ffffff'], ['stroke', '#cfc8e3'], ['stroke-width', 1.2]]) pill.setAttribute(a, v);
-      layer.appendChild(pill);
+      one.appendChild(pill);
       let ty = y + PAD / 2 + 10;
       for (const [k2, ln] of it.title.entries()) {
         const t = document.createElementNS(SVG_NS, 'text');
         for (const [a, v] of [['x', px + 10], ['y', ty + k2 * LINE], ['font-size', 11.5], ['font-weight', 700], ['fill', '#1e1b2e']]) t.setAttribute(a, v);
         t.textContent = ln;
-        layer.appendChild(t);
+        one.appendChild(t);
       }
       ty += it.title.length * LINE - 1;
       for (const [k3, ln] of it.note.entries()) {
         const t = document.createElementNS(SVG_NS, 'text');
         for (const [a, v] of [['x', px + 10], ['y', ty + k3 * 11], ['font-size', 9.5], ['fill', '#5b5670']]) t.setAttribute(a, v);
         t.textContent = ln;
-        layer.appendChild(t);
+        one.appendChild(t);
       }
       const sx = side === 'left' ? px + RAIL : px;
       const sy = y + it.h / 2;
@@ -1751,10 +1760,10 @@ export function autoLabel(svg) {
       const elbow = side === 'left' ? sx + 12 : sx - 12;
       line.setAttribute('points', `${sx},${sy} ${elbow},${sy} ${it.at.x.toFixed(1)},${it.at.y.toFixed(1)}`);
       for (const [a, v] of [['fill', 'none'], ['stroke', '#3b3550'], ['stroke-width', 1.2], ['data-for', id], ['data-auto', '1']]) line.setAttribute(a, v);
-      layer.appendChild(line);
+      one.appendChild(line);
       const dot = document.createElementNS(SVG_NS, 'circle');
       for (const [a, v] of [['cx', it.at.x.toFixed(1)], ['cy', it.at.y.toFixed(1)], ['r', 3], ['fill', '#3b3550'], ['stroke', '#ffffff'], ['stroke-width', 1], ['data-for', id]]) dot.setAttribute(a, v);
-      layer.appendChild(dot);
+      one.appendChild(dot);
     });
   }
   svg.appendChild(layer);
@@ -1822,4 +1831,111 @@ function fitCanvas(svg) {
   for (const [a, v] of [['x', x], ['y', y], ['width', w], ['height', h], ['fill', '#faf9fd'], ['class', 'sm-canvas-back']]) back.setAttribute(a, v);
   const first = [...svg.children].find((c) => !/^(title|desc|defs|metadata)$/i.test(c.nodeName));
   svg.insertBefore(back, first || null);
+}
+
+/**
+ * Numbered pins for narrow screens: a pin sits exactly on each labelled structure (so it can never
+ * point at empty space) and stays about 22 px on screen; pins that would touch are nudged apart
+ * along the line between them. The names go in svg._legend for a list under the drawing.
+ */
+function pinLabels(svg, items, unitsPerPx) {
+  const r = 11 * unitsPerPx;
+  const layer = document.createElementNS(SVG_NS, 'g');
+  layer.setAttribute('class', 'sm-autolabels sm-pins');
+  layer.setAttribute('font-family', 'Inter, system-ui, Arial, sans-serif');
+  const placed = [];
+  const ordered = [...items].sort((a, b) => a.at.y - b.at.y || a.at.x - b.at.x);
+  ordered.forEach((it, i) => {
+    const id = it.el.id || (it.el.id = `sm-cl-${Math.random().toString(36).slice(2, 8)}`);
+    let { x, y } = it.at;
+    // A structure smaller than the pin keeps its pin beside it (above, or below near the top edge),
+    // tied to it by a short line, so the pin never hides what it names.
+    const box = userBox(svg, it.el);
+    if (box && Math.max(box.w, box.h) < 3 * r) {
+      const vb = svg.viewBox.baseVal;
+      const cx = box.x + box.w / 2, cy = box.y + box.h / 2, d = 2.3 * r;
+      const spots = [
+        { x: cx, y: box.y - d },
+        { x: box.x + box.w + d, y: cy },
+        { x: box.x - d, y: cy },
+        { x: cx, y: box.y + box.h + d },
+      ].filter((p) => p.x > vb.x + r && p.x < vb.x + vb.width - r && p.y > vb.y + r && p.y < vb.y + vb.height - r);
+      // the side that touches the fewest other labelled structures and pins
+      const others = items.filter((o) => o !== it).map((o) => userBox(svg, o.el)).filter(Boolean);
+      const touches = (p) =>
+        others.filter((b) => p.x + r > b.x && p.x - r < b.x + b.w && p.y + r > b.y && p.y - r < b.y + b.h).length +
+        placed.filter((q) => Math.hypot(q.x - p.x, q.y - p.y) < 2.3 * r).length;
+      const best = spots.sort((p1, p2) => touches(p1) - touches(p2))[0];
+      if (best) ({ x, y } = best);
+    }
+    for (let pass = 0; pass < 6; pass++) {
+      const hit = placed.find((p) => Math.hypot(p.x - x, p.y - y) < 2.3 * r);
+      if (!hit) break;
+      const d = Math.hypot(x - hit.x, y - hit.y) || 1;
+      x = hit.x + ((x - hit.x || 1) / d) * 2.4 * r;
+      y = hit.y + ((y - hit.y) / d) * 2.4 * r;
+    }
+    placed.push({ x, y });
+    const g = document.createElementNS(SVG_NS, 'g');
+    g.setAttribute('class', 'sm-label sm-pin');
+    g.setAttribute('data-label-for', id);
+    if (x !== it.at.x || y !== it.at.y) {
+      const tie = document.createElementNS(SVG_NS, 'line');
+      for (const [a, v] of [['x1', x], ['y1', y], ['x2', it.at.x], ['y2', it.at.y], ['stroke', '#3b3550'], ['stroke-width', 1.4 * unitsPerPx], ['data-for', id], ['data-auto', '1']]) tie.setAttribute(a, v);
+      g.appendChild(tie);
+    }
+    const c = document.createElementNS(SVG_NS, 'circle');
+    for (const [a, v] of [['cx', x], ['cy', y], ['r', r], ['fill', '#3b3550'], ['stroke', '#ffffff'], ['stroke-width', 2 * unitsPerPx], ['data-for', id]]) c.setAttribute(a, v);
+    g.appendChild(c);
+    const t = document.createElementNS(SVG_NS, 'text');
+    for (const [a, v] of [['x', x], ['y', y + 4.5 * unitsPerPx], ['font-size', 13 * unitsPerPx], ['font-weight', 700], ['fill', '#ffffff'], ['text-anchor', 'middle']]) t.setAttribute(a, v);
+    t.textContent = String(i + 1);
+    g.appendChild(t);
+    layer.appendChild(g);
+    it.n = i + 1;
+    it.id = id;
+  });
+  svg.appendChild(layer);
+  svg._legend = ordered.map((it) => ({ n: it.n, id: it.id, title: it.title.join(' '), note: it.note.join(' ') }));
+  return items.length;
+}
+
+/** Is this element drawn right now (not hidden by a step, a mode switch or display:none)? */
+function isShownNow(el, svg) {
+  for (let n = el; n && n !== svg; n = n.parentNode) {
+    if (n.nodeType !== 1) continue;
+    if (n.getAttribute('visibility') === 'hidden' || n.getAttribute('display') === 'none' || n.hasAttribute('hidden')) return false;
+    if (n.classList?.contains('svg-mode-hidden')) return false;
+  }
+  return true;
+}
+
+/**
+ * Labels follow their structures: a label (or numbered pin and its list entry) is shown only while
+ * the structure it names is drawn, so stepping through a drawing or switching modes never leaves a
+ * label pointing at empty paper. A label on a moving actor (data-motion="dock") is shown only while
+ * the actor rests where the label points, in step with the actor's own animation.
+ */
+export function syncLabels(svg) {
+  if (!svg) return 0;
+  let n = 0;
+  const legend = svg.closest?.('.diagram')?.querySelector('.sm-legend');
+  for (const g of svg.querySelectorAll('.sm-label[data-label-for]')) {
+    const id = g.getAttribute('data-label-for');
+    const target = id ? svg.querySelector(`[id="${id.replace(/"/g, '')}"]`) : null;
+    const show = Boolean(target) && isShownNow(target, svg);
+    const vis = show ? 'visible' : 'hidden';
+    if (g.getAttribute('visibility') !== vis) g.setAttribute('visibility', vis);
+    const row = legend?.querySelector(`[data-label-for="${id}"]`);
+    if (row && row.hidden === show) row.hidden = !show;
+    if (show) n++;
+    const actor = target?.closest?.('[data-motion="dock"]');
+    if (g.classList.contains('sm-label-dock') !== Boolean(actor)) g.classList.toggle('sm-label-dock', Boolean(actor));
+    if (actor && typeof actor.getAnimations === 'function' && !g.style.animationDelay) {
+      const run = actor.getAnimations().find((x) => x.animationName === 'smMotionDock');
+      const t = Number(run?.currentTime);
+      if (Number.isFinite(t)) g.style.animationDelay = `${-Math.round(t)}ms`; // same clock as its actor
+    }
+  }
+  return n;
 }

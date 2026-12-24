@@ -6,7 +6,7 @@
 import { examShort } from './exams.js';
 import { escapeHtml } from './ui.js';
 import { validateMermaid } from './validators.js';
-import { repairSvgLayout, repairSvgContrast, classifyPinLabels } from './svg-layout.js';
+import { repairSvgLayout, repairSvgContrast, classifyPinLabels, syncLabels } from './svg-layout.js';
 import { splitSentences, parseErrors, matchErrors, gradeSpot } from './spot-pure.js';
 import { HIGHLIGHT_RE, HIGHLIGHT_COLORS, parseHighlightContent, clueKindFromNote, cleanNote, extractSvg, namespaceSvgIds, SVG_PURIFY, isExternalRef, parseRecall, isReferenceText, stripCitationMarks, normalizeMotion, parseDockFrom, ILLUSTRATION_SPEEDS, normalizeRole, normalizeModeTone, normalizeSpeed, looksCutOffMidSentence, detectDisjointSideBySideModes } from './booklet-pure.js';
 import { loadMermaid } from './lazy-lib.js';
@@ -1933,6 +1933,7 @@ function buildIllustration(src) {
   host.querySelector('.diagram-body').appendChild(svg);
   host.querySelector('.netter-caption').textContent = caption;
   host._source = raw;
+  watchLabels(svg);
   const stepCount = addStepControls(host, svg);
   if (hasMotion || stepCount >= 2) {
     const speedBar = document.createElement('div');
@@ -1944,6 +1945,42 @@ function buildIllustration(src) {
   svg._afterRepair = () => wireIllustrationSpotlight(svg);
   scheduleRepair(svg, paper);
   return host;
+}
+
+/** On a phone, the numbered pins' names are listed under the drawing in normal-size text. */
+function renderLegend(svg) {
+  const host = svg.closest('.diagram');
+  if (!host || svg._legendShown === svg._legend) return;
+  svg._legendShown = svg._legend;
+  host.querySelector('.sm-legend')?.remove();
+  if (!svg._legend?.length) return;
+  const ol = document.createElement('ol');
+  ol.className = 'sm-legend';
+  ol.innerHTML = svg._legend
+    .map((l) => `<li data-label-for="${escapeHtml(l.id)}"><span class="sm-legend-n">${l.n}</span><span><b>${escapeHtml(l.title)}</b>${l.note ? ` <span class="sm-legend-note">${escapeHtml(l.note)}</span>` : ''}</span></li>`)
+    .join('');
+  host.querySelector('.diagram-body')?.after(ol);
+}
+
+/**
+ * Keeps every app-placed label in step with its structure: whenever a step, a mode or a re-layout
+ * shows or hides part of the drawing, the labels are re-checked (labels never point at empty paper).
+ */
+function watchLabels(svg) {
+  if (svg._labelWatch || typeof MutationObserver === 'undefined') return;
+  let queued = 0;
+  const run = () => {
+    queued = 0;
+    renderLegend(svg);
+    syncLabels(svg);
+  };
+  const mo = new MutationObserver((recs) => {
+    if (recs.every((r) => r.target?.closest?.('.sm-autolabels') && r.type === 'attributes')) return;
+    if (!queued) queued = requestAnimationFrame(run);
+  });
+  mo.observe(svg, { subtree: true, childList: true, attributes: true, attributeFilter: ['visibility', 'class', 'display', 'hidden'] });
+  svg._labelWatch = mo;
+  run();
 }
 
 /**
@@ -1976,6 +2013,16 @@ function addStepControls(host, svg) {
   const drawIn = (g) => {
     if (still) return;
     const spd = host._illustSpeed || 1;
+    // the labels of this step's structures draw in just after them: leader line first, then the label
+    const ids = new Set([g.id, ...[...g.querySelectorAll('[id]')].map((x) => x.id)].filter(Boolean));
+    for (const lab of svg.querySelectorAll('.sm-label[data-label-for]')) {
+      if (!ids.has(lab.getAttribute('data-label-for'))) continue;
+      lab.style.setProperty('--lab-delay', `${(0.8 / spd).toFixed(2)}s`);
+      lab.classList.remove('sm-label-in');
+      lab.getBoundingClientRect();
+      lab.classList.add('sm-label-in');
+      setTimeout(() => lab.classList.remove('sm-label-in'), Math.round(1800 / spd));
+    }
     for (const el of g.querySelectorAll('path, line, polyline, polygon, circle, ellipse, rect')) {
       if (el.closest('[data-motion]')) continue; // preserve semantic motion dash/transform animations
       const fill = el.getAttribute('fill') ?? el.closest('[fill]')?.getAttribute('fill');

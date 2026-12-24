@@ -1436,3 +1436,26 @@ button.story-node:hover, button.story-node:focus-visible { border-color: var(--s
 
 /* While labels are being placed, every actor is measured at its resting place. */
 svg.sm-measuring [data-motion], svg.sm-measuring .sm-flow-line { animation: none !important; transform: none !important; opacity: 1 !important; }
+
+/* Labels follow their structures: a step's labels draw in after it (leader first, then the label). */
+svg .sm-label.sm-label-in { animation: smLabelIn .5s ease var(--lab-delay, .8s) both; }
+svg .sm-label.sm-label-in polyline { stroke-dasharray: 600; animation: smLeaderIn .6s ease var(--lab-delay, .8s) both; }
+@keyframes smLabelIn { from { opacity: 0; } to { opacity: 1; } }
+@keyframes smLeaderIn { from { stroke-dashoffset: 600; } to { stroke-dashoffset: 0; } }
+/* A label on a moving actor shows only while the actor rests where the label points. */
+.diagram.netter.has-motion svg .sm-label-dock, #diagramFull.has-motion svg .sm-label-dock {
+  animation: smLabelDock calc(4.2s / var(--illust-speed, 1)) linear infinite;
+}
+@keyframes smLabelDock {
+  0%, 44% { opacity: 0; }
+  48%, 86% { opacity: 1; }
+  92%, 100% { opacity: 0; }
+}
+.diagram.netter.motion-paused svg .sm-label-dock, #diagramFull.motion-paused svg .sm-label-dock { animation: none; opacity: 1; }
+@media (prefers-reduced-motion: reduce) { svg .sm-label-dock, svg .sm-label.sm-label-in, svg .sm-label.sm-label-in polyline { animation: none !important; opacity: 1 !important; } }
+/* Phone layout: numbered pins on the structures, names listed under the drawing. */
+.sm-legend { list-style: none; margin: 8px 12px 4px; padding: 0; display: grid; gap: 6px; font-size: .9rem; line-height: 1.35; }
+.sm-legend li { display: flex; gap: 8px; align-items: flex-start; }
+.sm-legend li[hidden] { display: none; }
+.sm-legend-n { flex: 0 0 22px; height: 22px; border-radius: 50%; background: #3b3550; color: #fff; font-weight: 700; font-size: .78rem; display: grid; place-items: center; }
+.sm-legend-note { opacity: .75; }
