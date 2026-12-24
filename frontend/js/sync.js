@@ -4,6 +4,7 @@
  */
 import { db } from './store.js';
 import { state, saveSettings } from './state.js';
+import { readStudy, writeStudy, mergeStudy, stableJson, clearStudy, deviceStudyId } from './study-sync.js';
 
 const LOCAL_ONLY_SETTINGS = ['accessCode', 'sidebarCollapsed'];
 const BATCH_BYTES = 2_500_000;
@@ -58,7 +59,7 @@ async function encodePayload(jsonStr) {
 async function buildBatch(entries, { maxBytes = BATCH_BYTES, maxItems = BATCH_ITEMS } = {}) {
   const toRead = new Map();
   for (const e of entries) {
-    if (e.store === 'settings' || e.deleted) continue;
+    if (e.store === 'settings' || e.store === 'study' || e.deleted) continue;
     if (!toRead.has(e.store)) toRead.set(e.store, []);
     toRead.get(e.store).push(e.id);
   }
@@ -78,7 +79,8 @@ async function buildBatch(entries, { maxBytes = BATCH_BYTES, maxItems = BATCH_IT
   let bytes = 0;
   for (const e of entries) {
     let change;
-    if (e.store === 'settings') change = { store: 'settings', id: 'settings', data: syncableSettings(), updatedAt: e.at };
+    if (e.store === 'study') change = { store: 'study', id: e.id, data: readStudy(), updatedAt: e.at };
+    else if (e.store === 'settings') change = { store: 'settings', id: 'settings', data: syncableSettings(), updatedAt: e.at };
     else if (e.deleted) change = { store: e.store, id: e.id, deleted: true, updatedAt: e.at };
     else {
       const rec = fetched.get(e.store)?.get(e.id);
@@ -103,6 +105,19 @@ async function applyChanges(changes) {
   const touched = new Set();
   let applied = 0;
   for (const c of changes) {
+    if (c.store === 'study') {
+      // Each device keeps its own copy of the progress; another device's copy is merged into
+      // this one (never overwriting it), so every device ends up with everything.
+      if (c.deleted || !c.data || c.id === deviceStudyId()) continue;
+      const mine = readStudy();
+      const merged = mergeStudy(mine, c.data);
+      if (stableJson(merged) !== stableJson(mergeStudy({}, mine))) {
+        writeStudy(merged);
+        touched.add('study');
+        applied++;
+      }
+      continue;
+    }
     if (c.store === 'settings') {
       const localAt = await meta('settingsAt', 0);
       if (!c.deleted && c.updatedAt > localAt && c.data) {
@@ -211,6 +226,12 @@ async function flushOnHide() {
 }
 
 /** Starts automatic sync: on changes (debounced), every 5 minutes, on hide-flush, and when coming back online. */
+/** Puts this device's study progress in the outbox. */
+async function queueStudy() {
+  const id = deviceStudyId();
+  await db.put('outbox', { key: `study:${id}`, store: 'study', id, deleted: false, at: Date.now() });
+}
+
 export function startAutoSync() {
   if (timer) return;
   const soon = () => {
@@ -218,6 +239,18 @@ export function startAutoSync() {
     soon.t = setTimeout(syncNow, 4000);
   };
   document.addEventListener('db:changed', soon);
+  document.addEventListener('study:changed', async () => {
+    if (!state.account?.user) return;
+    await queueStudy();
+    soon();
+  });
+  // Progress made before this device first synced goes up once.
+  meta('studySent', false).then(async (sent) => {
+    if (sent || !state.account?.user) return;
+    await queueStudy();
+    await setMeta('studySent', true);
+    soon();
+  });
   document.addEventListener('settings:changed', async () => {
     if (applyingRemote || !state.account?.user) return;
     const at = Date.now();
@@ -267,9 +300,13 @@ export async function adoptDevice(user, askToMerge) {
   const hasData = await db.hasUserData();
   if (owner && owner !== user.id) {
     await db.wipe();
+    clearStudy(); // someone else's progress never carries into this account
   } else if (hasData) {
     if (await askToMerge()) await db.queueAll();
-    else await db.wipe();
+    else {
+      await db.wipe();
+      clearStudy();
+    }
   } else {
     await db.clear('outbox');
   }
@@ -280,6 +317,7 @@ export async function adoptDevice(user, askToMerge) {
 
 /** Signing out: account data leaves this device; the learner's own PDF files stay for their return. */
 export async function forgetDevice({ keepFiles = true } = {}) {
+  clearStudy(); // it is in the account and comes back on sign-in
   if (keepFiles) return db.wipeKeepingFiles();
   await db.wipe(); // account deleted: nothing of it stays on this device
   try {

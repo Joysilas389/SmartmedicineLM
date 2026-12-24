@@ -1,3 +1,4 @@
+import { studyChanged } from './study-sync.js';
 /*
  * Recall questions: questions the learner already solved come back at growing intervals as a
  * Synapse Pulse card they answer again. Right → a thumbs-up and the next, longer interval.
@@ -146,5 +147,6 @@ export function writeQuiz(id, rec) {
     const map = readQuiz();
     map[id] = rec;
     localStorage.setItem(KEY, JSON.stringify(map));
+    studyChanged();
   } catch { /* storage full or off: the question simply returns as new */ }
 }
