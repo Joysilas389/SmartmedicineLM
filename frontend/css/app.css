@@ -5286,3 +5286,4 @@ html.night .ex-card { background: #1a1826; color: #ece9f5; }
 .ex-rows .no { color: #be123c; font-weight: 700; }
 .ex-review .rq-fb { margin-top: 12px; }
 .ex-end.armed { border-color: #be123c; color: #be123c; font-weight: 700; }
+.grounding-tag[data-action="evidence"] { cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
