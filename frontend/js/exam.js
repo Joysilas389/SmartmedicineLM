@@ -10,6 +10,7 @@ import { generateJson } from './ai-tasks.js';
 import { parseSolvedQuestion, feedbackFor, readQuiz, writeQuiz, gradeRecall } from './recall-quiz.js';
 import { buildBlock, scoreBlock, weakTopics, clock, readNewQuestion, asCheckText } from './exam-pure.js';
 import { logMistake, reasonButtonsHtml } from './mistakes.js';
+import { studyChanged } from './study-sync.js';
 
 const HISTORY = 'sm.exams.v1';
 
@@ -221,5 +222,6 @@ function saveHistory(block, result, kind) {
     const list = JSON.parse(localStorage.getItem(HISTORY) || '[]');
     list.unshift({ at: block.startedAt, kind, total: result.total, correct: result.correct, seconds: Math.round((block.endedAt - block.startedAt) / 1000) });
     localStorage.setItem(HISTORY, JSON.stringify(list.slice(0, 50)));
+    studyChanged();
   } catch { /* history is a convenience */ }
 }

@@ -7,6 +7,7 @@
 import { db } from './store.js';
 import { escapeHtml } from './ui.js';
 import { weakTopicsOverTime, reasonMix, REASONS } from './mistakes.js';
+import { studyChanged } from './study-sync.js';
 
 const KEY = 'sm.tutor.v1';
 const BREAK_EVERY = 10;
@@ -21,6 +22,7 @@ function read() {
 function write(data) {
   try {
     localStorage.setItem(KEY, JSON.stringify(data));
+    studyChanged();
   } catch { /* storage full: the session simply is not remembered */ }
 }
 
@@ -223,6 +225,7 @@ export function initTutor() {
   if (!host) return;
   renderTutorBar();
   hideOnScroll();
+  document.addEventListener('sync:applied', () => renderTutorBar());
   document.addEventListener('fullscreenchange', () => {
     if (!document.fullscreenElement && document.body.classList.contains('chat-focus')) setChatFocus(false);
   });

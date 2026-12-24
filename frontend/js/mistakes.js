@@ -5,8 +5,10 @@
  * topics come back first. Kept on the device.
  */
 
+import { studyChanged } from './study-sync.js';
+
 const KEY = 'sm.mistakes.v1';
-const MAX = 2000;
+const MAX = 1500;
 
 export const REASONS = {
   gap: 'Did not know it',
@@ -24,6 +26,7 @@ function read() {
 function write(list) {
   try {
     localStorage.setItem(KEY, JSON.stringify(list.slice(0, MAX)));
+    studyChanged();
   } catch { /* storage full: the newest entry is lost, nothing else breaks */ }
 }
 
