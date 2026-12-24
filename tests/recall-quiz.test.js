@@ -80,3 +80,11 @@ test('plain language applies to every section, in every mode', async () => {
     assert.match(r.system, /PLAIN LANGUAGE IN EVERY SECTION/, t);
   }
 });
+
+test('no tables: comparisons are written as sentences', async () => {
+  const c = await import('../ai/teacher/controller.js');
+  for (const t of ['Compare warfarin vs heparin', 'Teach me nephrotic syndrome']) {
+    const r = c.buildTeachingRequest({ messages: [{ role: 'user', content: t }] });
+    assert.doesNotMatch(r.system, /comparison table|discriminator table|Markdown tables/, t);
+  }
+});

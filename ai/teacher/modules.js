@@ -25,7 +25,7 @@ ACE inhibition :: blocks angiotensin II synthesis
   > [!CLINICAL]  bedside pearls or red-flag warnings
   > [!CHECK]     guideline recommendation to verify
   > [!NOTE]      other isolated notes
-- Markdown tables for comparisons; use "≈" or "about" (never "~"); never output raw HTML.
+- No tables anywhere: write every comparison as short plain sentences, one difference per sentence (for example "X makes the urine dark, while Y keeps it clear"); use "≈" or "about" (never "~"); never output raw HTML.
 - Never use LaTeX/TeX or $…$ maths: write scores, units and symbols as plain Unicode text (CHA₂DS₂-VASc, HbA1c, K⁺, ≥ 75, < 80 bpm, 37 °C, 1/2).
 - Never draw diagrams, flowcharts, algorithms or waveforms with text characters (|, /, \\, ─, ▼, ASCII art) in a code block.`;
 
@@ -156,7 +156,7 @@ export function layersFor(policy, exam = 'step1') {
         ? 'Layer 6 · Management: stabilise → first-line → alternatives → definitive, marking the NEXT BEST STEP at each branch; key contraindications/adverse effects; one-line mechanism of first-line therapy'
         : 'Layer 6 · Treatment: drug → target → molecular action → physiological effect → broken step fixed → benefit; adverse effects, contraindications, monitoring, and why the #1 distractor therapy fails'
     );
-  if (policy.differential_reasoning) layers.push('Layer 7 · Differentials: discriminator table showing where pathways diverge, plus why the #1 look-alike is wrong');
+  if (policy.differential_reasoning) layers.push('Layer 7 · Differentials: short sentences (no table) showing where pathways diverge, plus why the #1 look-alike is wrong');
   if (exam === 'step3')
     layers.push('Layer 8 · Over time: disposition (admit, ICU, discharge), monitoring & reassessment, escalation if not improving, follow-up, prevention & counselling');
   if (policy.step1_high_yield) layers.push(`${EXAMS[exam].short} reasoning: key [!HIGHYIELD] points & NBME traps`);
