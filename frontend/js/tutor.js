@@ -6,6 +6,7 @@
  */
 import { db } from './store.js';
 import { escapeHtml } from './ui.js';
+import { weakTopicsOverTime, reasonMix, REASONS } from './mistakes.js';
 
 const KEY = 'sm.tutor.v1';
 const BREAK_EVERY = 10;
@@ -146,6 +147,12 @@ export async function openTutorPanel() {
   const rows = await Promise.all(s.items.map(lessonInfo));
   const mins = Math.round(((s.endedAt || Date.now()) - s.startedAt) / 60000);
   const weak = rows.filter((r) => r.reexplain || r.disputed);
+  const overTime = weakTopicsOverTime().slice(0, 8);
+  const mix = reasonMix();
+  const mixTotal = mix.gap + mix.misread + mix.trap;
+  const logHtml = overTime.length
+    ? `<div class="mk-log"><b>Your mistake log (last 30 days)</b>${mixTotal ? `<p class="mk-mix">You miss questions mostly because: ${Object.entries(REASONS).map(([k, l]) => `${l} ${Math.round((mix[k] / mixTotal) * 100)}%`).join(' · ')}</p>` : ''}<ol>${overTime.map((w) => `<li>${escapeHtml(w.topic)} <span>missed ${w.misses}×${w.reason ? ` · ${REASONS[w.reason].toLowerCase()}` : ''}</span></li>`).join('')}</ol><p class="mk-note">Recall cards on these topics come back first.</p></div>`
+    : '';
   const panel = document.createElement('div');
   panel.className = 'tutor-panel';
   panel.setAttribute('role', 'dialog');
@@ -153,6 +160,7 @@ export async function openTutorPanel() {
   panel.innerHTML = `<div class="tutor-panel-card">
     <div class="tutor-panel-head"><b>${s.endedAt ? 'Last tutor session' : 'Tutor session'}</b><button type="button" class="btn-icon" data-close aria-label="Close"><i class="bi bi-x-lg"></i></button></div>
     ${rows.length ? '<button type="button" class="tutor-exam" data-exam><i class="bi bi-stopwatch"></i> Start timed exam on these questions</button>' : ''}
+    ${logHtml}
     <div class="tutor-sum"><span><b>${rows.length}</b> of ${s.goal} questions</span><span><b>${mins}</b> min</span><span><b>${weak.length}</b> to look at again</span></div>
     ${weak.length ? `<p class="tutor-weak"><b>Look at again:</b> ${weak.map((r) => `Q${r.n} ${escapeHtml(r.topic)}`).join(' · ')}</p>` : ''}
     <ol class="tutor-list">${rows

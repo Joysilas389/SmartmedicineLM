@@ -71,3 +71,8 @@ export function readNewQuestion(obj, topic = '') {
   const right = opts.find((o) => o.correct);
   return { stem: obj.stem.trim(), options: opts, answer: { id: right.id, text: right.text, why: right.why }, topic, fresh: true };
 }
+
+/** A question as plain text for the independent answer check (options labelled). */
+export function asCheckText(q) {
+  return `${q.stem}\n${q.options.map((o) => `${o.id}. ${o.text}`).join('\n')}`;
+}

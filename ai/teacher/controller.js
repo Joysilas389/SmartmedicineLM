@@ -26,7 +26,7 @@ export const DEFAULT_POLICY = Object.freeze({
   mermaid_diagrams: true,
 });
 
-export const MODES = ['learn', 'review', 'recall', 'concise', 'standard', 'compare', 'case', 'reexplain', 'explainback', 'image', 'image_quiz', 'image_eval', 'continue', 'booklet', 'spoterror', 'vignette'];
+export const MODES = ['learn', 'review', 'recall', 'concise', 'standard', 'compare', 'case', 'reexplain', 'explainback', 'image', 'image_quiz', 'image_eval', 'continue', 'booklet', 'spoterror', 'vignette', 'guide'];
 export const DEPTHS = ['quick', 'standard', 'deep', 'comprehensive'];
 export const KNOWLEDGE_MODES = ['hybrid', 'library', 'general'];
 
@@ -57,6 +57,7 @@ export function detectIntent(text = '', hasImages = false) {
   if (/^(please )?(continue|carry on|keep going|go on)\b/.test(t) && t.split(' ').length <= 12) return 'continue';
   if (/\b(test|quiz|examine|drill|grill) me\b|\bask me (some |a few )?questions\b|\bactive recall\b/.test(t)) return 'recall';
   // A pasted question stem is a vignette even when it contains words like "review of systems".
+  if (/^(please )?guide me through (this|the|that) (question|case|vignette)\b/.test(t)) return 'guide';
   if (isPastedVignette(t)) return 'vignette';
   if (/absolute zero|from zero|from scratch|know nothing|from the (very )?(beginning|start)|first principles|\bteach me\b/.test(t)) return 'learn';
   if (/\b\d+[- ]?min(ute)?s?\b|\bquick (review|recap|summary)\b|\brecap\b|\breview\b|\brevise\b|\bsummar(y|ise|ize)\b|\bhigh[- ]yield (points|facts)\b/.test(t)) return 'review';
@@ -101,6 +102,7 @@ const TOKEN_BUDGET = {
   concise: { quick: 600, standard: 1000, deep: 1500, comprehensive: 2000 },
   review: { quick: 1500, standard: 2500, deep: 4000, comprehensive: 6000 },
   recall: { quick: 1000, standard: 1500, deep: 2500, comprehensive: 3000 },
+  guide: { quick: 800, standard: 1000, deep: 1500, comprehensive: 2000 },
   standard: { quick: 1500, standard: 4500, deep: 6000, comprehensive: 10000 },
   compare: { quick: 1500, standard: 4500, deep: 6500, comprehensive: 9000 },
   explainback: { quick: 1500, standard: 2500, deep: 3500, comprehensive: 4500 },
@@ -195,6 +197,8 @@ On reply, grade each under: What you got right · What you missed · The mechani
       return `MODE: CLINICAL CASE. ${depthLine}\n${P.CASE_ENGINE}`;
     case 'reexplain':
       return P.REEXPLAIN;
+    case 'guide':
+      return P.GUIDE_ME;
     case 'explainback':
       return P.EXPLAIN_BACK;
     case 'image_quiz':

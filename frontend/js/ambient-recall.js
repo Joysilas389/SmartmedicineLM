@@ -11,12 +11,14 @@ import { escapeHtml, toast, uid } from './ui.js';
 import { swipeToDismiss } from './swipe.js';
 import { migrateCard, getScheduler } from './srs.js';
 import { updateDueBadge } from './flashcards.js';
+import { logMistake, reasonButtonsHtml, weakTopicsOverTime, wireReasonButtons } from './mistakes.js';
 import { parseSolvedQuestion, fromBankQuestion, isDue, gradeRecall, feedbackFor, readQuiz, writeQuiz, whenNext } from './recall-quiz.js';
 
 const SEEN_KEY = 'sm.ambient.seen.v1';
 const SNOOZE_KEY = 'sm.ambient.snooze.v1';
 const INITIAL_DELAY_MS = 45_000;
 const INTERVAL_MS = 180_000; // 3-minute calm rhythm
+const CATCH_UP_MS = 90_000; // faster while several recall questions are due, so every question gets covered
 const DEFER_RETRY_MS = 20_000;
 const VISIBLE_MS = 14_000;
 const TYPING_COOLDOWN_MS = 10_000;
@@ -147,7 +149,8 @@ export function buildAmbientPool({ flashcards = [], messages = [], chats = [], q
     if (quiz) {
       const qid = `rq:${m.id}`;
       if (isDue(quizState[qid], m.createdAt || 0, now)) {
-        quizItems.push({ id: qid, kind: 'quiz', badge: 'Recall question', meta, prompt: quiz.stem, quiz, href, hrefLabel: 'Open lesson', priority: 10, rec: quizState[qid] || null });
+        const topic = (m.conceptName || m.content.match(/^##\s+(.+)$/m)?.[1] || m.concept || title || '').replace(/[*_`]/g, '').slice(0, 90);
+        quizItems.push({ id: qid, kind: 'quiz', badge: 'Recall question', meta, prompt: quiz.stem, quiz, topic, href, hrefLabel: 'Open lesson', priority: 10, rec: quizState[qid] || null });
       }
     }
 
@@ -193,7 +196,7 @@ export function buildAmbientPool({ flashcards = [], messages = [], chats = [], q
     const bq = fromBankQuestion(q);
     if (bq) {
       const qid = `rq:q:${q.id}`;
-      if (isDue(quizState[qid], q.createdAt || q.answeredAt || 0, now)) quizItems.push({ id: qid, kind: 'quiz', badge: 'Recall question', meta: [q.concept, q.system].filter(Boolean).join(' · '), prompt: bq.stem, quiz: bq, href: '#/questions', hrefLabel: 'Practice bank', priority: 9, rec: quizState[qid] || null });
+      if (isDue(quizState[qid], q.createdAt || q.answeredAt || 0, now)) quizItems.push({ id: qid, kind: 'quiz', badge: 'Recall question', meta: [q.concept, q.system].filter(Boolean).join(' · '), prompt: bq.stem, quiz: bq, topic: q.concept || '', href: '#/questions', hrefLabel: 'Practice bank', priority: 9, rec: quizState[qid] || null });
       continue;
     }
     vignetteItems.push({
@@ -261,6 +264,7 @@ let revealed = false;
 let currentItem = null;
 let poolCache = [];
 let pickedId = null;
+let lastMistake = '';
 let lastRec = null;
 let nextNote = '';
 
@@ -296,13 +300,30 @@ function setSnooze(ms) {
   } catch { /* ignore */ }
 }
 
+/** Topics the learner keeps missing (from the mistake log); their questions come back first. */
+let weakSet = new Set();
+
+/**
+ * Due recall questions first, ordered so every question gets covered again and again:
+ * weak topics, then the least-reviewed, then the longest overdue.
+ */
+export function orderRecall(items, weak = new Set()) {
+  const reviews = (x) => (x.rec?.right || 0) + (x.rec?.wrong || 0);
+  return [...items].sort((a, b) => {
+    const wa = weak.has(a.topic) ? 1 : 0;
+    const wb = weak.has(b.topic) ? 1 : 0;
+    if (wa !== wb) return wb - wa;
+    if (reviews(a) !== reviews(b)) return reviews(a) - reviews(b);
+    return (a.rec?.due || 0) - (b.rec?.due || 0);
+  });
+}
+
 function pickNextItem(pool) {
   if (!pool.length) return null;
+  const quiz = pool.filter((x) => x.kind === 'quiz');
+  if (quiz.length) return orderRecall(quiz, weakSet)[0];
   const seen = readSeen();
   const sorted = [...pool].sort((a, b) => {
-    const qa = a.kind === 'quiz' ? 1 : 0;
-    const qb = b.kind === 'quiz' ? 1 : 0;
-    if (qa !== qb) return qb - qa; // a due recall question before anything else
     const sa = seen[a.id] || 0;
     const sb = seen[b.id] || 0;
     if (sa !== sb) return sa - sb; // least recently shown first
@@ -366,13 +387,14 @@ function quizBody(item) {
     })
     .join('');
   const feedback = fb
-    ? `<div class="rq-fb ${fb.correct ? 'rq-good' : 'rq-miss'}" role="status"><div class="rq-fb-title">${escapeHtml(fb.title)}</div>${fb.lines.map((l) => `<p>${escapeHtml(l)}</p>`).join('')}<p class="rq-score">Your record on this question: <b class="rq-t-right">right ${lastRec?.right || 0}×</b> · <b class="rq-t-wrong">wrong ${lastRec?.wrong || 0}×</b></p><p class="rq-next">${escapeHtml(nextNote)}</p></div>`
+    ? `<div class="rq-fb ${fb.correct ? 'rq-good' : 'rq-miss'}" role="status"><div class="rq-fb-title">${escapeHtml(fb.title)}</div>${fb.lines.map((l) => `<p>${escapeHtml(l)}</p>`).join('')}<p class="rq-score">Your record on this question: <b class="rq-t-right">right ${lastRec?.right || 0}×</b> · <b class="rq-t-wrong">wrong ${lastRec?.wrong || 0}×</b></p><p class="rq-next">${escapeHtml(nextNote)}</p>${!fb.correct && lastMistake ? reasonButtonsHtml(lastMistake) : ''}${dueCount() ? `<button type="button" class="rq-next-due" data-sp="nextdue">Next due question (${dueCount()} left) →</button>` : ''}</div>`
     : '';
   const rec = pickedId ? lastRec : item.rec;
   const tally = rec && (rec.right || rec.wrong)
     ? `<div class="rq-tally"><span class="rq-t-right"><i class="bi bi-check-circle-fill"></i> Right ${rec.right || 0}×</span><span class="rq-t-wrong"><i class="bi bi-x-circle-fill"></i> Wrong ${rec.wrong || 0}×</span></div>`
     : '<div class="rq-tally rq-first">First review of this question</div>';
-  return `${tally}<div class="rq-stem">${escapeHtml(quiz.stem)}</div><div class="rq-opts">${opts}</div>${feedback}`;
+  const reviewNo = ((item.rec?.right || 0) + (item.rec?.wrong || 0)) + 1;
+  return `${tally.replace('</div>', `<span class="rq-review-no">Review #${reviewNo}</span></div>`)}<div class="rq-stem">${escapeHtml(quiz.stem)}</div><div class="rq-opts">${opts}</div>${feedback}`;
 }
 
 function renderCard(item) {
@@ -440,6 +462,7 @@ async function onCardClick(e) {
     const rec = gradeRecall(currentItem.rec, fb.correct, now);
     writeQuiz(currentItem.id, rec);
     lastRec = rec;
+    lastMistake = fb.correct ? '' : logMistake({ qid: currentItem.id, topic: currentItem.topic, stem: currentItem.quiz.stem, source: 'recall', picked: pickedId, right: currentItem.quiz.answer.id });
     nextNote = fb.correct ? `Next review ${whenNext(rec.due - now)}.` : `It will come back ${whenNext(rec.due - now)} so it sticks.`;
     revealed = true;
     clearTimeout(hideTimer);
@@ -454,7 +477,7 @@ async function onCardClick(e) {
     revealed = true;
     clearTimeout(hideTimer);
     renderCard(currentItem);
-  } else if (act === 'next') {
+  } else if (act === 'next' || act === 'nextdue') {
     revealed = false;
     await showNextFromPool(true);
   } else if (act === 'grade' && currentItem.card) {
@@ -478,6 +501,7 @@ async function refreshPool() {
     db.all('questions').catch(() => []),
   ]);
   poolCache = buildAmbientPool({ flashcards, messages, chats: state.chats || [], questions, quizState: readQuiz(), now: Date.now() });
+  weakSet = new Set(weakTopicsOverTime().slice(0, 10).map((w) => w.topic));
   return poolCache;
 }
 
@@ -494,11 +518,17 @@ async function showNextFromPool(force = false) {
   }
   currentItem = next;
   pickedId = null;
+  lastMistake = '';
   nextNote = '';
   revealed = Boolean(next.revealedByDefault);
   markSeen(next.id);
   renderCard(next);
-  scheduleNext(INTERVAL_MS);
+  scheduleNext(dueCount() >= 3 ? CATCH_UP_MS : INTERVAL_MS);
+}
+
+/** Recall questions due now (other than the one on screen). */
+function dueCount() {
+  return (poolCache || []).filter((x) => x.kind === 'quiz' && x.id !== currentItem?.id).length;
 }
 
 function scheduleNext(ms) {
@@ -512,6 +542,7 @@ function scheduleNext(ms) {
 export function initAmbientRecall() {
   if (started || typeof document === 'undefined') return;
   started = true;
+  wireReasonButtons(document);
 
   // Quietly detect active typing and immediately defer/dismiss if learner starts typing.
   const markTyping = (e) => {

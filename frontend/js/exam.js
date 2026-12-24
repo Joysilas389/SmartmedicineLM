@@ -8,7 +8,8 @@ import { db } from './store.js';
 import { escapeHtml, toast } from './ui.js';
 import { generateJson } from './ai-tasks.js';
 import { parseSolvedQuestion, feedbackFor, readQuiz, writeQuiz, gradeRecall } from './recall-quiz.js';
-import { buildBlock, scoreBlock, weakTopics, clock, readNewQuestion } from './exam-pure.js';
+import { buildBlock, scoreBlock, weakTopics, clock, readNewQuestion, asCheckText } from './exam-pure.js';
+import { logMistake, reasonButtonsHtml } from './mistakes.js';
 
 const HISTORY = 'sm.exams.v1';
 
@@ -32,11 +33,17 @@ async function newQuestions(studied, count, onProgress) {
   const picks = studied.slice(0, count);
   const out = [];
   let done = 0;
+  let dropped = 0;
   const work = picks.map((q) => async () => {
     try {
       const res = await generateJson('examq', { concept: q.topic || q.answer.text, original: q.stem });
       const nq = readNewQuestion(res, q.topic);
-      if (nq) out.push(nq);
+      if (nq) {
+        // An AI-written question is only used if an independent check, solving it blind, reaches the same answer.
+        const check = await generateJson('answercheck', { question: asCheckText(nq) }).catch(() => null);
+        if (String(check?.letter || '').trim().toUpperCase().slice(0, 1) === nq.answer.id) out.push(nq);
+        else dropped++;
+      }
     } catch { /* a question that fails is simply left out */ }
     onProgress(++done, picks.length);
   });
@@ -44,6 +51,7 @@ async function newQuestions(studied, count, onProgress) {
     while (work.length) await work.shift()();
   });
   await Promise.all(pool);
+  out.dropped = dropped;
   return out;
 }
 
@@ -79,8 +87,9 @@ export async function openExamSetup(session) {
       b.disabled = true;
       const prog = el.querySelector('.ex-progress');
       pool = await newQuestions(studied, Math.min(count, studied.length), (d, n) => (prog.textContent = `Writing new questions… ${d} of ${n}`));
+      if (pool.dropped) toast(`${pool.dropped} new question${pool.dropped === 1 ? ' was' : 's were'} left out because a second check did not agree with its answer.`, 'info');
       if (!pool.length) {
-        prog.textContent = 'Could not write new questions right now. Try the studied questions instead.';
+        prog.textContent = 'Could not write new questions that passed the answer check. Try the studied questions instead.';
         b.disabled = false;
         return;
       }
@@ -129,8 +138,10 @@ function runExam(block, kind) {
     // Missed studied questions come back soon as recall cards.
     const quiz = readQuiz();
     for (const r of result.rows) {
-      const src = block.items[r.i].src;
-      if (src && !r.correct) writeQuiz(src, gradeRecall(quiz[src], false));
+      const q = block.items[r.i];
+      if (r.correct) continue;
+      if (q.src) writeQuiz(q.src, gradeRecall(quiz[q.src], false));
+      q.mistakeId = logMistake({ qid: q.src || '', topic: q.topic, stem: q.stem, source: 'exam', picked: r.picked || '', right: r.right });
     }
     showResults(card, block, result, kind, () => el.remove());
   };
@@ -199,7 +210,7 @@ function reviewOne(card, block, i, back) {
   card.innerHTML = `<div class="ex-review"><div class="ex-top"><span>Review · Question ${i + 1}</span><button type="button" class="ex-btn ghost" data-ex="back">← Results</button></div>
     <div class="ex-stem">${escapeHtml(q.stem)}</div>
     <div class="ex-opts">${q.options.map((o) => `<div class="ex-opt ${o.correct ? 'right' : o.id === picked ? 'wrong' : 'dim'}"><b>${o.id}.</b> ${escapeHtml(o.text)}${o.correct ? ' ✓' : o.id === picked ? ' ✗' : ''}</div>`).join('')}</div>
-    <div class="rq-fb ${fb.correct ? 'rq-good' : 'rq-miss'}"><div class="rq-fb-title">${escapeHtml(picked ? fb.title : 'Not answered.')}</div>${fb.lines.map((l) => `<p>${escapeHtml(l)}</p>`).join('')}</div></div>`;
+    <div class="rq-fb ${fb.correct ? 'rq-good' : 'rq-miss'}"><div class="rq-fb-title">${escapeHtml(picked ? fb.title : 'Not answered.')}</div>${fb.lines.map((l) => `<p>${escapeHtml(l)}</p>`).join('')}${!fb.correct && q.mistakeId ? reasonButtonsHtml(q.mistakeId) : ''}</div></div>`;
   card.onclick = (e) => {
     if (e.target.closest('[data-ex="back"]')) back();
   };
