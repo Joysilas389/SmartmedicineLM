@@ -357,4 +357,23 @@ Shape: {"page": <page number or null>, "sentence": <sentence number or null>, "w
   };
 }
 
-export const TOOL_TASKS = { bookpick: buildBookPickRequest, pairs: buildPairsRequest, sim: buildSimRequest, dialogue: buildDialogueRequest, ecg: buildEcgRequest, physio: buildPhysioRequest, calc: buildCalcRequest, mech: buildMechRequest, diagnostics: buildDiagnosticsRequest, detective: buildDetectiveRequest, visual: buildVisualRequest };
+/* ------------------------------------------------------------------ answer check */
+/**
+ * An independent second opinion on a pasted exam question. It sees only the question and its
+ * options (never the lesson's answer), reasons briefly, then commits to one option, so a
+ * disagreement with the lesson is a real signal that one of them is wrong.
+ */
+export function buildAnswerCheckRequest(body = {}) {
+  const question = text(body.question, 6000);
+  if (!question || question.split(/\s+/).length < 20) return { error: 'Missing the question.' };
+  return {
+    system: `You are a senior USMLE item writer checking the answer to one exam question. Solve it yourself from the question alone. First reason in a few short steps: the key clues, what they point to, and why the best option beats the closest wrong one. Then commit to exactly one option. Options may be pasted without spaces (e.g. "AB lymphocytesBMonocytes" means A = B lymphocytes, B = Monocytes); read them carefully.
+${JSON_ONLY}
+Shape: {"reasoning": "<at most 90 words>", "letter": "<A-H>", "answer": "<the option text>", "decisive": "<the one clue that decides it, under 20 words>", "confidence": "high" | "medium" | "low"}`,
+    messages: [{ role: 'user', content: question }],
+    maxTokens: 500,
+    temperature: 0,
+  };
+}
+
+export const TOOL_TASKS = { answercheck: buildAnswerCheckRequest, bookpick: buildBookPickRequest, pairs: buildPairsRequest, sim: buildSimRequest, dialogue: buildDialogueRequest, ecg: buildEcgRequest, physio: buildPhysioRequest, calc: buildCalcRequest, mech: buildMechRequest, diagnostics: buildDiagnosticsRequest, detective: buildDetectiveRequest, visual: buildVisualRequest };

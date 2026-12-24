@@ -95,3 +95,13 @@ test('identity: an experienced professor who knows each topic to its core', asyn
   assert.match(r.system, /medical professor with decades of teaching experience/);
   assert.match(r.system, /make the hardest idea simple without making it wrong/);
 });
+
+import { buildAnswerCheckRequest } from '../ai/tasks/tools.js';
+test('answer check: sees only the question, commits to one option', () => {
+  const q = 'A 58-year-old woman comes to the office for a checkup. Her white blood cells are incubated with mycobacterial antigens and a large amount of interferon-gamma is detected. Which of the following cell types is most directly responsible? AB lymphocytesBMonocytesCNeutrophilsDT lymphocytes';
+  const r = buildAnswerCheckRequest({ question: q });
+  assert.equal(r.messages.length, 1);
+  assert.match(r.system, /Solve it yourself from the question alone/);
+  assert.match(r.system, /"letter"/);
+  assert.ok(buildAnswerCheckRequest({ question: 'too short' }).error);
+});

@@ -142,7 +142,8 @@ export function buildAmbientPool({ flashcards = [], messages = [], chats = [], q
 
     // A solved exam question comes back to be answered again, on its own spaced schedule.
     const asked = askedBefore.get(m.id);
-    const quiz = asked ? parseSolvedQuestion(asked.content, m.content) : null;
+    // A lesson whose answer an independent check disputed never becomes a recall question.
+    const quiz = asked && m.answerCheck?.agree !== false ? parseSolvedQuestion(asked.content, m.content) : null;
     if (quiz) {
       const qid = `rq:${m.id}`;
       if (isDue(quizState[qid], m.createdAt || 0, now)) {

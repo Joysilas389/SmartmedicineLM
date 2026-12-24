@@ -895,6 +895,9 @@ async function runAssistant(chat, userMsg, images, pinned) {
   // that concept alone finds the page, which is highlighted and linked to the question in one step.
   const pastedQuestion = userMsg.content.split(/\s+/).length >= 40 && /which of the following|most likely|most appropriate|best (next|initial)|most directly/i.test(userMsg.content);
   const needRetrieval = s.knowledgeMode !== 'general' && scope.length > 0 && !pastedQuestion;
+  // An independent second opinion runs alongside the lesson (no extra wait): it sees only the
+  // question, so if it picks a different option, one of the two is wrong and the app says so.
+  if (pastedQuestion && !images.length) pendingChecks.set(aiMsg.id, generateJson('answercheck', { question: userMsg.content }).catch(() => null));
 
   const retrievalTask = needRetrieval
     ? raceTimeout(
@@ -1257,6 +1260,7 @@ async function finishAnswer({ chat, node, aiMsg, text, sources, inputChars, outC
   renderSources(node, aiMsg);
   if (TEACHING_MODES.has(aiMsg.mode) && aiMsg.askUnderstood === undefined) aiMsg.askUnderstood = true;
   renderUnderstood(node, aiMsg);
+  applyAnswerCheck(node, aiMsg, text).catch(() => {});
   if (block) {
     const concept = mergeLessonBlock(block);
     if (concept) {
@@ -1446,6 +1450,7 @@ async function appendMessage(m, { streaming = false } = {}) {
     el.querySelector('.bubble').textContent = formatPastedQuestionDisplay(m.content);
   } else {
     el.innerHTML = `<div class="msg-head"><span class="brand-mark">${BRAND_SVG}</span>SmartMedicineLM<span class="mode-tag d-none"></span><span class="grounding-tag d-none"></span></div>
+      <div class="msg-verify"></div>
       <div class="msg-prereq"></div>
       <div class="msg-echoes"></div>
       <div class="prose">${streaming ? '<div class="thinking" aria-label="Thinking"><span></span><span></span><span></span></div>' : ''}</div>
@@ -1482,6 +1487,7 @@ async function appendMessage(m, { streaming = false } = {}) {
       renderSources(el, m);
       renderPrereq(el, m);
       renderLessonCheck(el, m);
+      renderVerify(el, m);
       renderUnderstood(el, m);
       renderCost(el, m);
       if (m.role === 'assistant' && !m.error) {
@@ -1684,6 +1690,56 @@ async function conceptPagesFor(block, aiMsg, answerText = '') {
     console.warn('Book check unavailable', err);
   }
   return one(pages[0], pages[0].sentences[0]);
+}
+
+/** Second-opinion checks still running, by answer id (never stored with the message). */
+const pendingChecks = new Map();
+
+/** The option letter in a lesson's answer box ("> **D. T lymphocytes** — …"). */
+export function lessonLetter(text = '') {
+  const m = String(text).match(/\[!ANSWER\][^\n]*\n>\s*\*\*\s*\(?([A-H])[.):]/i);
+  return m ? m[1].toUpperCase() : '';
+}
+
+/** Compares the lesson's answer with the independent check, saves it, shows it, and re-checks on a disagreement. */
+async function applyAnswerCheck(node, aiMsg, text) {
+  const pending = pendingChecks.get(aiMsg.id);
+  if (!pending) return;
+  pendingChecks.delete(aiMsg.id);
+  const mine = lessonLetter(text);
+  const box = node.querySelector('.msg-verify');
+  if (box && mine) box.innerHTML = '<div class="verify-tag verify-wait" data-no-highlight><span class="spinner-border spinner-border-sm"></span> Double-checking the answer…</div>';
+  const res = await pending;
+  const theirs = String(res?.letter || '').trim().toUpperCase().slice(0, 1);
+  if (!mine || !/^[A-H]$/.test(theirs)) {
+    if (box) box.innerHTML = '';
+    return;
+  }
+  aiMsg.answerCheck = { mine, theirs, answer: String(res.answer || '').slice(0, 160), decisive: String(res.decisive || '').slice(0, 200), confidence: String(res.confidence || ''), agree: mine === theirs, at: Date.now() };
+  await db.put('messages', aiMsg);
+  renderVerify(node, aiMsg);
+  if (!aiMsg.answerCheck.agree && !state.streaming) {
+    // Correct itself: ask the tutor to re-solve the question weighing both picks.
+    const c = aiMsg.answerCheck;
+    composeAndSend(
+      `Check your answer again. Your lesson chose ${c.mine}, but an independent check chose ${c.theirs}${c.answer ? ` (${c.answer})` : ''} because: "${c.decisive}". Re-solve the question from the stem alone. Weigh ${c.mine} against ${c.theirs} using the decisive clue, say plainly which one is correct and why, and if your earlier answer was wrong, say so clearly and give the corrected answer with a short, simple explanation.`,
+      { newChat: false },
+    );
+  }
+}
+
+/** "✓ Double-checked" or a clear warning when the independent check picked another option. */
+function renderVerify(el, m) {
+  const box = el.querySelector('.msg-verify');
+  if (!box) return;
+  const c = m.answerCheck;
+  if (!c) {
+    box.innerHTML = '';
+    return;
+  }
+  box.innerHTML = c.agree
+    ? `<div class="verify-tag verify-ok" data-no-highlight title="A separate check solved the question on its own and chose the same option."><i class="bi bi-shield-check"></i> Double-checked: an independent check also chose ${escapeHtml(c.theirs)}</div>`
+    : `<div class="verify-tag verify-warn" role="alert" data-no-highlight><i class="bi bi-exclamation-triangle-fill"></i><span><b>Answers disagree.</b> This lesson chose ${escapeHtml(c.mine)}, but an independent check chose ${escapeHtml(c.theirs)}${c.answer ? ` (${escapeHtml(c.answer)})` : ''}${c.decisive ? `: ${escapeHtml(c.decisive)}` : ''}. SmartMedicineLM re-checks it in the next reply.</span></div>`;
 }
 
 /** Modes that teach; each such answer asks whether it landed. */

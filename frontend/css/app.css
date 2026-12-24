@@ -5202,3 +5202,10 @@ html.night .understood-bar button.ub-no { color: #fcd34d; border-color: #fcd34d;
 .understood-bar.done { background: transparent; border-style: dashed; font-weight: 500; }
 .rq-fb .rq-t-right { color: #15803d; }
 .rq-fb .rq-t-wrong { color: #be123c; }
+
+/* ---------- Independent answer check ---------- */
+.verify-tag { display: flex; align-items: flex-start; gap: 8px; margin: 6px 0 8px; padding: 8px 12px; border-radius: 10px; font-size: .86rem; line-height: 1.4; }
+.verify-tag i { margin-top: 2px; }
+.verify-ok { background: #dcfce7; color: #14532d; }
+.verify-warn { background: #fef3c7; color: #78350f; border: 1px solid #f59e0b; }
+.verify-wait { background: transparent; color: inherit; opacity: .75; }
