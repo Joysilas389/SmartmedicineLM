@@ -11,7 +11,7 @@ import { escapeHtml, toast, uid } from './ui.js';
 import { swipeToDismiss } from './swipe.js';
 import { migrateCard, getScheduler } from './srs.js';
 import { updateDueBadge } from './flashcards.js';
-import { logMistake, reasonButtonsHtml, weakTopicsOverTime, wireReasonButtons } from './mistakes.js';
+import { logMistake, noteAnswer, reasonButtonsHtml, weakTopicsOverTime, wireReasonButtons } from './mistakes.js';
 import { parseSolvedQuestion, fromBankQuestion, isDue, gradeRecall, feedbackFor, readQuiz, writeQuiz, whenNext } from './recall-quiz.js';
 
 const SEEN_KEY = 'sm.ambient.seen.v1';
@@ -462,6 +462,7 @@ async function onCardClick(e) {
     const rec = gradeRecall(currentItem.rec, fb.correct, now);
     writeQuiz(currentItem.id, rec);
     lastRec = rec;
+    noteAnswer(currentItem.topic, fb.correct);
     lastMistake = fb.correct ? '' : logMistake({ qid: currentItem.id, topic: currentItem.topic, stem: currentItem.quiz.stem, source: 'recall', picked: pickedId, right: currentItem.quiz.answer.id });
     nextNote = fb.correct ? `Next review ${whenNext(rec.due - now)}.` : `It will come back ${whenNext(rec.due - now)} so it sticks.`;
     revealed = true;

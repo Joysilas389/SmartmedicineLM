@@ -12,8 +12,6 @@ import { validateFeedback, isOwner, OWNER_ACTIONS, DAILY_LIMIT } from './_feedba
 
 export const config = { runtime: 'edge' };
 
-export const _resetFeedbackTable = () => {};
-
 export default async function handler(req) {
   if (!authEnabled()) return json({ error: 'Feedback needs the account database.' }, 404);
   if (req.method !== 'GET' && !sameOrigin(req)) return json({ error: 'Cross-site request refused.' }, 403);

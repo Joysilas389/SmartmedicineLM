@@ -269,7 +269,3 @@ window.addEventListener('resize', () => {
   barWidth = innerWidth;
 });
 
-/** Everything highlighted, newest first (used by the Highlights view). */
-export async function allHighlights() {
-  return (await db.all('highlights')).sort((a, b) => b.createdAt - a.createdAt);
-}

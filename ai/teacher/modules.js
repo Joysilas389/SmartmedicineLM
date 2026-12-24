@@ -119,7 +119,6 @@ const EXAM_HIGH_YIELD = {
   cre: `High-yield points go in [!HIGHYIELD] callouts with four bold-labelled lines: **The clinical clue**, **Most likely diagnosis / next priority step**, **Why (mechanism & Ghana/MDC protocol)**, **The tempting wrong option and why it fails** (plus the single finding that would flip it).`,
 };
 export const examHighYield = (exam) => EXAM_HIGH_YIELD[examOf(exam)];
-export const STEP1 = EXAM_HIGH_YIELD.step1; // kept for compatibility
 
 export const COMMIT = `Triage silently: explain derivable ideas mechanistically; isolate true non-derivable foundation facts in [!MEMORY] callouts.`;
 
