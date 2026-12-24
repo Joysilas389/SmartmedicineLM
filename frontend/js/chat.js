@@ -1255,6 +1255,8 @@ async function finishAnswer({ chat, node, aiMsg, text, sources, inputChars, outC
   renderGroundingBadge(node, aiMsg);
   linkToBook(aiMsg, text, chat).catch((err) => console.warn('Could not mark the book', err));
   renderSources(node, aiMsg);
+  if (TEACHING_MODES.has(aiMsg.mode) && aiMsg.askUnderstood === undefined) aiMsg.askUnderstood = true;
+  renderUnderstood(node, aiMsg);
   if (block) {
     const concept = mergeLessonBlock(block);
     if (concept) {
@@ -1450,6 +1452,7 @@ async function appendMessage(m, { streaming = false } = {}) {
       <div class="msg-sources"></div>
       <div class="msg-booklet"></div>
       <div class="msg-check"></div>
+      <div class="msg-understood"></div>
       <div class="msg-actions">
         <button class="msg-act" data-action="reexplain" title="Explain this differently"><i class="bi bi-arrow-repeat"></i><span>Explain differently</span></button>
         <button class="msg-act" data-action="explainback" title="Explain it back in your own words and get graded"><i class="bi bi-chat-square-quote"></i><span>Explain it back</span></button>
@@ -1479,6 +1482,7 @@ async function appendMessage(m, { streaming = false } = {}) {
       renderSources(el, m);
       renderPrereq(el, m);
       renderLessonCheck(el, m);
+      renderUnderstood(el, m);
       renderCost(el, m);
       if (m.role === 'assistant' && !m.error) {
         if (m.cardsAdded) el.querySelectorAll('.fc-deck, .recall-box').forEach((d) => markDeckAdded(d));
@@ -1682,6 +1686,30 @@ async function conceptPagesFor(block, aiMsg, answerText = '') {
   return one(pages[0], pages[0].sentences[0]);
 }
 
+/** Modes that teach; each such answer asks whether it landed. */
+const TEACHING_MODES = new Set(['learn', 'standard', 'vignette', 'case', 'compare', 'reexplain', 'review']);
+
+/**
+ * "Did this make sense?" under a lesson. The tutor is not done until the learner says yes:
+ * "Not yet" asks for a completely different, more basic approach, and each further "Not yet"
+ * tells it how many attempts have failed so it goes simpler and more concrete every time.
+ */
+function renderUnderstood(el, m) {
+  const box = el.querySelector('.msg-understood');
+  if (!box) return;
+  if (!m.askUnderstood || m.error) {
+    box.innerHTML = '';
+    return;
+  }
+  if (m.understood === 'yes') {
+    box.innerHTML = `<div class="understood-bar done" data-no-highlight><span>👍 Great, you've got it.</span><button type="button" data-action="understood-check">Check me with one quick question</button></div>`;
+  } else if (m.understood === 'no') {
+    box.innerHTML = `<div class="understood-bar done" data-no-highlight><span>🔄 Explained again below in a different way.</span></div>`;
+  } else {
+    box.innerHTML = `<div class="understood-bar" data-no-highlight><span class="ub-q">Did this make sense?</span><button type="button" class="ub-yes" data-action="understood" data-v="yes">Yes, I get it</button><button type="button" class="ub-no" data-action="understood" data-v="no">Not yet</button></div>`;
+  }
+}
+
 function renderSources(el, m) {
   const box = el.querySelector('.msg-sources');
   if (!box) return;
@@ -1819,6 +1847,32 @@ async function onThreadClick(e) {
     if (state.streaming) return;
     els.input.value = `${act.dataset.dir === 'deeper' ? 'Go deeper on' : 'Explain more simply'} the section "${act.dataset.heading}" of your last answer.`;
     send();
+  } else if (act.dataset.action === 'understood' || act.dataset.action === 'understood-check') {
+    if (state.streaming) return;
+    const node = act.closest('.msg');
+    const msgs = state.currentChatId ? await chatMessages(state.currentChatId) : [];
+    const m = msgs.find((x) => x.id === node?.dataset.id);
+    if (!m) return;
+    if (act.dataset.action === 'understood-check') {
+      composeAndSend('Quiz me with one simple question to check I understood this. Wait for my answer before explaining.', { newChat: false });
+      return;
+    }
+    m.understood = act.dataset.v;
+    await db.put('messages', m);
+    renderUnderstood(node, m);
+    if (m.understood === 'no') {
+      // How many explanations of this topic in a row have not landed.
+      let tries = 0;
+      for (const x of [...msgs].reverse()) {
+        if (x.role !== 'assistant') continue;
+        if (x.understood === 'no') tries += 1;
+        else if (x.understood === 'yes') break;
+      }
+      const how = tries <= 1
+        ? 'Please explain it again in a completely different way, much more basic, as if I have never heard of this topic. Use one simple everyday comparison.'
+        : `That is attempt ${tries} that has not worked for me. Try a totally different method from all your earlier explanations, even simpler and more concrete, with very short sentences.`;
+      composeAndSend(`I still don't understand. ${how}`, { newChat: false });
+    }
   } else if (act.dataset.action === 'reexplain') {
     if (state.streaming) return;
     composeAndSend("I don't understand that explanation. Please explain it differently, from first principles.", { newChat: false });

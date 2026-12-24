@@ -24,7 +24,7 @@ test('full lessons add hierarchy, misconceptions, analogy rules, cross-linking a
 test('a short factual question gets a lean brief, not the whole doctrine', () => {
   const quick = ask('What is the normal serum potassium?');
   assert.equal(quick.mode, 'concise');
-  assert.ok(quick.system.length < 7000, `lean brief (${quick.system.length} chars)`);
+  assert.ok(quick.system.length < 7600, `lean brief (${quick.system.length} chars)`);
   assert.doesNotMatch(quick.system, /Five things to remember/);
   assert.match(quick.system, /probabilistic/, 'calibrated language still applies');
 });
@@ -60,7 +60,7 @@ test('"I do not understand" never repeats the same explanation', () => {
 test('comparison and case modes are detected and shaped', () => {
   assert.equal(resolveMode({}, 'Compare nephrotic vs nephritic syndrome'), 'compare');
   assert.equal(resolveMode({}, 'What is the difference between Crohn disease and ulcerative colitis?'), 'compare');
-  assert.match(ask('Compare warfarin vs heparin').system, /comparison table using discriminators/);
+  assert.match(ask('Compare warfarin vs heparin').system, /never use a table. Compare in short plain sentences/);
   assert.equal(resolveMode({}, 'Give me a clinical case on chest pain'), 'case');
   const c = ask('Give me a clinical case on chest pain');
   assert.match(c.system, /without naming the diagnosis/);
@@ -77,6 +77,6 @@ test('evidence rules forbid invented guidance, in every mode', () => {
 test('continuing a cut-off answer does not resend the whole doctrine', () => {
   const r = ask('continue');
   assert.equal(r.mode, 'continue');
-  assert.ok(r.system.length < 6000, `continuation brief stays small (${r.system.length})`);
+  assert.ok(r.system.length < 7000, `continuation brief stays small (${r.system.length})`);
   assert.doesNotMatch(r.system, /LEARNER LEVEL/);
 });
