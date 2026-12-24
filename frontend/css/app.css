@@ -5183,3 +5183,22 @@ body.reading .tested-notes { margin-bottom: 70px; }
 .rq-good { background: #dcfce7; color: #14532d; }
 .rq-miss { background: #fef3c7; color: #78350f; }
 .rq-next { opacity: .8; font-style: italic; }
+
+.rq-tally { display: flex; gap: 14px; flex-wrap: wrap; font-size: .8rem; font-weight: 600; margin-bottom: 8px; }
+.rq-t-right { color: #15803d; }
+.rq-t-wrong { color: #be123c; }
+html.night .rq-t-right, [data-bs-theme="dark"] .rq-t-right { color: #86efac; }
+html.night .rq-t-wrong, [data-bs-theme="dark"] .rq-t-wrong { color: #fda4af; }
+.rq-first { color: inherit; opacity: .7; font-weight: 500; }
+
+/* ---------- "Did this make sense?" — the lesson is not done until the learner gets it ---------- */
+.understood-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 12px 0 4px; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--sm-rule); background: rgba(124, 58, 237, .06); font-size: .9rem; }
+.understood-bar .ub-q { font-weight: 600; margin-right: 4px; }
+.understood-bar button { border-radius: 999px; padding: 6px 14px; min-height: 40px; border: 1px solid var(--sm-rule); background: var(--sm-paper); color: inherit; font-weight: 600; }
+.understood-bar button.ub-yes { border-color: #15803d; color: #15803d; }
+.understood-bar button.ub-no { border-color: #b45309; color: #b45309; }
+html.night .understood-bar button.ub-yes { color: #86efac; border-color: #86efac; }
+html.night .understood-bar button.ub-no { color: #fcd34d; border-color: #fcd34d; }
+.understood-bar.done { background: transparent; border-style: dashed; font-weight: 500; }
+.rq-fb .rq-t-right { color: #15803d; }
+.rq-fb .rq-t-wrong { color: #be123c; }

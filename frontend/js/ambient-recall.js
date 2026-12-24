@@ -260,6 +260,7 @@ let revealed = false;
 let currentItem = null;
 let poolCache = [];
 let pickedId = null;
+let lastRec = null;
 let nextNote = '';
 
 function readSeen() {
@@ -364,9 +365,13 @@ function quizBody(item) {
     })
     .join('');
   const feedback = fb
-    ? `<div class="rq-fb ${fb.correct ? 'rq-good' : 'rq-miss'}" role="status"><div class="rq-fb-title">${escapeHtml(fb.title)}</div>${fb.lines.map((l) => `<p>${escapeHtml(l)}</p>`).join('')}<p class="rq-next">${escapeHtml(nextNote)}</p></div>`
+    ? `<div class="rq-fb ${fb.correct ? 'rq-good' : 'rq-miss'}" role="status"><div class="rq-fb-title">${escapeHtml(fb.title)}</div>${fb.lines.map((l) => `<p>${escapeHtml(l)}</p>`).join('')}<p class="rq-score">Your record on this question: <b class="rq-t-right">right ${lastRec?.right || 0}×</b> · <b class="rq-t-wrong">wrong ${lastRec?.wrong || 0}×</b></p><p class="rq-next">${escapeHtml(nextNote)}</p></div>`
     : '';
-  return `<div class="rq-stem">${escapeHtml(quiz.stem)}</div><div class="rq-opts">${opts}</div>${feedback}`;
+  const rec = pickedId ? lastRec : item.rec;
+  const tally = rec && (rec.right || rec.wrong)
+    ? `<div class="rq-tally"><span class="rq-t-right"><i class="bi bi-check-circle-fill"></i> Right ${rec.right || 0}×</span><span class="rq-t-wrong"><i class="bi bi-x-circle-fill"></i> Wrong ${rec.wrong || 0}×</span></div>`
+    : '<div class="rq-tally rq-first">First review of this question</div>';
+  return `${tally}<div class="rq-stem">${escapeHtml(quiz.stem)}</div><div class="rq-opts">${opts}</div>${feedback}`;
 }
 
 function renderCard(item) {
@@ -433,6 +438,7 @@ async function onCardClick(e) {
     const fb = feedbackFor(currentItem.quiz, pickedId, now);
     const rec = gradeRecall(currentItem.rec, fb.correct, now);
     writeQuiz(currentItem.id, rec);
+    lastRec = rec;
     nextNote = fb.correct ? `Next review ${whenNext(rec.due - now)}.` : `It will come back ${whenNext(rec.due - now)} so it sticks.`;
     revealed = true;
     clearTimeout(hideTimer);

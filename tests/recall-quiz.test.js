@@ -62,3 +62,13 @@ test('bank questions and stems', () => {
   const b = fromBankQuestion({ stem: 'A boy has x. What is the cause?', options: [{ id: 'A', text: 'a', explanation: 'no' }, { id: 'B', text: 'b', correct: true, explanation: 'yes' }, { id: 'C', text: 'c' }] });
   assert.equal(b.answer.id, 'B');
 });
+
+import fs from 'node:fs';
+test('simple analogies, first-timer rule and attempt-by-attempt re-explain are in the prompt', async () => {
+  const P = await import('../ai/teacher/pedagogy.js');
+  assert.match(P.ANALOGY, /everyday analogy/);
+  assert.match(P.ANALOGY, /Never an advanced, technical/);
+  assert.match(P.REEXPLAIN, /attempt 2/);
+  assert.match(P.REEXPLAIN, /not done until they understand/);
+  assert.match(fs.readFileSync(new URL('../ai/teacher/modules.js', import.meta.url), 'utf8'), /meeting this topic for the first time/);
+});
