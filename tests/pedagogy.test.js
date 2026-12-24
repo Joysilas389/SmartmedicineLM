@@ -77,6 +77,6 @@ test('evidence rules forbid invented guidance, in every mode', () => {
 test('continuing a cut-off answer does not resend the whole doctrine', () => {
   const r = ask('continue');
   assert.equal(r.mode, 'continue');
-  assert.ok(r.system.length < 6200, `continuation brief stays small (${r.system.length})`);
+  assert.ok(r.system.length < 7000, `continuation brief stays small (${r.system.length})`);
   assert.doesNotMatch(r.system, /LEARNER LEVEL/);
 });

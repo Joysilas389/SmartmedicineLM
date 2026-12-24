@@ -72,3 +72,11 @@ test('simple analogies, first-timer rule and attempt-by-attempt re-explain are i
   assert.match(P.REEXPLAIN, /not done until they understand/);
   assert.match(fs.readFileSync(new URL('../ai/teacher/modules.js', import.meta.url), 'utf8'), /meeting this topic for the first time/);
 });
+
+test('plain language applies to every section, in every mode', async () => {
+  const c = await import('../ai/teacher/controller.js');
+  for (const t of ['continue', 'Teach me nephrotic syndrome', 'Compare X vs Y', 'What is the normal potassium?', 'A 58-year-old woman comes to the office. Which of the following is most likely? A. x B. y C. z D. w']) {
+    const r = c.buildTeachingRequest({ messages: [{ role: 'user', content: 'Teach me x' }, { role: 'assistant', content: 'y' }, { role: 'user', content: t }] });
+    assert.match(r.system, /PLAIN LANGUAGE IN EVERY SECTION/, t);
+  }
+});
