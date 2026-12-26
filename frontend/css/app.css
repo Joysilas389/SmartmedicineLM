@@ -5369,3 +5369,24 @@ body.chat-focus .thread { padding-bottom: 80px; }
 [data-bs-theme="dark"] .sm-legend li.pin-masked > span:last-child::after { color: #ddd6fe; }
 .sm-legend li.pin-revealed > span:last-child { animation: fadeIn .18s ease; }
 
+/* Inline 30-second "Prove it" twist challenge (pull-based, zero modal disturbance) */
+.msg-prove:empty { display: none; }
+.prove-card { margin: 10px 0 4px; padding: 12px 14px; border-radius: 12px; border: 1px solid rgba(109, 40, 217, .28); background: rgba(109, 40, 217, .04); }
+.prove-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; font-size: .84rem; font-weight: 700; color: #5b21b6; }
+.prove-close { border: 0; background: transparent; color: inherit; opacity: .7; padding: 2px 6px; border-radius: 6px; }
+.prove-close:hover { opacity: 1; }
+.prove-stem { font-size: .94rem; line-height: 1.55; margin-bottom: 10px; }
+.prove-opts { display: grid; gap: 6px; }
+.prove-opt { text-align: left; border: 1px solid var(--sm-rule); background: var(--sm-paper); color: inherit; border-radius: 10px; padding: 8px 11px; font-size: .9rem; min-height: 40px; }
+.prove-opt:hover:not(:disabled) { border-color: #6d28d9; }
+.prove-opt.right { border-color: #15803d; background: #dcfce7; color: #14532d; font-weight: 600; }
+.prove-opt.wrong { border-color: #be123c; background: #ffe4e6; color: #881337; }
+.prove-opt.dim { opacity: .55; }
+.prove-fb { margin-top: 10px; padding: 9px 11px; border-radius: 10px; font-size: .88rem; line-height: 1.45; }
+.prove-fb.ok { background: #dcfce7; color: #14532d; }
+.prove-fb.no { background: #fef3c7; color: #78350f; }
+.prove-loading { font-size: .88rem; opacity: .78; display: flex; align-items: center; gap: 8px; }
+[data-bs-theme="dark"] .prove-card { border-color: rgba(167, 139, 250, .34); background: rgba(167, 139, 250, .08); }
+[data-bs-theme="dark"] .prove-head { color: #ddd6fe; }
+
+
