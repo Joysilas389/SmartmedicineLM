@@ -1,4 +1,4 @@
-import { testedOnPage } from './tested-notes.js';
+import { testedOnPage, testedPagesInDoc, computePdfRenderMetrics } from './tested-notes.js';
 /* Document viewer (spec §10): thumbnails, navigation, zoom, search, selectable text, page actions. */
 import { examShort } from './exams.js';
 import { enableHighlighting } from './highlights.js';
@@ -12,7 +12,7 @@ import { loadPdfJs } from './lazy-lib.js';
 import { openPdfBlob } from './pdf-open.js';
 
 const cache = new Map(); // docId -> pdf proxy (keep at most 2 open)
-const cur = { doc: null, pdf: null, page: 1, total: 1, zoom: 1, task: null, imgUrl: null, thumbObserver: null };
+const cur = { doc: null, pdf: null, page: 1, total: 1, zoom: 1, task: null, imgUrl: null, thumbObserver: null, notesObserver: null, mappedPages: [] };
 
 export function initViewer() {
   $('#viewerBack').addEventListener('click', () => (history.length > 1 ? history.back() : (location.hash = '#/library')));
@@ -213,84 +213,207 @@ function showFind(find) {
 }
 
 /**
- * "Tested here": each tested phrase on the page gets a numbered pin, and the question that tested it
- * sits beside the page under the same number (joined by a line on wide screens). Tap a pin to jump to
- * its question; tap a question to jump back to its phrase, which pulses.
+ * "Tested here": each permanently highlighted First Aid fact on the page gets a numbered pin,
+ * and the USMLE vignette that tested it sits in the side margin (desktop) or responsive drawer
+ * strip (phone/tablet), joined by crisp SVG arrow pointers pointing directly to the highlighted answer.
  */
 async function showTestedNotes(sheetEl, docId, page) {
-  const notes = await testedOnPage(docId, page).catch(() => []);
+  cur.notesObserver?.disconnect();
+  cur.notesObserver = null;
+  $('#stage')?.querySelector('.tn-mobile-jump')?.remove();
+
+  const [notes, mappedPages] = await Promise.all([
+    testedOnPage(docId, page).catch(() => []),
+    testedPagesInDoc(docId).catch(() => []),
+  ]);
+  cur.mappedPages = mappedPages;
   if (!notes.length || cur.page !== page) return;
+
   const order = [...new Set(notes.map((n) => n.hlId))];
   const numOf = (id) => order.indexOf(id) + 1;
+  const curIdx = mappedPages.indexOf(page);
+  const prevMapped = curIdx > 0 ? mappedPages[curIdx - 1] : null;
+  const nextMapped = curIdx >= 0 && curIdx < mappedPages.length - 1 ? mappedPages[curIdx + 1] : null;
+  const navHtml =
+    mappedPages.length > 1
+      ? `<span class="tn-nav" aria-label="Jump between mapped pages">
+          <button type="button" class="tn-nav-btn" data-jump="${prevMapped || ''}" ${prevMapped ? '' : 'disabled'} title="Previous mapped page" aria-label="Previous mapped page"><i class="bi bi-chevron-left"></i></button>
+          <span class="tn-nav-count">${curIdx + 1}/${mappedPages.length}</span>
+          <button type="button" class="tn-nav-btn" data-jump="${nextMapped || ''}" ${nextMapped ? '' : 'disabled'} title="Next mapped page" aria-label="Next mapped page"><i class="bi bi-chevron-right"></i></button>
+        </span>`
+      : '';
+
   const box = document.createElement('aside');
   box.className = 'tested-notes';
-  box.innerHTML = `<div class="tn-title"><i class="bi bi-pin-angle-fill me-1"></i>Tested here</div>${notes
-    .map(
-      (n) => `<div class="tn-note" data-hl="${escapeHtml(n.hlId)}">
-        <span class="tn-num">${numOf(n.hlId)}</span>
-        ${n.concept ? `<b>${escapeHtml(n.concept)}</b>` : ''}
-        <span class="tn-phrase">“${escapeHtml(n.phrase.slice(0, 140))}”</span>
-        <details class="tn-stem"><summary>${escapeHtml(n.stem.slice(0, 120))}${n.stem.length > 120 ? '…' : ''}</summary>${escapeHtml(n.stem)}</details>
-        <a class="tn-open" href="#/chat/${encodeURIComponent(n.chatId)}?msg=${encodeURIComponent(n.msgId || '')}">Open the question <i class="bi bi-arrow-right"></i></a></div>`
-    )
+  box.setAttribute('aria-label', 'USMLE vignettes mapped to this page');
+  box.innerHTML = `<div class="tn-head"><div class="tn-title"><i class="bi bi-pin-angle-fill me-1"></i>USMLE Vignettes (${notes.length})</div>${navHtml}</div>${notes
+    .map((n) => {
+      const num = numOf(n.hlId);
+      const preview = n.stem.length > 150 ? `${n.stem.slice(0, 150)}…` : n.stem;
+      return `<article class="tn-note" data-hl="${escapeHtml(n.hlId)}">
+        <span class="tn-num" aria-hidden="true">${num}</span>
+        ${n.concept ? `<div class="tn-concept">${escapeHtml(n.concept)}</div>` : ''}
+        ${n.answer ? `<div class="tn-ans"><i class="bi bi-check-circle-fill"></i><span>${escapeHtml(n.answer)}</span></div>` : ''}
+        <div class="tn-phrase">“${escapeHtml(n.phrase.slice(0, 260))}${n.phrase.length > 260 ? '…' : ''}”</div>
+        ${n.why ? `<div class="tn-why"><i class="bi bi-stars"></i><span>${escapeHtml(n.why)}</span></div>` : ''}
+        ${n.stem ? `<details class="tn-stem"><summary><span class="tn-stem-label">USMLE Vignette</span> <span class="tn-stem-preview">${escapeHtml(preview)}</span></summary><p class="tn-stem-full">${escapeHtml(n.stem)}</p></details>` : ''}
+        <div class="tn-foot">
+          <a class="tn-open" href="#/chat/${encodeURIComponent(n.chatId)}?msg=${encodeURIComponent(n.msgId || '')}">Open full lesson <i class="bi bi-arrow-right"></i></a>
+        </div>
+      </article>`;
+    })
     .join('')}`;
+
   const wrap = document.createElement('div');
   wrap.className = 'pdf-with-notes';
   sheetEl.replaceWith(wrap);
   wrap.append(sheetEl, box);
-  // pins on the page, at the start of each highlighted phrase
+
+  // Jump between mapped First Aid pages
+  box.querySelectorAll('.tn-nav-btn[data-jump]').forEach((btn) =>
+    btn.addEventListener('click', () => {
+      const targetPage = Number(btn.dataset.jump);
+      if (targetPage) go(targetPage);
+    })
+  );
+
+  // Numbered pins on the page, anchored cleanly beside the start of each highlighted First Aid fact
   const pins = new Map();
+  const base = sheetEl.getBoundingClientRect();
   for (const id of order) {
-    const mark = sheetEl.querySelector(`mark.hl[data-hl-id="${CSS.escape(id)}"]`);
-    if (!mark) continue;
-    const r = mark.getBoundingClientRect();
-    const base = sheetEl.getBoundingClientRect();
+    const marks = [...sheetEl.querySelectorAll(`mark.hl[data-hl-id="${CSS.escape(id)}"]`)];
+    if (!marks.length) continue;
+    const r = marks[0].getBoundingClientRect();
     const pin = document.createElement('button');
     pin.type = 'button';
     pin.className = 'tn-pin';
-    pin.textContent = numOf(id);
-    pin.setAttribute('aria-label', `Question ${numOf(id)} tested this phrase`);
-    pin.style.left = `${Math.max(0, r.left - base.left - 22)}px`;
-    pin.style.top = `${r.top - base.top + r.height / 2 - 10}px`;
-    pin.addEventListener('click', () => {
+    pin.dataset.hl = id;
+    pin.textContent = String(numOf(id));
+    pin.setAttribute('aria-label', `Vignette ${numOf(id)} tested this highlighted fact`);
+    pin.style.left = `${Math.max(2, r.left - base.left - 24)}px`;
+    pin.style.top = `${Math.max(2, r.top - base.top + r.height / 2 - 11)}px`;
+    pin.addEventListener('click', (e) => {
+      e.stopPropagation();
       const note = box.querySelector(`.tn-note[data-hl="${CSS.escape(id)}"]`);
-      note?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      note?.classList.add('tn-flash');
-      setTimeout(() => note?.classList.remove('tn-flash'), 1400);
+      if (!note) return;
+      const det = note.querySelector('details.tn-stem');
+      if (det && !det.open) det.open = true;
+      note.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      note.classList.add('tn-flash');
+      setActiveConnector(wrap, id);
+      setTimeout(() => note.classList.remove('tn-flash'), 1600);
     });
     sheetEl.appendChild(pin);
     pins.set(id, pin);
   }
-  box.querySelectorAll('.tn-note').forEach((note) =>
+
+  // Interactive bidirectional link between margin vignette card and highlighted First Aid fact
+  box.querySelectorAll('.tn-note').forEach((note) => {
+    const id = note.dataset.hl;
+    note.addEventListener('mouseenter', () => setActiveConnector(wrap, id));
+    note.addEventListener('mouseleave', () => setActiveConnector(wrap, ''));
     note.addEventListener('click', (e) => {
       if (e.target.closest('a, summary')) return;
-      const marks = sheetEl.querySelectorAll(`mark.hl[data-hl-id="${CSS.escape(note.dataset.hl)}"]`);
+      const marks = sheetEl.querySelectorAll(`mark.hl[data-hl-id="${CSS.escape(id)}"]`);
       marks[0]?.scrollIntoView({ behavior: 'smooth', block: 'center' });
       marks.forEach((m) => m.classList.add('hl-pulse'));
+      setActiveConnector(wrap, id);
       setTimeout(() => marks.forEach((m) => m.classList.remove('hl-pulse')), 1600);
-    })
-  );
+    });
+    note.querySelector('details.tn-stem')?.addEventListener('toggle', () => {
+      requestAnimationFrame(() => drawLinks(wrap, sheetEl, box, pins));
+    });
+  });
+
+  // On phones/tablets (< 1000px), show a quick floating jump pill so learners immediately see mapped vignettes
+  if (!matchMedia('(min-width: 1000px)').matches) {
+    const jump = document.createElement('button');
+    jump.type = 'button';
+    jump.className = 'tn-mobile-jump';
+    jump.innerHTML = `<i class="bi bi-pin-angle-fill"></i><span>${notes.length} USMLE vignette${notes.length === 1 ? '' : 's'} on this page</span><i class="bi bi-arrow-down-short"></i>`;
+    jump.addEventListener('click', () => box.scrollIntoView({ behavior: 'smooth', block: 'start' }));
+    $('#stage')?.appendChild(jump);
+  }
+
   drawLinks(wrap, sheetEl, box, pins);
+  if (typeof ResizeObserver !== 'undefined') {
+    cur.notesObserver = new ResizeObserver(() => drawLinks(wrap, sheetEl, box, pins));
+    cur.notesObserver.observe(wrap);
+  }
 }
 
-/** On wide screens, a line joins each pin on the page to its question beside the page. */
+function setActiveConnector(wrap, hlId) {
+  wrap.querySelectorAll('.tn-links path, .tn-links circle').forEach((el) => {
+    el.classList.toggle('is-active', Boolean(hlId) && el.dataset.hl === hlId);
+  });
+}
+
+/**
+ * On wide screens (>= 1000px), draws crisp curved SVG pointer arrows from each USMLE vignette card
+ * in the right margin directly to the right edge of its highlighted First Aid answer on the PDF page
+ * (never crossing over the highlighted text).
+ */
 function drawLinks(wrap, sheetEl, box, pins) {
+  wrap.querySelector('.tn-links')?.remove();
   if (!matchMedia('(min-width: 1000px)').matches || !pins.size) return;
-  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  const ns = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(ns, 'svg');
   svg.classList.add('tn-links');
   const w = wrap.getBoundingClientRect();
-  svg.setAttribute('width', w.width);
-  svg.setAttribute('height', w.height);
-  for (const [id, pin] of pins) {
+  if (!w.width || !w.height) return;
+  svg.setAttribute('width', String(Math.ceil(w.width)));
+  svg.setAttribute('height', String(Math.ceil(w.height)));
+
+  const defs = document.createElementNS(ns, 'defs');
+  const mkArrow = (id, cls) => {
+    const marker = document.createElementNS(ns, 'marker');
+    marker.setAttribute('id', id);
+    marker.setAttribute('viewBox', '0 0 10 10');
+    marker.setAttribute('refX', '8');
+    marker.setAttribute('refY', '5');
+    marker.setAttribute('markerWidth', '6');
+    marker.setAttribute('markerHeight', '6');
+    marker.setAttribute('orient', 'auto-start-reverse');
+    const poly = document.createElementNS(ns, 'path');
+    poly.setAttribute('d', 'M 1 1.5 L 8.5 5 L 1 8.5 z');
+    poly.setAttribute('class', cls);
+    marker.appendChild(poly);
+    return marker;
+  };
+  defs.append(mkArrow('tn-arrow', 'tn-arrow-head'), mkArrow('tn-arrow-active', 'tn-arrow-head is-active'));
+  svg.appendChild(defs);
+
+  const sheetRect = sheetEl.getBoundingClientRect();
+  for (const [id] of pins) {
     const note = box.querySelector(`.tn-note[data-hl="${CSS.escape(id)}"]`);
-    if (!note) continue;
-    const a = pin.getBoundingClientRect();
+    const marks = [...sheetEl.querySelectorAll(`mark.hl[data-hl-id="${CSS.escape(id)}"]`)];
+    if (!note || !marks.length) continue;
+
+    // Anchor on the right edge of the highlighted passage (so the arrow points straight at it without crossing text)
+    let targetRect = marks[0].getBoundingClientRect();
+    for (const m of marks) {
+      const mr = m.getBoundingClientRect();
+      if (mr.right > targetRect.right) targetRect = mr;
+    }
     const b = note.getBoundingClientRect();
-    const x1 = a.right - w.left, y1 = a.top + a.height / 2 - w.top;
-    const x2 = b.left - w.left, y2 = b.top + 16 - w.top;
-    const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-    path.setAttribute('d', `M${x1} ${y1} C${x1 + 60} ${y1}, ${x2 - 60} ${y2}, ${x2} ${y2}`);
+    const xStart = b.left - w.left;
+    const yStart = b.top + 20 - w.top;
+    const xEnd = Math.min(sheetRect.right - w.left + 2, targetRect.right - w.left + 4);
+    const yEnd = targetRect.top + targetRect.height / 2 - w.top;
+    const dx = Math.max(28, Math.abs(xStart - xEnd) * 0.45);
+
+    const path = document.createElementNS(ns, 'path');
+    path.dataset.hl = id;
+    path.setAttribute('d', `M${xStart} ${yStart} C${xStart - dx} ${yStart}, ${xEnd + dx} ${yEnd}, ${xEnd} ${yEnd}`);
+    path.setAttribute('marker-end', 'url(#tn-arrow)');
     svg.appendChild(path);
+
+    const dot = document.createElementNS(ns, 'circle');
+    dot.dataset.hl = id;
+    dot.setAttribute('cx', String(xStart));
+    dot.setAttribute('cy', String(yStart));
+    dot.setAttribute('r', '3.5');
+    svg.appendChild(dot);
   }
   wrap.appendChild(svg);
 }
@@ -334,6 +457,8 @@ function go(n) {
 
 function setZoom(z) {
   cur.zoom = clamp(z, 0.5, 4);
+  const fitBtn = $('#zoomFit');
+  if (fitBtn) fitBtn.title = `Fit width (${Math.round(cur.zoom * 100)}%)`;
   if (cur.pdf) renderPage();
   else {
     const img = $('#stageInner img');
@@ -364,31 +489,45 @@ async function renderPage() {
   const page = await pdf.getPage(cur.page);
   const stage = $('#stage');
   const base = page.getViewport({ scale: 1 });
-  // On a wide screen, a page with questions tested on it leaves room for them beside it.
+  // On a wide screen, a page with mapped USMLE vignettes reserves room beside it for the side margin.
   const wide = matchMedia('(min-width: 1000px)').matches;
-  const noteRoom = wide && (await testedOnPage(cur.doc.id, cur.page).catch(() => [])).length ? 300 : 0;
-  const avail = Math.max(200, stage.clientWidth - 32 - noteRoom);
-  const scale = Math.min(avail / base.width, 2.2) * cur.zoom;
-  const dpr = Math.min(window.devicePixelRatio || 1, 2.5);
-  const vp = page.getViewport({ scale: scale * dpr });
+  const noteRoom = wide && (await testedOnPage(cur.doc.id, cur.page).catch(() => [])).length ? 350 : 0;
+  const avail = Math.max(200, stage.clientWidth - (wide ? 36 : 16) - noteRoom);
+  const m = computePdfRenderMetrics({
+    baseWidth: base.width,
+    baseHeight: base.height,
+    availWidth: avail,
+    zoom: cur.zoom,
+    dpr: window.devicePixelRatio || 1,
+  });
+  const viewport = page.getViewport({ scale: m.scale });
   const canvas = document.createElement('canvas');
-  canvas.width = Math.floor(vp.width);
-  canvas.height = Math.floor(vp.height);
-  canvas.style.width = `${Math.floor(vp.width / dpr)}px`;
-  canvas.style.height = `${Math.floor(vp.height / dpr)}px`;
+  canvas.width = m.canvasWidth;
+  canvas.height = m.canvasHeight;
+  canvas.style.width = `${m.cssWidth}px`;
+  canvas.style.height = `${m.cssHeight}px`;
   canvas.setAttribute('aria-label', `Page ${cur.page} of ${cur.total}`);
-  cur.task = page.render({ canvasContext: canvas.getContext('2d'), viewport: vp });
+  const ctx = canvas.getContext('2d', { alpha: false });
+  if (ctx) {
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+  }
+  cur.task = page.render({ canvasContext: ctx, viewport, transform: m.transform, intent: 'display' });
   try {
     await cur.task.promise;
     // The page plus an invisible text layer on top, so words can be selected, highlighted and explained.
     const sheetEl = document.createElement('div');
     sheetEl.className = 'pdf-page';
-    sheetEl.style.width = canvas.style.width;
-    sheetEl.style.height = canvas.style.height;
+    sheetEl.style.width = `${m.cssWidth}px`;
+    sheetEl.style.height = `${m.cssHeight}px`;
     sheetEl.appendChild(canvas);
     const layer = document.createElement('div');
     layer.className = 'textLayer';
     sheetEl.appendChild(layer);
+    sheetEl.addEventListener('dblclick', (e) => {
+      if (e.target.closest('.tn-pin, mark.hl, a, button')) return;
+      setZoom(cur.zoom > 1.15 ? 1 : 1.6);
+    });
     const inner = $('#stageInner');
     inner.innerHTML = '';
     inner.appendChild(sheetEl);
@@ -399,8 +538,7 @@ async function renderPage() {
     stage.scrollTop = 0;
     const shown = cur.page;
     try {
-      const viewport = page.getViewport({ scale });
-      layer.style.setProperty('--scale-factor', String(scale));
+      layer.style.setProperty('--scale-factor', String(m.scale));
       const pdfjsLib = await loadPdfJs();
       await pdfjsLib.renderTextLayer({ textContentSource: page.streamTextContent(), container: layer, viewport }).promise;
       if (shown === cur.page) {
@@ -422,7 +560,10 @@ async function renderTextPage() {
     : '';
   $('#stageInner').innerHTML = `<div class="text-page-wrap">${attach}<div class="page-text text-page">${escapeHtml(text || 'No text on this page.')}</div></div>`;
   $('#attachPdf')?.addEventListener('change', (e) => attachOriginal(e.target.files[0]));
-  enableHighlighting($('#stageInner .page-text'), `doc:${cur.doc.id}:${cur.page}`);
+  const textEl = $('#stageInner .page-text');
+  const wrapEl = $('#stageInner .text-page-wrap');
+  await enableHighlighting(textEl, `pdf:${cur.doc.id}:${cur.page}`);
+  if (wrapEl) showTestedNotes(wrapEl, cur.doc.id, cur.page);
   updatePager();
 }
 

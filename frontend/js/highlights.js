@@ -86,7 +86,7 @@ function paint(root, h) {
     r.setStart(p.node, p.from);
     r.setEnd(p.node, p.to);
     const mark = document.createElement('mark');
-    mark.className = `hl hl-${h.color}`;
+    mark.className = `hl hl-${h.color || 'yellow'}${h.tested?.length ? ' hl-tested' : ''}`;
     mark.dataset.hlId = h.id;
     try {
       r.surroundContents(mark);
@@ -219,12 +219,16 @@ export async function enableHighlighting(root, target) {
   targets.set(root, target);
   try {
     for (const h of await load(target)) {
-      // A highlight saved by phrase (a tested passage) is placed on the page's text the first time it is shown.
-      if (h.start == null && h.phrase) {
+      // A highlight saved by phrase (a tested passage) is placed on the page's text the first time
+      // it is shown — and if an earlier version saved a truncated 3-4 word span, heal it to the full sentence.
+      if (h.phrase && (h.start == null || (h.end - h.start) < h.phrase.length * 0.55)) {
         const at = findPhrase(root.textContent, h.phrase);
-        if (!at) continue;
-        Object.assign(h, at);
-        save(h).catch(() => {});
+        if (at && (h.start == null || (at.end - at.start) > (h.end - h.start))) {
+          Object.assign(h, at);
+          save(h).catch(() => {});
+        } else if (h.start == null) {
+          continue;
+        }
       }
       paint(root, h);
     }

@@ -1686,23 +1686,49 @@ function asEvidenceButton(badge) {
   badge.setAttribute('tabindex', '0');
 }
 
+/** Extracts a clean one-line correct answer from the lesson (callout or bold answer line). */
+function extractAnswerLine(text = '') {
+  const s = String(text || '');
+  const callout = s.match(/\[!ANSWER\][^\n]*\n>\s*([^\n]+)/i);
+  if (callout) return callout[1].replace(/\*\*/g, '').replace(/\s+/g, ' ').trim().slice(0, 240);
+  const bold = s.match(/\*\*\s*(?:Correct\s+)?answer[^*]*\*\*[^\n]*/i);
+  return bold ? bold[0].replace(/\*\*/g, '').replace(/\s+/g, ' ').trim().slice(0, 240) : '';
+}
+
 /**
  * Marks the book: the phrase the lesson quoted (📖) — or, failing that, the concept page's key
- * sentence — is highlighted on the real PDF page with a "tested here" note linking back to this question.
+ * sentence — is permanently highlighted on the real PDF page with a side-margin USMLE vignette
+ * card pointing to the highlighted answer.
  */
 async function linkToBook(aiMsg, text, chat) {
   const stem = (aiMsg.studyFor || '').replace(/\s+/g, ' ').trim();
   if (!stem) return;
-  const test = { chatId: chat.id, msgId: aiMsg.id, concept: aiMsg.conceptName || '', stem: stem.slice(0, 240), at: Date.now() };
+  const topPage = aiMsg.conceptPages?.[0];
+  const answer = extractAnswerLine(text);
+  const test = {
+    chatId: chat.id,
+    msgId: aiMsg.id,
+    concept: aiMsg.conceptName || '',
+    answer,
+    why: topPage?.why || '',
+    stem: stem.slice(0, 1600),
+    at: Date.now(),
+  };
   const marks = [];
   for (const q of bookQuotes(text).slice(0, 3)) {
     const doc = state.documents.find((d) => d.title === q.book) || state.documents.find((d) => (aiMsg.sources || []).some((s) => s.docId === d.id));
-    if (doc) marks.push({ docId: doc.id, page: q.page + (Number(doc.pageOffset) || 0), phrase: q.phrase });
+    if (!doc) continue;
+    const pdfPage = q.page + (Number(doc.pageOffset) || 0);
+    let phrase = q.phrase;
+    // If the quote is a short 3-4 word fragment and bookpick already found the full First Aid sentence on the same page, highlight the full sentence.
+    if (phrase.length < 42 && topPage?.docId === doc.id && topPage?.page === pdfPage && topPage?.snippet && topPage.snippet.length > phrase.length + 10) {
+      phrase = topPage.snippet;
+    }
+    marks.push({ docId: doc.id, page: pdfPage, phrase });
   }
-  if (!marks.length && aiMsg.conceptPages?.length) {
-    const p = aiMsg.conceptPages[0];
-    // The sentence the book check chose (whole), highlighted exactly.
-    marks.push({ docId: p.docId, page: p.page, phrase: p.snippet || bestSentence(p.text || '', `${aiMsg.conceptName} ${stem}`.split(/\W+/)) });
+  if (!marks.length && topPage) {
+    // The full sentence/bullet the book check chose, highlighted permanently.
+    marks.push({ docId: topPage.docId, page: topPage.page, phrase: topPage.snippet || bestSentence(topPage.text || '', `${aiMsg.conceptName} ${answer} ${stem}`.split(/\W+/)) });
   }
   for (const m of marks) await recordTested({ ...m, test });
 }
@@ -1715,9 +1741,10 @@ async function linkToBook(aiMsg, text, chat) {
 async function conceptPagesFor(block, aiMsg, answerText = '') {
   const ids = state.documents.filter((d) => d.status === 'ready').map((d) => d.id);
   if (!ids.length) return [];
+  const answer = extractAnswerLine(answerText);
   const links = (Array.isArray(block.relations) ? block.relations : []).map((r) => (Array.isArray(r) ? r[1] : '')).filter(Boolean).slice(0, 3);
   const query = [block.concept, ...links].join(' ').slice(0, 300);
-  const terms = query.split(/[^\p{L}\p{N}+-]+/u);
+  const terms = [block.concept, answer, ...links].join(' ').split(/[^\p{L}\p{N}+-]+/u);
   const hits = await search(query, { docIds: ids, k: 6 });
   const titles = new Map(state.documents.map((d) => [d.id, d.title]));
   const docOf = new Map(state.documents.map((d) => [d.id, d]));
@@ -1727,7 +1754,7 @@ async function conceptPagesFor(block, aiMsg, answerText = '') {
     const key = `${h.chunk.docId}:${h.chunk.page}`;
     if (seen.has(key)) continue;
     seen.add(key);
-    const sentences = topSentences(h.chunk.text, terms, 3);
+    const sentences = topSentences(h.chunk.text, terms, 4);
     if (!sentences.length) continue;
     pages.push({ docId: h.chunk.docId, docName: titles.get(h.chunk.docId) || 'Document', page: h.chunk.page, label: printedPage(docOf.get(h.chunk.docId), h.chunk.page), section: h.chunk.section || '', sentences, concept: block.concept });
     if (pages.length >= 4) break;
@@ -1738,7 +1765,6 @@ async function conceptPagesFor(block, aiMsg, answerText = '') {
   const pasted = stem.split(/\s+/).length >= 40;
   if (!pasted) return one(pages[0], pages[0].sentences[0]);
   try {
-    const answer = (String(answerText).match(/\*\*\s*(?:Correct )?answer[^*]*\*\*[^\n]*/i) || [''])[0].replace(/\*/g, '');
     const reply = await generateJson('bookpick', { stem, concept: block.concept, answer, pages: pages.map((p) => ({ label: p.label, sentences: p.sentences })) });
     if (reply && reply.page == null) {
       aiMsg.bookNone = true;
