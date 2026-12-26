@@ -926,13 +926,13 @@ html.night mark.hl-purple, [data-bs-theme="dark"] mark.hl-purple { --hl: #d6cbf7
 /* Night mode: a solid light marker (a see-through marker stroke turns muddy on the dark page). */
 html.night mark.hl, [data-bs-theme="dark"] mark.hl { background: var(--hl) !important; }
 /* On a PDF page the printed words show through; the text layer's own letters stay invisible. */
-.textLayer mark.hl, html.night .textLayer mark.hl, [data-bs-theme="dark"] .textLayer mark.hl { color: transparent !important; padding: 0; background: var(--hl-pdf, rgba(255, 216, 77, .44)) !important; border-radius: 2px; }
-.textLayer mark.hl-yellow { --hl-pdf: rgba(255, 216, 77, .46); }
-.textLayer mark.hl-green { --hl-pdf: rgba(125, 220, 154, .46); }
-.textLayer mark.hl-blue { --hl-pdf: rgba(143, 201, 245, .48); }
-.textLayer mark.hl-pink { --hl-pdf: rgba(247, 168, 196, .48); }
-.textLayer mark.hl-purple { --hl-pdf: rgba(195, 179, 242, .48); }
-.textLayer mark.hl.hl-tested { background: rgba(255, 212, 59, .48) !important; box-shadow: inset 0 -2px 0 rgba(109, 40, 217, .55); }
+.textLayer mark.hl, html.night .textLayer mark.hl, [data-bs-theme="dark"] .textLayer mark.hl { color: transparent !important; padding: 0; line-height: 1; vertical-align: baseline; background: var(--hl-pdf, rgba(255, 224, 71, .52)) !important; border-radius: 2px; box-shadow: none; }
+.textLayer mark.hl-yellow { --hl-pdf: rgba(255, 224, 71, .54); }
+.textLayer mark.hl-green { --hl-pdf: rgba(125, 220, 154, .5); }
+.textLayer mark.hl-blue { --hl-pdf: rgba(143, 201, 245, .52); }
+.textLayer mark.hl-pink { --hl-pdf: rgba(247, 168, 196, .52); }
+.textLayer mark.hl-purple { --hl-pdf: rgba(195, 179, 242, .52); }
+.textLayer mark.hl.hl-tested { background: rgba(255, 226, 74, .56) !important; box-shadow: none; }
 mark.hl-yellow { --hl: #ffd84d88; }
 mark.hl-green { --hl: #7ddc9a88; }
 mark.hl-blue { --hl: #8fc9f588; }
@@ -1297,10 +1297,10 @@ button, a, .btn, [role="button"], input[type="checkbox"], input[type="radio"], l
 /* ---------- PDF page: selectable text layer and page turns ---------- */
 .pdf-page { position: relative; margin: 0 auto; box-shadow: 0 1px 3px rgba(0, 0, 0, .12), 0 8px 24px rgba(0, 0, 0, .08); background: #fff; }
 .pdf-page canvas { display: block; }
-.textLayer { position: absolute; inset: 0; overflow: hidden; line-height: 1; text-size-adjust: none; -webkit-text-size-adjust: none; forced-color-adjust: none; transform-origin: 0 0; z-index: 2; }
+.textLayer { position: absolute; inset: 0; overflow: hidden; line-height: 1; text-size-adjust: none; -webkit-text-size-adjust: none; forced-color-adjust: none; transform-origin: 0 0; z-index: 2; mix-blend-mode: multiply; }
 .textLayer span, .textLayer br { color: transparent; position: absolute; white-space: pre; cursor: text; transform-origin: 0% 0%; }
 .textLayer ::selection { background: rgba(74, 63, 143, .28); color: transparent; }
-.textLayer mark.hl { color: transparent; padding: 0; border-radius: 2px; mix-blend-mode: multiply; }
+.textLayer mark.hl { color: transparent; padding: 0; border-radius: 2px; }
 .textLayer .endOfContent { display: block; position: absolute; inset: 100% 0 0; z-index: -1; cursor: default; user-select: none; }
 .pdf-page.turn-next { animation: sm-turn-next .28s ease-out; }
 .pdf-page.turn-prev { animation: sm-turn-prev .28s ease-out; }
