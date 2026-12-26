@@ -39,15 +39,23 @@ export function createAnthropicProvider(env) {
 
   const webTool = () => ({ type: 'web_search_20250305', name: 'web_search', max_uses: Math.min(8, Math.max(1, Number(env.WEB_SEARCH_MAX_USES) || 2)), allowed_domains: domainsFrom(env) });
 
-  async function stream({ system, systemStatic, systemDynamic, messages, maxTokens = 4000, temperature = 0.4, web = false, signal }) {
+  async function stream({ system, systemStatic, systemDynamic, messages, maxTokens = 4000, temperature = 0.4, web = false, webInstructions = '', signal }) {
     if (!apiKey) throw new ProviderError('ANTHROPIC_API_KEY is not set.', 500);
     const headers = { 'content-type': 'application/json', 'x-api-key': apiKey, 'anthropic-version': '2023-06-01' };
     const formattedSystem = formatSystem(system, systemStatic, systemDynamic);
     const body = { model, ...(formattedSystem ? { system: formattedSystem } : {}), max_tokens: Math.min(maxTokens, maxOutput), temperature, stream: true, messages: toAnthropic(messages) };
     let res;
     if (web && Date.now() >= webUnavailableUntil) {
+      const webSystem = webInstructions
+        ? formatSystem(
+            Array.isArray(system) ? system : [system, webInstructions].filter(Boolean).join('\n\n'),
+            systemStatic,
+            [systemDynamic, webInstructions].filter(Boolean).join('\n\n'),
+          )
+        : formattedSystem;
+      const webBody = { ...body, ...(webSystem ? { system: webSystem } : {}), tools: [webTool()] };
       try {
-        res = await postWithFallback(`${baseUrl}/v1/messages`, headers, { ...body, tools: [webTool()] }, 'Anthropic', signal);
+        res = await postWithFallback(`${baseUrl}/v1/messages`, headers, webBody, 'Anthropic', signal);
       } catch (err) {
         if (isAbortError(err, signal)) throw err;
         // Web search disabled for the organisation (or the model): answer without it for 10 min.

@@ -49,3 +49,30 @@ test('the conversation never scrolls sideways', async () => {
   const js = fs.readFileSync(new URL('../frontend/js/chat.js', import.meta.url), 'utf8');
   assert.match(js, /if \(els\.thread\.scrollLeft\) els\.thread\.scrollLeft = 0;/);
 });
+
+test('tutor session counts image-attached vignettes and decrements on delete', async () => {
+  const store = new Map();
+  globalThis.localStorage = {
+    getItem: (k) => (store.has(k) ? store.get(k) : null),
+    setItem: (k, v) => store.set(k, String(v)),
+    removeItem: (k) => store.delete(k),
+  };
+  const { startSession, addQuestion, setLesson, removeQuestion, removeChatQuestions, activeSession } = await import('../frontend/js/tutor.js');
+  startSession(60);
+  const n1 = addQuestion({ chatId: 'c1', userId: 'u1' });
+  setLesson(n1, 'a1');
+  const n2 = addQuestion({ chatId: 'c1', userId: 'u2' });
+  setLesson(n2, 'a2');
+  const n3 = addQuestion({ chatId: 'c2', userId: 'u3' });
+  setLesson(n3, 'a3');
+  assert.equal(activeSession().items.length, 3);
+  assert.equal(removeQuestion({ chatId: 'c1', userId: 'u1', aiId: 'a1' }), true);
+  assert.deepEqual(activeSession().items.map((x) => [x.n, x.userId]), [[1, 'u2'], [2, 'u3']]);
+  assert.equal(removeChatQuestions('c2'), true);
+  assert.deepEqual(activeSession().items.map((x) => [x.n, x.userId]), [[1, 'u2']]);
+  const js = (await import('node:fs')).readFileSync(new URL('../frontend/js/chat.js', import.meta.url), 'utf8');
+  assert.doesNotMatch(js, /if \(tutor && !images\.length && isPastedQuestion/);
+  assert.match(js, /removeChatQuestions\(chat\.id\)/);
+  assert.match(js, /data-action="delete-turn"/);
+});
+

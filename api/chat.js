@@ -113,14 +113,15 @@ export default async function handler(req) {
     const wantWeb = Boolean(teaching.web && provider.supportsWeb);
     if (canServerContinue(teaching.mode, body?.controls)) headers['x-server-continue'] = '1';
     const { effectiveMax, capNote } = applyProviderCap(teaching.maxTokens, provider.maxOutput);
-    const extraParts = [dynamicExtra, wantWeb ? teaching.webInstructions : '', capNote].filter(Boolean);
+    const extraParts = [dynamicExtra, capNote].filter(Boolean);
     const systemDynamic = extraParts.join('\n\n');
-    const systemParts = [teaching.system, wantWeb ? teaching.webInstructions : '', capNote].filter(Boolean);
+    const systemParts = [teaching.system, capNote].filter(Boolean);
     const stream = await provider.stream({
       system: systemParts.join('\n\n'),
       systemStatic: teaching.systemStatic,
       systemDynamic,
       web: wantWeb,
+      webInstructions: wantWeb ? teaching.webInstructions : '',
       messages: teaching.messages,
       maxTokens: effectiveMax,
       temperature: teaching.temperature,
