@@ -2,7 +2,7 @@ import { bookQuotes, bestSentence, recordTested, topSentences, pageSentencesForA
 import { generateJson } from './ai-tasks.js';
 import { logMistake, noteAnswer } from './mistakes.js';
 import { isPastedVignette } from './vignette-rule.js';
-import { initTutor, activeSession, addQuestion, setLesson, breakCardHtml, runBreak, openTutorPanel, setChatFocus } from './tutor.js';
+import { initTutor, activeSession, addQuestion, setLesson, removeQuestion, removeChatQuestions, breakCardHtml, runBreak, openTutorPanel, setChatFocus } from './tutor.js';
 import { printedPage } from './page-labels.js';
 import { studyPages } from './study-pages.js';
 /* Chat workspace: history, composer, retrieval → teaching controller → streaming render. */
@@ -651,6 +651,7 @@ async function chatAction(action, chat) {
     if (!(await confirmDialog('Delete chat?', `"${chat.title}" and all its messages will be permanently deleted.`))) return;
     await db.delByIndex('messages', 'chatId', chat.id);
     await db.del('chats', chat.id);
+    removeChatQuestions(chat.id);
     chatTextCache.delete(chat.id);
     subjectCache.clear();
     state.chats = state.chats.filter((c) => c.id !== chat.id);
@@ -888,9 +889,9 @@ async function send() {
   };
   composer.newBooklet = null;
   composer.bookletTurn = null;
-  // In a tutor session every pasted question is numbered ("Question 24 of 100").
+  // In a tutor session every pasted question (including image-based vignettes) is numbered ("Question 24 of 100").
   const tutor = activeSession();
-  if (tutor && !images.length && isPastedQuestion(userMsg.content)) {
+  if (tutor && imageTask !== 'quiz' && isPastedQuestion(userMsg.content)) {
     userMsg.tutorN = addQuestion({ chatId: chat.id, userId: userMsg.id });
     userMsg.tutorGoal = tutor.goal;
   }
@@ -1292,8 +1293,12 @@ async function finishAnswer({ chat, node, aiMsg, text, sources, inputChars, outC
   // Concept mapping: the answer names the concept it tested; find THAT in the learner's books (a short,
   // precise query, on the device, after the answer has arrived), so the pages to study are the concept's
   // pages rather than whatever shares words with the question stem.
-  aiMsg.conceptName = block?.concept || '';
-  aiMsg.conceptPages = block?.concept ? await conceptPagesFor(block, aiMsg, text).catch(() => []) : [];
+  const fallbackConcept = !block?.concept && !aiMsg.error && text.trim().length > 80
+    ? extractConceptFromLesson(text, aiMsg.studyFor || '')
+    : '';
+  const conceptQuery = block?.concept || fallbackConcept;
+  aiMsg.conceptName = conceptQuery;
+  aiMsg.conceptPages = conceptQuery ? await conceptPagesFor(block || { concept: conceptQuery, relations: [] }, aiMsg, text).catch(() => []) : [];
   renderGroundingBadge(node, aiMsg);
   linkToBook(aiMsg, text, chat).catch((err) => console.warn('Could not mark the book', err));
   renderSources(node, aiMsg);
@@ -1512,7 +1517,7 @@ async function appendMessage(m, { streaming = false } = {}) {
         <button class="btn-icon" data-action="listen" type="button" aria-label="Listen" title="Listen"><i class="bi bi-volume-up"></i></button>
         <button class="btn-icon" data-action="dialogue" type="button" aria-label="Listen as a tutor dialogue" title="Listen as a tutor–student dialogue"><i class="bi bi-headphones"></i></button>
         <button class="btn-icon" data-action="print" type="button" aria-label="Print summary" title="Print a one-page summary"><i class="bi bi-printer"></i></button>
-        <button class="btn-icon" data-action="report" type="button" aria-label="Report an error" title="Report an error in this answer"><i class="bi bi-flag"></i></button><button class="btn-icon" data-action="copy" type="button" aria-label="Copy response" title="Copy"><i class="bi bi-copy"></i></button></div>
+        <button class="btn-icon" data-action="report" type="button" aria-label="Report an error" title="Report an error in this answer"><i class="bi bi-flag"></i></button><button class="btn-icon" data-action="copy" type="button" aria-label="Copy response" title="Copy"><i class="bi bi-copy"></i></button><button class="btn-icon" data-action="delete-turn" type="button" aria-label="Delete this question and answer" title="Delete this question & answer"><i class="bi bi-trash"></i></button></div>
       <div class="synapse-bar" aria-label="Active study tools">
         <button type="button" class="synapse-bar-label synapse-toggle" data-action="synapse-toggle" aria-expanded="false" title="Show or hide study tools"><i class="bi bi-diagram-3"></i> Study tools <i class="bi bi-chevron-down synapse-chev"></i></button>
         <div class="synapse-pills" hidden>
@@ -1909,7 +1914,7 @@ function renderSources(el, m) {
   const conceptKnown = Array.isArray(m.conceptPages) && m.conceptName;
   const pages = studyPages(conceptKnown ? m.conceptPages : [...(m.conceptPages || []), ...list], `${m.studyFor || ''} ${m.concept || ''}`);
   const haveBooks = state.documents.some((d) => d.status === 'ready');
-  if (!pages.length && haveBooks && (conceptKnown || m.studyFor))
+  if (!pages.length && haveBooks && !m.truncated && !m.error && (conceptKnown || m.bookNone))
     html += `<div class="study-pages"><div class="sp-title"><i class="bi bi-bookmark-x me-1"></i>Not in your books</div><div class="sp-none">No page in your uploaded books covers ${conceptKnown ? `<b>${escapeHtml(m.conceptName)}</b>` : 'this question'}. ${m.web ? 'The answer used reputable web sources instead.' : 'The answer is from general medical knowledge.'}</div></div>`;
   if (pages.length)
     html += `<div class="study-pages"><div class="sp-title"><i class="bi bi-bookmark-star me-1"></i>${pages.length === 1 ? 'Study this page in your book' : 'Study these pages in your book'}${m.conceptPages?.length ? ` <small>· ${escapeHtml(m.conceptPages[0].concept)}</small>` : ''}</div>${pages
@@ -2052,6 +2057,25 @@ async function onThreadClick(e) {
   } else if (act.dataset.action === 'guide-me') {
     if (state.streaming) return;
     composeAndSend('Guide me through this question step by step. Ask me one question at a time and let me work out the answer myself.', { newChat: false });
+  } else if (act.dataset.action === 'delete-turn') {
+    if (state.streaming) return;
+    const node = act.closest('.msg');
+    if (!node) return;
+    if (!(await confirmDialog('Delete this question & answer?', 'This removes the question and response from this chat and from your session counter.'))) return;
+    const aiId = node.dataset.id;
+    const aiMsg = aiId ? await db.get('messages', aiId).catch(() => null) : null;
+    let userNode = node.previousElementSibling;
+    while (userNode && !userNode.classList.contains('msg-user')) userNode = userNode.previousElementSibling;
+    const userId = userNode?.dataset.id || '';
+    if (aiId) await db.del('messages', aiId).catch(() => {});
+    if (userId) await db.del('messages', userId).catch(() => {});
+    const chatId = aiMsg?.chatId || state.currentChatId;
+    removeQuestion({ chatId, userId, aiId, n: aiMsg?.tutorN });
+    node.remove();
+    userNode?.remove();
+    if (chatId) chatTextCache.delete(chatId);
+    if (!els.thread.querySelector('.msg')) els.empty.hidden = false;
+    toast('Question & answer deleted.');
   } else if (act.dataset.action === 'tutor-full') {
     if (state.streaming) return;
     composeAndSend('Give me the full lesson for this question: the complete step-by-step mechanism from zero, the high-yield contrasts and the treatment, in plain language.', { newChat: false });

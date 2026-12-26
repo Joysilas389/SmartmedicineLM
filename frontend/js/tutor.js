@@ -72,6 +72,40 @@ export function setLesson(n, aiId) {
   write(data);
 }
 
+/** Removes a single question (by userId, aiId, or n) from the active session and renumbers remaining items. */
+export function removeQuestion({ chatId, userId, aiId, n } = {}) {
+  const data = read();
+  if (!data.active?.items?.length) return false;
+  const before = data.active.items.length;
+  data.active.items = data.active.items
+    .filter((it) => {
+      if (userId && it.userId === userId) return false;
+      if (aiId && it.aiId === aiId) return false;
+      if (n && it.n === n && (!chatId || it.chatId === chatId)) return false;
+      return true;
+    })
+    .map((it, idx) => ({ ...it, n: idx + 1 }));
+  if (data.active.items.length === before) return false;
+  write(data);
+  renderTutorBar();
+  return true;
+}
+
+/** Removes every question belonging to a deleted chat from the active session and renumbers remaining items. */
+export function removeChatQuestions(chatId) {
+  if (!chatId) return false;
+  const data = read();
+  if (!data.active?.items?.length) return false;
+  const before = data.active.items.length;
+  data.active.items = data.active.items
+    .filter((it) => it.chatId !== chatId)
+    .map((it, idx) => ({ ...it, n: idx + 1 }));
+  if (data.active.items.length === before) return false;
+  write(data);
+  renderTutorBar();
+  return true;
+}
+
 /** The break to suggest after question n of goal, or null. */
 export function breakAfter(n, goal) {
   if (!n) return null;
@@ -115,6 +149,7 @@ export function runBreak(btn) {
 
 let host = null;
 export function renderTutorBar() {
+  if (typeof document === 'undefined') return;
   host = host || document.getElementById('tutorBar');
   if (!host) return;
   const s = activeSession();

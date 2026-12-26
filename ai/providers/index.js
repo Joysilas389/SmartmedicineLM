@@ -138,7 +138,9 @@ export function withChain(list, { onResult, firstByteTimeoutMs } = {}) {
         if (hasImages && !p.supportsVision) continue; // a text-only model cannot read the image
         const hasBackup = i < ordered.length - 1;
         const wantWeb = Boolean(args?.web && p.supportsWeb);
-        const attempts = wantWeb ? [{ ...args, web: true }, { ...args, web: false }] : [{ ...args, web: false }];
+        const attempts = wantWeb
+          ? [{ ...args, web: true }, { ...args, web: false, webInstructions: '' }]
+          : [{ ...args, web: false, webInstructions: '' }];
         for (const perProviderArgs of attempts) {
           try {
             const raw = await p.stream(perProviderArgs);
@@ -146,7 +148,7 @@ export function withChain(list, { onResult, firstByteTimeoutMs } = {}) {
               firstByteTimeoutMs !== undefined
                 ? firstByteTimeoutMs
                 : perProviderArgs.web
-                ? 12_000
+                ? (hasImages ? 18_000 : 12_000)
                 : p.firstByteMs
                 ? p.firstByteMs
                 : hasBackup

@@ -143,3 +143,42 @@ test('web search disabled on the account: answer without it and stop asking', as
   assert.deepEqual(calls, [true, false, false], 'second request skips the tool');
   _resetWeb();
 });
+
+test('fallback without web tool never sends web_search instructions in system prompt', async () => {
+  _resetWeb();
+  const seenBodies = [];
+  const fetchImpl = async (_url, init) => {
+    const body = JSON.parse(init.body);
+    seenBodies.push(body);
+    if (body.tools?.length) {
+      return new Response(JSON.stringify({ error: { message: 'web_search tool not enabled' } }), { status: 400 });
+    }
+    const payload = [
+      'event: content_block_delta\ndata: ' + JSON.stringify({ type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'Clean answer.' } }),
+      'event: message_stop\ndata: {"type":"message_stop"}',
+    ].join('\n\n') + '\n\n';
+    return new Response(payload, { status: 200, headers: { 'content-type': 'text/event-stream' } });
+  };
+  const origFetch = globalThis.fetch;
+  globalThis.fetch = fetchImpl;
+  try {
+    const p = createAnthropicProvider({ ANTHROPIC_API_KEY: 'test-key' });
+    const stream = await p.stream({
+      system: 'Base system.',
+      systemStatic: 'Base static.',
+      systemDynamic: 'Base dynamic.',
+      web: true,
+      webInstructions: webInstructions(false),
+      messages: [{ role: 'user', content: 'Hi' }],
+    });
+    const out = await new Response(stream).text();
+    assert.equal(out, 'Clean answer.');
+    assert.equal(seenBodies.length, 2);
+    assert.match(JSON.stringify(seenBodies[0].system), /You MUST run web_search/);
+    assert.doesNotMatch(JSON.stringify(seenBodies[1].system), /web_search/);
+  } finally {
+    globalThis.fetch = origFetch;
+    _resetWeb();
+  }
+});
+
