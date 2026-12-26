@@ -16,7 +16,11 @@ import {
   wrapPdfLines,
   cleanSectionLabel,
   isDuplicateNoteText,
+  extractLessonEntities,
+  pageSentencesForAI,
+  readBookTopicPick,
 } from '../frontend/js/tested-notes.js';
+import { buildBookPickRequest } from '../ai/tasks/tools.js';
 
 test('findPhrase matches full First Aid sentences across PDF ligatures, Greek letters, soft hyphens, and arrows', () => {
   const pdfText =
@@ -218,6 +222,49 @@ test('cleanSectionLabel strips raw First Aid running-header artifacts and isDupl
     true
   );
   assert.equal(isDuplicateNoteText('B. MHC class I', 'TAP1 transports peptides into the ER lumen.'), false);
+});
+
+test('conceptual AI mapping: entity extraction, synonym-safe sentences, topicPage addenda, and conceptual prompt', async () => {
+  // 1. Canonical medical entities extracted from lesson even when vignette used roundabout wording
+  const entities = extractLessonEntities('**Clinical pearl** **Rituximab** (anti-CD20) depletes B cells, while **Abatacept** blocks **CD80/CD86**.');
+  assert.ok(entities.includes('Rituximab'));
+  assert.ok(entities.includes('Abatacept'));
+  assert.ok(!entities.includes('Clinical pearl'), 'meta headings must be excluded');
+
+  // 2. pageSentencesForAI still surfaces substantive First Aid facts even with ZERO literal word overlap
+  const faPage = 'Bare lymphocyte syndrome Type I: TAP mutation causes impaired MHC class I expression and decreased CD8+ T cells. Autosomal recessive immunodeficiency.';
+  const sentences = pageSentencesForAI(faPage, ['cytotoxic', 'endoplasmic', 'reticulum'], 4);
+  assert.ok(sentences.length >= 1, 'must surface First Aid sentences for AI conceptual reading even with 0 exact word matches');
+  assert.match(sentences[0], /TAP mutation/);
+
+  // 3. readBookTopicPick validates 0-based index and printed label
+  const pages = [{ label: '690', sentences: ['Omalizumab binds IgE.'] }];
+  assert.deepEqual(readBookTopicPick({ topicPage: 0, why: 'Same asthma biologics section' }, pages), { page: 0, why: 'Same asthma biologics section' });
+  assert.deepEqual(readBookTopicPick({ topicPage: '690', why: 'Label match' }, pages), { page: 0, why: 'Label match' });
+  assert.equal(readBookTopicPick({ topicPage: null }, pages), null);
+
+  // 4. buildBookPickRequest explicitly instructs conceptual equivalence & topicPage while keeping maxTokens=160
+  const req = buildBookPickRequest({
+    stem: 'A 65-year-old woman receives CTLA4-Ig fusion protein for rheumatoid arthritis.',
+    concept: 'Peripheral tolerance',
+    answer: 'D. Peripheral tolerance',
+    response: 'Abatacept blocks CD80/86 costimulation, driving mature autoreactive T cells into anergy.',
+    pages: [{ label: '112', section: 'Immunology — Tolerance', sentences: ['Abatacept (CTLA4-Ig) blocks B7 on APCs to prevent T-cell activation.'] }],
+  });
+  assert.equal(req.maxTokens, 160);
+  assert.match(req.system, /MEDICAL CONCEPT AND MECHANISM/i);
+  assert.match(req.system, /topicPage/);
+  assert.match(req.messages[0].content, /Key mechanism: Abatacept/);
+
+  // 5. mapQAPairToDoc respects AI explicit rejection ({ page: null, topicPage: null })
+  const doc = { id: 'fa27', title: 'First Aid 2027', status: 'ready', pageCount: 865, pageOffset: 24 };
+  const rejected = await mapQAPairToDoc({
+    pair: { chatId: 'c1', msgId: 'm1', stem: 'Unrelated clinical scenario with novel enzyme X.', text: 'Novel enzyme X explanation.', concept: 'Novel enzyme', answer: 'Novel enzyme', conceptPages: [], at: 1 },
+    doc,
+    searchFn: async () => [{ chunk: { docId: 'fa27', page: 200, text: 'Some unrelated First Aid biochemistry pathway with novel enzyme mention.' } }],
+    verifyFn: async () => ({ page: null, sentence: null, topicPage: null, why: '' }),
+  });
+  assert.equal(rejected, null, 'must respect AI rejecting unrelated pages when both page and topicPage are null');
 });
 
 test('isFirstAidDoc and preferredFirstAidDoc match underscore First Aid 2027 titles and prefer 2027 over 2026', () => {

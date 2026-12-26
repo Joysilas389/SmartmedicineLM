@@ -168,6 +168,19 @@ export function readBookPick(obj, pages) {
   return { page: pi, sentence: si, why: String(obj.why || '').slice(0, 200) };
 }
 
+/** Validates the AI's topicPage choice when no single sentence states the fact verbatim → { page, why } or null. */
+export function readBookTopicPick(obj, pages) {
+  if (obj?.topicPage == null) return null;
+  let pi = Number(obj.topicPage);
+  if (!Number.isInteger(pi) || !pages[pi]) {
+    const byLabel = pages.findIndex((p) => p?.label != null && String(p.label) === String(obj.topicPage));
+    if (byLabel < 0) return null;
+    pi = byLabel;
+  }
+  if (!pages[pi]) return null;
+  return { page: pi, why: String(obj.why || '').slice(0, 200) };
+}
+
 /** The 📖 quotes the lesson wrote: [{ book, page (printed), phrase }]. */
 export function bookQuotes(answer = '') {
   return [...String(answer).matchAll(/📖\s*\*\*Your book,\s*(.+?)\s+p\.\s*(\d+):\*\*\s*["“]([^"”]{6,360})["”]/g)].map((m) => ({ book: m[1].trim(), page: Number(m[2]), phrase: m[3].trim() }));
@@ -404,6 +417,47 @@ function queryTermsFrom(concept, answer, stem = '') {
   return out;
 }
 
+/**
+ * Extracts canonical medical entities bolded inside the AI's explanation (e.g. **Abatacept**,
+ * **Bare lymphocyte syndrome**, **Rituximab**, **DiGeorge syndrome**) so conceptual synonyms
+ * and eponyms not present in the raw vignette still surface the exact First Aid page.
+ */
+export function extractLessonEntities(text = '', max = 10) {
+  const out = [];
+  const seen = new Set();
+  for (const m of String(text || '').matchAll(/\*\*([^*\n]{3,60})\*\*/g)) {
+    const raw = m[1].replace(/^[A-H][.)]\s*/, '').replace(/[:—–-]\s*$/, '').trim();
+    if (!raw || raw.length < 3 || META_HEADING_RE.test(raw)) continue;
+    const key = fold(raw);
+    if (!key || STOP_WORDS.has(key) || seen.has(key)) continue;
+    seen.add(key);
+    out.push(raw);
+    if (out.length >= max) break;
+  }
+  return out;
+}
+
+/**
+ * Selects up to `max` candidate sentences from a First Aid page for AI conceptual evaluation.
+ * Prioritizes sentences matching conceptual terms, then pads with the page's substantive medical
+ * sentences so semantically matched pages with different wording/synonyms are never hidden from AI.
+ */
+export function pageSentencesForAI(chunkText = '', terms = [], max = 6) {
+  const ranked = topSentences(chunkText, terms, max);
+  if (ranked.length >= max) return ranked;
+  const seen = new Set(ranked.map((s) => fold(s)));
+  const out = [...ranked];
+  for (const s of splitFacts(chunkText)) {
+    if (s.length < 32 || s.length > 340) continue;
+    const k = fold(s);
+    if (seen.has(k)) continue;
+    seen.add(k);
+    out.push(s);
+    if (out.length >= max) break;
+  }
+  return out;
+}
+
 /** Extracts a concise high-yield answer explanation (for facts not printed verbatim in First Aid). */
 export function extractResponseSummary(text = '') {
   const s = String(text || '');
@@ -543,13 +597,26 @@ export async function mapQAPairToDoc({ pair, doc, searchFn, verifyFn }) {
     }
   }
 
-  // 3. Medical-concept retrieval inside real content pages of `doc.id`
+  // 3. Conceptual + semantic retrieval inside real content pages of `doc.id`.
+  // Combine (a) concept + answer + lesson mechanism summary (which translates indirect vignette clues
+  // into canonical First Aid terminology like "CTLA4-Ig" -> "abatacept / anergy") and (b) bolded
+  // clinical entities from the lesson, so synonym/eponym/paraphrase pages are always surfaced.
   if (typeof searchFn !== 'function') return null;
-  const coreTerms = queryTermsFrom(pair.concept, pair.answer);
-  const terms = coreTerms.length >= 3 ? coreTerms : queryTermsFrom(pair.concept, pair.answer, pair.stem);
+  const lessonEntities = extractLessonEntities(pair.text || '');
+  const coreTerms = queryTermsFrom(pair.concept, pair.answer, `${response} ${lessonEntities.join(' ')}`);
+  const terms = coreTerms.length >= 3 ? coreTerms : queryTermsFrom(pair.concept, pair.answer, `${response} ${pair.stem}`);
   if (terms.length < 2) return null;
-  const query = [pair.concept, pair.answer, ...terms.slice(0, 6)].filter(Boolean).join(' ').slice(0, 260);
-  const rawHits = await searchFn(query, { docIds: [doc.id], k: 8, minCoverage: 0.25, strict: false }).catch(() => []);
+
+  const primaryQuery = [pair.concept, pair.answer, response.slice(0, 140)].filter(Boolean).join(' ').slice(0, 300);
+  const entityQuery = [pair.concept, ...lessonEntities.slice(0, 8)].filter(Boolean).join(' ').slice(0, 220);
+
+  const [hitsA, hitsB] = await Promise.all([
+    searchFn(primaryQuery, { docIds: [doc.id], k: 8, minCoverage: 0.2, strict: false }).catch(() => []),
+    entityQuery && entityQuery !== primaryQuery
+      ? searchFn(entityQuery, { docIds: [doc.id], k: 6, minCoverage: 0.2, strict: false }).catch(() => [])
+      : Promise.resolve([]),
+  ]);
+  const rawHits = [...hitsA, ...hitsB];
 
   const candidates = [];
   const seenPages = new Set();
@@ -559,24 +626,25 @@ export async function mapQAPairToDoc({ pair, doc, searchFn, verifyFn }) {
     if (!page || !chunkText || seenPages.has(page)) continue;
     if (!isFirstAidContentPage(doc, page, chunkText)) continue;
     seenPages.add(page);
-    const sentences = topSentences(chunkText, terms, 4);
+    const sentences = pageSentencesForAI(chunkText, terms, 6);
     const foldedPage = fold(chunkText);
     const coreHits = (coreTerms.length ? coreTerms : terms).filter((t) => foldedPage.includes(fold(t))).length;
-    if (!sentences.length && coreHits < 2) continue;
+    if (!sentences.length) continue;
     const printed = Number(doc.pageOffset) ? page - Number(doc.pageOffset) : page;
     candidates.push({
       page,
       label: String(printed >= 1 ? printed : page),
-      section: h.chunk.section || '',
+      section: cleanSectionLabel(h.chunk.section || ''),
       sentences,
       coreHits,
       chunkText,
     });
-    if (candidates.length >= 4) break;
+    if (candidates.length >= 5) break;
   }
   if (!candidates.length) return null;
 
-  // 4. AI verification (bookpick): confirms the exact First Aid explanation sentence for this concept
+  // 4. AI conceptual verification (bookpick): reads candidate First Aid sentences with full clinical
+  // understanding (synonyms, eponyms, mechanism paraphrases) to pick the exact sentence OR topicPage addendum.
   if (typeof verifyFn === 'function') {
     const aiPages = candidates.filter((c) => c.sentences.length > 0);
     if (aiPages.length) {
@@ -585,7 +653,8 @@ export async function mapQAPairToDoc({ pair, doc, searchFn, verifyFn }) {
           stem: pair.stem,
           concept: pair.concept || pair.answer || terms.slice(0, 4).join(' '),
           answer: pair.answer || '',
-          pages: aiPages.map((p) => ({ label: p.label, sentences: p.sentences })),
+          response,
+          pages: aiPages.map((p) => ({ label: p.label, section: p.section, sentences: p.sentences })),
         });
         const pick = readBookPick(reply, aiPages);
         if (pick) {
@@ -599,9 +668,22 @@ export async function mapQAPairToDoc({ pair, doc, searchFn, verifyFn }) {
             test: { ...baseTest, why: pick.why || baseTest.why },
           };
         }
-        // AI did not pick one verbatim sentence: if a single sentence on the best content page
-        // still carries >= 3 distinct answer terms (e.g. TAP + MHC + CD8 on Bare Lymphocyte Syndrome),
-        // highlight it directly; otherwise attach as a topic-page addendum.
+        // AI explicitly identified a matching topic page for an addendum (fact not printed verbatim in First Aid)
+        const topicPick = readBookTopicPick(reply, aiPages);
+        if (topicPick) {
+          const chosen = aiPages[topicPick.page];
+          return {
+            docId: doc.id,
+            page: chosen.page,
+            phrase: '',
+            kind: 'addendum',
+            section: chosen.section,
+            test: { ...baseTest, why: topicPick.why || 'Not stated verbatim in First Aid — added to matching topic page.' },
+          };
+        }
+        // If AI returned an explicit null for BOTH page and topicPage, respect it unless a single sentence
+        // strongly carries >= 3 distinct answer terms (or legacy mock without topicPage key).
+        const hasTopicKey = reply && Object.prototype.hasOwnProperty.call(reply, 'topicPage');
         const bestTopic = candidates.sort((a, b) => b.coreHits - a.coreHits)[0];
         if (bestTopic && bestTopic.coreHits >= 2) {
           const ansTerms = queryTermsFrom('', pair.answer);
@@ -619,14 +701,16 @@ export async function mapQAPairToDoc({ pair, doc, searchFn, verifyFn }) {
               test: baseTest,
             };
           }
-          return {
-            docId: doc.id,
-            page: bestTopic.page,
-            phrase: '',
-            kind: 'addendum',
-            section: bestTopic.section,
-            test: { ...baseTest, why: 'Not stated verbatim in First Aid — added to matching topic page.' },
-          };
+          if (!hasTopicKey) {
+            return {
+              docId: doc.id,
+              page: bestTopic.page,
+              phrase: '',
+              kind: 'addendum',
+              section: bestTopic.section,
+              test: { ...baseTest, why: 'Not stated verbatim in First Aid — added to matching topic page.' },
+            };
+          }
         }
         return null;
       } catch (err) {
