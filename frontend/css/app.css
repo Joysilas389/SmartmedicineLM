@@ -5316,3 +5316,11 @@ body.chat-focus .thread { padding-bottom: 80px; }
 .mk-mix, .mk-note { margin: 6px 0 0; opacity: .85; }
 .rq-review-no { margin-left: auto; opacity: .7; font-weight: 500; }
 .rq-next-due { display: block; width: 100%; margin-top: 10px; border: 0; border-radius: 10px; padding: 10px; background: #6d28d9; color: #fff; font-weight: 700; min-height: 44px; }
+
+/* Weakness map: one tidy row per topic (no pill stretched into an oval). Long names stop after two
+   lines; the full name shows on hover and on the topic page. Phones get one column so names fit. */
+.wm-body { flex-direction: column; flex-wrap: nowrap; gap: 6px; }
+.concept-chip.wm-item { display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%; min-width: 0; border-radius: 10px; padding: 7px 10px; line-height: 1.3; }
+.wm-item .wm-name { min-width: 0; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
+.wm-item small { flex: 0 0 auto; }
+@media (max-width: 640px) { .weak-map { grid-template-columns: 1fr; } }
