@@ -36,6 +36,8 @@ export function startSession(goal) {
   data.active = { id: `ts_${Date.now().toString(36)}`, goal: Math.max(1, Math.min(300, Math.round(goal) || 100)), startedAt: Date.now(), items: [] };
   write(data);
   renderTutorBar();
+  // The question already open on screen counts too, if it came just before the session started.
+  try { document.dispatchEvent(new CustomEvent('tutor:started')); } catch { /* not in a browser */ }
   return data.active;
 }
 

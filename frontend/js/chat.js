@@ -75,6 +75,27 @@ export function currentChat() {
 /** A pasted exam question (a long stem that asks for one answer): the same rule as the server. */
 const isPastedQuestion = isPastedVignette;
 
+/** A tutor session started right after a question was pasted: that question becomes number 1. */
+async function countOpenQuestion() {
+  const chat = currentChat();
+  if (!chat) return;
+  const msgs = (await db.byIndex('messages', 'chatId', chat.id)).sort((a, b) => a.createdAt - b.createdAt);
+  const users = msgs.filter((m) => m.role === 'user');
+  const last = users[users.length - 1];
+  if (!last || last.tutorN || Date.now() - last.createdAt > 3 * 3600e3 || !isPastedQuestion(last.content || '')) return;
+  const tutor = activeSession();
+  if (!tutor) return;
+  last.tutorN = addQuestion({ chatId: chat.id, userId: last.id });
+  last.tutorGoal = tutor.goal;
+  await db.put('messages', last);
+  const ai = msgs.find((m) => m.role === 'assistant' && m.createdAt >= last.createdAt);
+  if (ai) {
+    ai.tutorN = last.tutorN;
+    await db.put('messages', ai);
+    setLesson(last.tutorN, ai.id);
+  }
+}
+
 export function initChat() {
   initTutor();
   Object.assign(els, {
@@ -91,6 +112,7 @@ export function initChat() {
     mic: $('#micBtn'),
     drop: $('#dropOverlay'),
   });
+  document.addEventListener('tutor:started', () => countOpenQuestion().catch(() => {}));
   // Keep the conversation from sliding sideways (a scrollIntoView or a stray wide element can nudge it).
   els.thread?.addEventListener('scroll', () => { if (els.thread.scrollLeft) els.thread.scrollLeft = 0; }, { passive: true });
 
