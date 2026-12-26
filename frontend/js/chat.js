@@ -1,4 +1,4 @@
-import { bookQuotes, bestSentence, recordTested, topSentences, readBookPick, isFirstAidDoc, mapQAPairToDoc, extractAnswerFromLesson, extractConceptFromLesson } from './tested-notes.js';
+import { bookQuotes, bestSentence, recordTested, topSentences, readBookPick, isFirstAidDoc, mapQAPairToDoc, extractAnswerFromLesson, extractConceptFromLesson, extractResponseSummary } from './tested-notes.js';
 import { generateJson } from './ai-tasks.js';
 import { logMistake, noteAnswer } from './mistakes.js';
 import { isPastedVignette } from './vignette-rule.js';
@@ -1707,12 +1707,14 @@ async function linkToBook(aiMsg, text, chat) {
   const topPage = aiMsg.conceptPages?.[0];
   const answer = extractAnswerFromLesson(text);
   const concept = extractConceptFromLesson(text, aiMsg.conceptName || '');
+  const response = extractResponseSummary(text);
   const test = {
     chatId: chat.id,
     msgId: aiMsg.id,
     concept,
     answer,
     why: topPage?.why || '',
+    response,
     stem: stem.slice(0, 1600),
     at: aiMsg.createdAt || Date.now(),
   };
@@ -1734,11 +1736,12 @@ async function linkToBook(aiMsg, text, chat) {
   }
   for (const m of marks) await recordTested({ ...m, test });
 
-  // Guarantee incremental continuation onto First Aid (e.g. First Aid 2027) for every new question
+  // Guarantee incremental continuation onto First Aid (e.g. First Aid 2027) for every new question —
+  // highlighting verbatim matches, or adding an "Added to First Aid" note to the matching topic page if not in First Aid.
   const faDoc = state.documents.find((d) => d.status === 'ready' && isFirstAidDoc(d));
   if (faDoc && !marks.some((m) => m.docId === faDoc.id)) {
     const mapped = await mapQAPairToDoc({
-      pair: { chatId: chat.id, msgId: aiMsg.id, stem: test.stem, text, concept, answer, conceptPages: aiMsg.conceptPages || [], at: test.at },
+      pair: { chatId: chat.id, msgId: aiMsg.id, stem: test.stem, text, concept, answer, response, conceptPages: aiMsg.conceptPages || [], at: test.at },
       doc: faDoc,
       searchFn: search,
     });

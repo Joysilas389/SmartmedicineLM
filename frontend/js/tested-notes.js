@@ -5,6 +5,7 @@
  * Notes live in the existing highlights store (they sync with the learner's other highlights).
  */
 import { db } from './store.js';
+import { loadPdfLib } from './lazy-lib.js';
 
 const GREEK = { α: 'alpha', β: 'beta', γ: 'gamma', δ: 'delta', κ: 'kappa', μ: 'mu', τ: 'tau', ε: 'epsilon', λ: 'lambda', σ: 'sigma', ω: 'omega' };
 const LIGATURES = { '\uFB00': 'ff', '\uFB01': 'fi', '\uFB02': 'fl', '\uFB03': 'ffi', '\uFB04': 'ffl' };
@@ -172,47 +173,86 @@ export function bookQuotes(answer = '') {
   return [...String(answer).matchAll(/📖\s*\*\*Your book,\s*(.+?)\s+p\.\s*(\d+):\*\*\s*["“]([^"”]{6,360})["”]/g)].map((m) => ({ book: m[1].trim(), page: Number(m[2]), phrase: m[3].trim() }));
 }
 
-/** Saves (or adds to) the permanent highlight + "tested here" USMLE vignette note on a PDF page. */
-export async function recordTested({ docId, page, phrase, test }) {
-  if (!docId || !page || !phrase) return;
+/**
+ * Saves (or adds to) a permanent First Aid mapping on a PDF page:
+ * - kind === 'highlight': full-sentence permanent highlight + USMLE vignette note
+ * - kind === 'addendum': question/answer NOT verbatim in First Aid, added to the matching topic page/section
+ */
+export async function recordTested({ docId, page, phrase = '', kind = 'highlight', section = '', test }) {
+  if (!docId || !page) return;
+  const cleanPhrase = String(phrase || '').replace(/\s+/g, ' ').trim();
+  const isAddendum = kind === 'addendum' || !cleanPhrase;
   const target = `pdf:${docId}:${page}`;
-  const cleanPhrase = String(phrase).replace(/\s+/g, ' ').trim();
   const cleanTest = {
     chatId: test?.chatId || '',
     msgId: test?.msgId || '',
     concept: String(test?.concept || '').slice(0, 140),
     answer: String(test?.answer || '').slice(0, 260),
     why: String(test?.why || '').slice(0, 240),
+    response: String(test?.response || '').replace(/\s+/g, ' ').trim().slice(0, 480),
     stem: String(test?.stem || '').replace(/\s+/g, ' ').trim().slice(0, 1600),
     at: test?.at || Date.now(),
   };
   const all = await db.byIndex('highlights', 'target', target);
-  const qNorm = normalizeQuery(cleanPhrase, true);
-  const existing = all.find((h) => {
-    const hNorm = normalizeQuery(h.phrase || h.text, true);
-    return hNorm && qNorm && (hNorm === qNorm || (hNorm.length >= 20 && qNorm.includes(hNorm)) || (qNorm.length >= 20 && hNorm.includes(qNorm)));
-  });
+  let existing = null;
+  if (isAddendum) {
+    existing = all.find(
+      (h) =>
+        (h.kind === 'addendum' || !h.phrase) &&
+        ((cleanTest.msgId && (h.tested || []).some((t) => t.msgId === cleanTest.msgId)) ||
+          (cleanTest.concept && norm(h.concept || h.tested?.[0]?.concept) === norm(cleanTest.concept)))
+    );
+  } else {
+    const qNorm = normalizeQuery(cleanPhrase, true);
+    existing = all.find((h) => {
+      const hNorm = normalizeQuery(h.phrase || h.text, true);
+      return hNorm && qNorm && (hNorm === qNorm || (hNorm.length >= 20 && qNorm.includes(hNorm)) || (qNorm.length >= 20 && hNorm.includes(qNorm)));
+    });
+  }
   if (existing) {
-    // If the new phrase is a fuller sentence containing the older shorter quote, upgrade it and force re-match.
-    if (cleanPhrase.length > String(existing.phrase || '').length + 8) {
+    if (!isAddendum && cleanPhrase.length > String(existing.phrase || '').length + 8) {
       existing.phrase = cleanPhrase;
       existing.text = cleanPhrase.slice(0, 400);
       existing.start = null;
       existing.end = null;
     }
+    if (section && !existing.section) existing.section = String(section).slice(0, 120);
     existing.tested = [...(existing.tested || []).filter((t) => t.msgId !== cleanTest.msgId), cleanTest].slice(-8);
     await db.put('highlights', existing);
     return existing;
   }
-  const h = { id: `hl_${Math.random().toString(36).slice(2, 10)}`, target, phrase: cleanPhrase, text: cleanPhrase.slice(0, 400), start: null, end: null, color: 'yellow', tested: [cleanTest], createdAt: Date.now() };
+  const h = {
+    id: `hl_${Math.random().toString(36).slice(2, 10)}`,
+    target,
+    kind: isAddendum ? 'addendum' : 'highlight',
+    section: String(section || '').slice(0, 120),
+    concept: cleanTest.concept,
+    phrase: isAddendum ? '' : cleanPhrase,
+    text: (isAddendum ? cleanTest.answer || cleanTest.concept : cleanPhrase).slice(0, 400),
+    start: null,
+    end: null,
+    color: isAddendum ? 'green' : 'yellow',
+    tested: [cleanTest],
+    createdAt: Date.now(),
+  };
   await db.put('highlights', h);
   return h;
 }
 
-/** Notes tested on a page, newest first. */
+/** Notes tested or added on a page, newest first. */
 export async function testedOnPage(docId, page) {
   const list = await db.byIndex('highlights', 'target', `pdf:${docId}:${page}`);
-  return list.flatMap((h) => (h.tested || []).map((t) => ({ ...t, hlId: h.id, phrase: h.phrase || h.text }))).sort((a, b) => (b.at || 0) - (a.at || 0));
+  return list
+    .flatMap((h) =>
+      (h.tested || []).map((t) => ({
+        ...t,
+        hlId: h.id,
+        kind: h.kind || (h.phrase ? 'highlight' : 'addendum'),
+        section: h.section || '',
+        phrase: h.phrase || '',
+      }))
+    )
+    .sort((a, b) => (b.at || 0) - (a.at || 0));
 }
 
 /** Sorted list of PDF page numbers in `docId` that have at least one mapped USMLE vignette. */
@@ -294,6 +334,29 @@ function queryTermsFrom(concept, answer, stem) {
   return out;
 }
 
+/** Extracts a concise high-yield answer explanation (for facts not printed verbatim in First Aid). */
+export function extractResponseSummary(text = '') {
+  const s = String(text || '');
+  const bottom = s.match(/\[!BOTTOMLINE\][^\n]*\n((?:>\s*[^\n]+\n?)+)/i);
+  if (bottom) {
+    return bottom[1].replace(/^>\s*/gm, '').replace(/\*\*/g, '').replace(/\s+/g, ' ').trim().slice(0, 440);
+  }
+  const hy = s.match(/\[!(?:HIGHYIELD|STEP1|REMEMBER)\][^\n]*\n((?:>\s*[^\n]+\n?)+)/i);
+  if (hy) {
+    return hy[1].replace(/^>\s*/gm, '').replace(/\*\*/g, '').replace(/\s+/g, ' ').trim().slice(0, 440);
+  }
+  const ansBlock = s.match(/\[!ANSWER\][^\n]*\n((?:>\s*[^\n]+\n?)+)/i);
+  if (ansBlock) {
+    return ansBlock[1].replace(/^>\s*/gm, '').replace(/\*\*/g, '').replace(/\s+/g, ' ').trim().slice(0, 440);
+  }
+  const paras = s
+    .replace(/```[\s\S]*?```/g, '')
+    .split(/\n{2,}/)
+    .map((p) => p.replace(/^[#>*\-\s]+/, '').replace(/\*\*/g, '').replace(/\s+/g, ' ').trim())
+    .filter((p) => p.length >= 40 && !/^\[!/.test(p));
+  return (paras[0] || '').slice(0, 440);
+}
+
 /**
  * Pure extractor: pairs every substantive past assistant lesson with the user question that asked it,
  * sorted chronologically so backfill mapping can resume cleanly from where it stopped.
@@ -326,6 +389,7 @@ export function extractPastQAPairs(messages = []) {
         text,
         concept: extractConceptFromLesson(text, m.conceptName || m.concept || ''),
         answer: extractAnswerFromLesson(text),
+        response: extractResponseSummary(text),
         conceptPages: Array.isArray(m.conceptPages) ? m.conceptPages : [],
         at: m.createdAt || Date.now(),
       });
@@ -335,17 +399,23 @@ export function extractPastQAPairs(messages = []) {
 }
 
 /**
- * Maps a single Q&A pair onto a specific document (e.g. First Aid 2027) using existing book quotes,
- * saved conceptPages, or local retrieval against `doc.id`. Returns { docId, page, phrase, test } or null.
+ * Maps a single Q&A pair onto a specific document (e.g. First Aid 2027):
+ *   1. Direct 📖 quote in the lesson → 'highlight'
+ *   2. Saved conceptPage for this doc → 'highlight'
+ *   3. Local retrieval: if the First Aid page states the answer fact → 'highlight' (full sentence)
+ *   4. If the exact answer is NOT in First Aid, finds the matching topic/section page in First Aid
+ *      and attaches an 'addendum' ("Added to First Aid · Not in text") card with the answer & response!
  */
 export async function mapQAPairToDoc({ pair, doc, searchFn }) {
   if (!pair || !doc?.id) return null;
+  const response = pair.response || extractResponseSummary(pair.text || '');
   const baseTest = {
     chatId: pair.chatId,
     msgId: pair.msgId,
     concept: pair.concept || '',
     answer: pair.answer || '',
     why: '',
+    response,
     stem: pair.stem,
     at: pair.at || Date.now(),
   };
@@ -356,7 +426,7 @@ export async function mapQAPairToDoc({ pair, doc, searchFn }) {
   );
   if (quote && quote.page > 0) {
     const pdfPage = quote.page + (Number(doc.pageOffset) || 0);
-    return { docId: doc.id, page: pdfPage, phrase: quote.phrase, test: baseTest };
+    return { docId: doc.id, page: pdfPage, phrase: quote.phrase, kind: 'highlight', test: baseTest };
   }
 
   // 2. Previously chosen conceptPage already pointing at this document
@@ -369,6 +439,8 @@ export async function mapQAPairToDoc({ pair, doc, searchFn }) {
         docId: doc.id,
         page: savedPage.page,
         phrase,
+        kind: 'highlight',
+        section: savedPage.section || '',
         test: { ...baseTest, why: savedPage.why || '' },
       };
     }
@@ -378,6 +450,7 @@ export async function mapQAPairToDoc({ pair, doc, searchFn }) {
   if (typeof searchFn !== 'function') return null;
   const terms = queryTermsFrom(pair.concept, pair.answer, pair.stem);
   if (!terms.length) return null;
+  const answerTerms = queryTermsFrom('', pair.answer, '').slice(0, 6);
   const query = [pair.concept, pair.answer, ...terms.slice(0, 10)].filter(Boolean).join(' ').slice(0, 320);
   const hits = await searchFn(query, { docIds: [doc.id], k: 4, minCoverage: 0.18, strict: false }).catch(() => []);
   for (const h of hits) {
@@ -385,8 +458,37 @@ export async function mapQAPairToDoc({ pair, doc, searchFn }) {
     const page = h?.chunk?.page;
     if (!page || !chunkText) continue;
     const picked = topSentences(chunkText, terms, 1)[0] || bestSentence(chunkText, terms);
-    if (picked && picked.length >= 16) {
-      return { docId: doc.id, page, phrase: picked, test: baseTest };
+    const foldedPage = fold(chunkText);
+    const answerCovered =
+      !answerTerms.length || answerTerms.some((t) => foldedPage.includes(fold(t)));
+    if (picked && picked.length >= 16 && answerCovered) {
+      return { docId: doc.id, page, phrase: picked, kind: 'highlight', section: h.chunk.section || '', test: baseTest };
+    }
+    // Page matches the topic, but the specific answer is NOT printed in First Aid → add as an addendum on this page!
+    return {
+      docId: doc.id,
+      page,
+      phrase: '',
+      kind: 'addendum',
+      section: h.chunk.section || '',
+      test: { ...baseTest, why: baseTest.why || 'Not stated verbatim in First Aid — added to matching topic page.' },
+    };
+  }
+
+  // 4. Answer not found with strict terms — locate the closest First Aid topic/section page and attach as addendum
+  const topicQuery = [pair.concept, ...queryTermsFrom(pair.concept, '', pair.stem).slice(0, 8)].filter(Boolean).join(' ').slice(0, 240);
+  if (topicQuery) {
+    const topicHits = await searchFn(topicQuery, { docIds: [doc.id], k: 3, minCoverage: 0.08, strict: false }).catch(() => []);
+    const best = topicHits.find((h) => h?.chunk?.page);
+    if (best) {
+      return {
+        docId: doc.id,
+        page: best.chunk.page,
+        phrase: '',
+        kind: 'addendum',
+        section: best.chunk.section || '',
+        test: { ...baseTest, why: baseTest.why || 'Not stated verbatim in First Aid — added to matching topic page.' },
+      };
     }
   }
   return null;
@@ -445,4 +547,230 @@ export async function backfillDocumentMappings(doc, { searchFn, onProgress } = {
     .catch(() => {});
 
   return { total: pairs.length, scanned, newlyMapped, pages };
+}
+
+/** Converts Unicode medical symbols into WinAnsi-safe ASCII for standard PDF Helvetica fonts. */
+export function sanitizePdfText(s = '') {
+  return String(s || '')
+    .replace(/[\uFB00-\uFB04]/g, (c) => LIGATURES[c] || c)
+    .replace(/[αβγδκμτελσω]/g, (c) => GREEK[c] || c)
+    .replace(/[→⇒➜]/g, '->')
+    .replace(/[←⇐]/g, '<-')
+    .replace(/[↑⇑]/g, 'up ')
+    .replace(/[↓⇓]/g, 'down ')
+    .replace(/[≥]/g, '>=')
+    .replace(/[≤]/g, '<=')
+    .replace(/[≠]/g, '!=')
+    .replace(/[±]/g, '+/-')
+    .replace(/[•▪▸■◦]/g, '-')
+    .replace(/[\u2018\u2019\u2032]/g, "'")
+    .replace(/[\u201C\u201D\u2033]/g, '"')
+    .replace(/[\u2010-\u2015\u2212]/g, '-')
+    .replace(/…/g, '...')
+    .replace(/[^\x20-\x7E\n]/g, ' ')
+    .replace(/[ \t]+/g, ' ')
+    .trim();
+}
+
+/** Word-wraps text into lines of at most `maxChars` characters for PDF side-margin cards. */
+export function wrapPdfLines(text = '', maxChars = 42, maxLines = 8) {
+  const words = sanitizePdfText(text).split(/\s+/).filter(Boolean);
+  const lines = [];
+  let cur = '';
+  for (const w of words) {
+    if (!cur) cur = w;
+    else if (cur.length + 1 + w.length <= maxChars) cur += ` ${w}`;
+    else {
+      lines.push(cur);
+      cur = w;
+      if (lines.length >= maxLines - 1) break;
+    }
+  }
+  if (cur && lines.length < maxLines) lines.push(cur);
+  if (lines.length === maxLines && words.join(' ').length > lines.join(' ').length + 4) {
+    lines[maxLines - 1] = `${lines[maxLines - 1].slice(0, Math.max(0, maxChars - 3))}...`;
+  }
+  return lines;
+}
+
+function triggerBlobDownload(blob, filename) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 4000);
+}
+
+/**
+ * Downloads a book from the learner's library so they can read it offline in Adobe/Foxit/GoodNotes:
+ * - annotated=true (default for PDFs with mapped notes): expands each mapped page's right margin
+ *   with crisp vector USMLE vignette cards & "Added to First Aid" addenda while keeping the original
+ *   First Aid page 100% vector-sharp on the left!
+ * - annotated=false (or no mapped notes / non-PDF): downloads the original file directly.
+ */
+export async function downloadDocumentFile(doc, { annotated = true, onProgress } = {}) {
+  if (!doc?.id) throw new Error('No document selected.');
+  const safeBase = (doc.title || doc.fileName || 'SmartMedicineLM-Book').replace(/[\\/:*?"<>|]+/g, '').trim() || 'SmartMedicineLM-Book';
+  const fileRec = await db.get('files', doc.id).catch(() => null);
+
+  // Non-PDF or missing original binary → download original blob or clean text/notes companion
+  if (!fileRec?.blob) {
+    const chunks = (await db.byIndex('chunks', 'docId', doc.id).catch(() => [])).sort((a, b) => (a.page || 0) - (b.page || 0));
+    const notesByPage = new Map();
+    const prefix = `pdf:${doc.id}:`;
+    for (const h of await db.getAll('highlights').catch(() => [])) {
+      if (!h?.target?.startsWith(prefix) || !h.tested?.length) continue;
+      const p = Number(h.target.slice(prefix.length));
+      if (!notesByPage.has(p)) notesByPage.set(p, []);
+      for (const t of h.tested) notesByPage.get(p).push({ ...t, kind: h.kind || (h.phrase ? 'highlight' : 'addendum'), phrase: h.phrase || '' });
+    }
+    if (!chunks.length && !notesByPage.size) {
+      throw new Error('This file is not stored on this device yet. Open it on the device where you uploaded it.');
+    }
+    const out = [`# ${doc.title}\n`];
+    const pages = [...new Set([...chunks.map((c) => c.page), ...notesByPage.keys()])].filter(Boolean).sort((a, b) => a - b);
+    for (const p of pages) {
+      const printed = doc.pageOffset ? p - doc.pageOffset : p;
+      out.push(`\n## Page ${printed >= 1 ? printed : p}\n`);
+      const text = chunks.filter((c) => c.page === p).map((c) => c.text).join('\n');
+      if (text) out.push(text);
+      for (const n of notesByPage.get(p) || []) {
+        out.push(`\n> **${n.kind === 'addendum' ? 'ADDED TO FIRST AID' : 'USMLE VIGNETTE'} — ${n.concept || 'Tested concept'}**`);
+        if (n.answer) out.push(`> Answer: ${n.answer}`);
+        if (n.phrase) out.push(`> Highlighted: "${n.phrase}"`);
+        if (n.response) out.push(`> Note: ${n.response}`);
+        if (n.stem) out.push(`> Vignette: ${n.stem}`);
+      }
+    }
+    triggerBlobDownload(new Blob([out.join('\n')], { type: 'text/markdown;charset=utf-8' }), `${safeBase} - Study Notes.md`);
+    return { mode: 'markdown', annotatedPages: notesByPage.size };
+  }
+
+  if (doc.fileType !== 'pdf' || !annotated) {
+    const ext = doc.fileName?.includes('.') ? doc.fileName.slice(doc.fileName.lastIndexOf('.')) : doc.fileType === 'pdf' ? '.pdf' : '';
+    const fname = safeBase.toLowerCase().endsWith(ext.toLowerCase()) ? safeBase : `${safeBase}${ext}`;
+    triggerBlobDownload(fileRec.blob, fname);
+    return { mode: 'original', annotatedPages: 0 };
+  }
+
+  // Collect all mapped USMLE vignettes & "Added to First Aid" addenda grouped by 1-based PDF page
+  const prefix = `pdf:${doc.id}:`;
+  const byPage = new Map();
+  for (const h of await db.getAll('highlights').catch(() => [])) {
+    if (!h?.target?.startsWith(prefix) || !h.tested?.length) continue;
+    const p = Number(h.target.slice(prefix.length));
+    if (!Number.isInteger(p) || p < 1) continue;
+    if (!byPage.has(p)) byPage.set(p, []);
+    for (const t of h.tested) {
+      byPage.get(p).push({
+        ...t,
+        kind: h.kind || (h.phrase ? 'highlight' : 'addendum'),
+        section: h.section || '',
+        phrase: h.phrase || '',
+      });
+    }
+  }
+
+  if (!byPage.size) {
+    triggerBlobDownload(fileRec.blob, `${safeBase}.pdf`);
+    return { mode: 'original', annotatedPages: 0 };
+  }
+
+  const PDFLib = await loadPdfLib();
+  const bytes = await fileRec.blob.arrayBuffer();
+  const pdfDoc = await PDFLib.PDFDocument.load(bytes, { ignoreEncryption: true });
+  const fontReg = await pdfDoc.embedFont(PDFLib.StandardFonts.Helvetica);
+  const fontBold = await pdfDoc.embedFont(PDFLib.StandardFonts.HelveticaBold);
+  const { rgb } = PDFLib;
+  const pdfPages = pdfDoc.getPages();
+  const marginW = 240;
+  const pageNums = [...byPage.keys()].filter((p) => p <= pdfPages.length).sort((a, b) => a - b);
+
+  for (let idx = 0; idx < pageNums.length; idx++) {
+    const pNum = pageNums[idx];
+    const page = pdfPages[pNum - 1];
+    const { width: origW, height: origH } = page.getSize();
+    page.setSize(origW + marginW, origH);
+
+    // Subtle warm margin background panel on the right side of the original First Aid page
+    page.drawRectangle({
+      x: origW,
+      y: 0,
+      width: marginW,
+      height: origH,
+      color: rgb(0.995, 0.985, 0.94),
+      borderColor: rgb(0.91, 0.84, 0.56),
+      borderWidth: 0.75,
+    });
+
+    let cursorY = origH - 22;
+    const xPad = origW + 10;
+    const cardW = marginW - 20;
+    const notes = byPage.get(pNum);
+
+    page.drawText(sanitizePdfText(`USMLE Margin Notes (${notes.length})`), {
+      x: xPad,
+      y: cursorY,
+      size: 9.5,
+      font: fontBold,
+      color: rgb(0.42, 0.16, 0.85),
+    });
+    cursorY -= 14;
+
+    for (let nIdx = 0; nIdx < notes.length; nIdx++) {
+      if (cursorY < 48) break;
+      const n = notes[nIdx];
+      const isAdd = n.kind === 'addendum';
+      const badge = isAdd ? 'ADDED TO FIRST AID (NOT IN TEXT)' : `TESTED HERE #${nIdx + 1}`;
+      const accent = isAdd ? rgb(0.02, 0.52, 0.36) : rgb(0.42, 0.16, 0.85);
+      const cardBg = isAdd ? rgb(0.93, 0.99, 0.96) : rgb(1, 1, 0.98);
+
+      const blocks = [];
+      if (n.concept) blocks.push({ bold: true, color: rgb(0.18, 0.13, 0.36), lines: wrapPdfLines(n.concept, 38, 2) });
+      if (n.answer) blocks.push({ bold: true, color: rgb(0.02, 0.44, 0.3), lines: wrapPdfLines(`Ans: ${n.answer}`, 40, 3) });
+      if (n.phrase) blocks.push({ bold: false, color: rgb(0.32, 0.24, 0.02), lines: wrapPdfLines(`"${n.phrase}"`, 42, 4) });
+      if (isAdd && (n.response || n.why)) blocks.push({ bold: false, color: rgb(0.08, 0.25, 0.2), lines: wrapPdfLines(n.response || n.why, 42, 5) });
+      else if (n.why) blocks.push({ bold: false, color: rgb(0.3, 0.15, 0.58), lines: wrapPdfLines(n.why, 42, 3) });
+      if (n.stem) blocks.push({ bold: false, color: rgb(0.24, 0.24, 0.3), lines: wrapPdfLines(`Q: ${n.stem}`, 44, 5) });
+
+      const lineH = 9.5;
+      const totalLines = blocks.reduce((acc, b) => acc + b.lines.length, 0);
+      const cardH = Math.min(cursorY - 12, 22 + totalLines * lineH + blocks.length * 3);
+      if (cardH < 34) break;
+
+      page.drawRectangle({
+        x: xPad,
+        y: cursorY - cardH,
+        width: cardW,
+        height: cardH,
+        color: cardBg,
+        borderColor: accent,
+        borderWidth: 0.75,
+      });
+
+      let ty = cursorY - 11;
+      page.drawText(sanitizePdfText(badge), { x: xPad + 6, y: ty, size: 6.8, font: fontBold, color: accent });
+      ty -= 11;
+
+      for (const b of blocks) {
+        for (const line of b.lines) {
+          if (ty < cursorY - cardH + 5) break;
+          page.drawText(line, { x: xPad + 6, y: ty, size: 7.4, font: b.bold ? fontBold : fontReg, color: b.color });
+          ty -= lineH;
+        }
+        ty -= 2.5;
+      }
+      cursorY -= cardH + 8;
+    }
+
+    if (typeof onProgress === 'function') onProgress({ done: idx + 1, total: pageNums.length });
+    if (idx % 8 === 7) await new Promise((r) => setTimeout(r, 0));
+  }
+
+  const outBytes = await pdfDoc.save();
+  triggerBlobDownload(new Blob([outBytes], { type: 'application/pdf' }), `${safeBase} - Annotated.pdf`);
+  return { mode: 'annotated-pdf', annotatedPages: pageNums.length };
 }

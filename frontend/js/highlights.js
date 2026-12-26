@@ -219,6 +219,7 @@ export async function enableHighlighting(root, target) {
   targets.set(root, target);
   try {
     for (const h of await load(target)) {
+      if (h.kind === 'addendum' || (h.start == null && !h.phrase)) continue;
       // A highlight saved by phrase (a tested passage) is placed on the page's text the first time
       // it is shown — and if an earlier version saved a truncated 3-4 word span, heal it to the full sentence.
       if (h.phrase && (h.start == null || (h.end - h.start) < h.phrase.length * 0.55)) {

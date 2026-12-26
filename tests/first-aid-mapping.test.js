@@ -8,6 +8,9 @@ import {
   isFirstAidDoc,
   extractPastQAPairs,
   mapQAPairToDoc,
+  extractResponseSummary,
+  sanitizePdfText,
+  wrapPdfLines,
 } from '../frontend/js/tested-notes.js';
 
 test('findPhrase matches full First Aid sentences across PDF ligatures, Greek letters, soft hyphens, and arrows', () => {
@@ -129,11 +132,56 @@ test('mapQAPairToDoc maps a past Q&A onto First Aid 2027 using local retrieval a
   assert.equal(res.test.answer, 'D. Peripheral tolerance');
 });
 
-test('viewer, highlights, library, chat, and CSS wire permanent full-sentence mapping, history backfill, HD transform, and responsive pointers', () => {
+test('mapQAPairToDoc adds not-in-First-Aid answers as topic-page addenda with full response', async () => {
+  const doc = { id: 'fa2027', title: 'First Aid for the USMLE Step 1 2027', status: 'ready', pageOffset: 24 };
+  const pair = {
+    chatId: 'c2',
+    msgId: 'a2',
+    stem: 'A 40-year-old man with severe asthma starts tezepelumab, a monoclonal antibody targeting thymic stromal lymphopoietin (TSLP).',
+    text: '> [!BOTTOMLINE]\n> Tezepelumab blocks epithelial TSLP upstream of Th2/ILC2 activation, reducing exacerbations across both eosinophilic and non-eosinophilic severe asthma.',
+    concept: 'Asthma biologics',
+    answer: 'E. Thymic stromal lymphopoietin (TSLP) blockade',
+    response: extractResponseSummary('> [!BOTTOMLINE]\n> Tezepelumab blocks epithelial TSLP upstream of Th2/ILC2 activation, reducing exacerbations across both eosinophilic and non-eosinophilic severe asthma.'),
+    conceptPages: [],
+    at: 200,
+  };
+  const fakeSearch = async (q, opts) => {
+    if (opts.minCoverage >= 0.15) return []; // Not in First Aid verbatim!
+    return [
+      {
+        chunk: {
+          docId: 'fa2027',
+          page: 690,
+          section: 'Respiratory Pharmacology — Asthma',
+          text: 'ASTHMA DRUGS • Omalizumab (anti-IgE) • Mepolizumab (anti-IL-5) • Dupilumab (anti-IL-4Rα).',
+        },
+      },
+    ];
+  };
+  const res = await mapQAPairToDoc({ pair, doc, searchFn: fakeSearch });
+  assert.ok(res);
+  assert.equal(res.kind, 'addendum');
+  assert.equal(res.page, 690);
+  assert.equal(res.section, 'Respiratory Pharmacology — Asthma');
+  assert.equal(res.phrase, '');
+  assert.match(res.test.response, /Tezepelumab blocks epithelial TSLP/);
+});
+
+test('sanitizePdfText and wrapPdfLines produce WinAnsi-safe wrapped lines for annotated PDF export', () => {
+  const clean = sanitizePdfText('IFN-γ → ↑ macrophage activation • ≥ 20 mm “induration” (deﬁcient)');
+  assert.equal(clean, 'IFN-gamma -> up macrophage activation - >= 20 mm "induration" (deficient)');
+  const lines = wrapPdfLines('This is a long USMLE margin explanation that should wrap neatly into multiple short lines inside the side panel.', 30, 3);
+  assert.equal(lines.length, 3);
+  assert.ok(lines.every((l) => l.length <= 30));
+});
+
+test('viewer, highlights, library, chat, lazy-lib, index.html, and CSS wire addenda and book downloads', () => {
   const viewerSrc = fs.readFileSync(new URL('../frontend/js/viewer.js', import.meta.url), 'utf8');
   const hlSrc = fs.readFileSync(new URL('../frontend/js/highlights.js', import.meta.url), 'utf8');
   const chatSrc = fs.readFileSync(new URL('../frontend/js/chat.js', import.meta.url), 'utf8');
   const libSrc = fs.readFileSync(new URL('../frontend/js/library.js', import.meta.url), 'utf8');
+  const lazySrc = fs.readFileSync(new URL('../frontend/js/lazy-lib.js', import.meta.url), 'utf8');
+  const htmlSrc = fs.readFileSync(new URL('../frontend/index.html', import.meta.url), 'utf8');
   const cssSrc = fs.readFileSync(new URL('../frontend/css/app.css', import.meta.url), 'utf8');
 
   assert.match(viewerSrc, /computePdfRenderMetrics/);
@@ -143,13 +191,20 @@ test('viewer, highlights, library, chat, and CSS wire permanent full-sentence ma
   assert.match(viewerSrc, /tn-mobile-jump/);
   assert.match(viewerSrc, /maybeAutoMapFirstAid/);
   assert.match(viewerSrc, /tn-mapped-bar/);
+  assert.match(viewerSrc, /downloadDocumentFile/);
+  assert.match(viewerSrc, /tn-add-badge/);
   assert.match(hlSrc, /hl-tested/);
-  assert.match(hlSrc, /h\.phrase\.length \* 0\.55/);
+  assert.match(hlSrc, /h\.kind === 'addendum'/);
   assert.match(chatSrc, /stem:\s*stem\.slice\(0,\s*1600\)/);
   assert.match(chatSrc, /isFirstAidDoc/);
+  assert.match(chatSrc, /extractResponseSummary/);
   assert.match(libSrc, /backfillDocumentMappings/);
   assert.match(libSrc, /data-doc-act="map-qa"/);
+  assert.match(libSrc, /data-doc-act="download-annotated"/);
+  assert.match(libSrc, /data-doc-act="download-original"/);
+  assert.match(lazySrc, /export async function loadPdfLib/);
+  assert.match(htmlSrc, /id="viewerDownload"/);
   assert.match(cssSrc, /\.textLayer mark\.hl\.hl-tested/);
-  assert.match(cssSrc, /\.tn-mobile-jump/);
+  assert.match(cssSrc, /\.tn-note\.is-addendum/);
   assert.match(cssSrc, /\.tn-mapped-bar/);
 });

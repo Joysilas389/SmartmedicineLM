@@ -1,4 +1,4 @@
-import { testedOnPage, testedPagesInDoc, computePdfRenderMetrics, backfillDocumentMappings, isFirstAidDoc } from './tested-notes.js';
+import { testedOnPage, testedPagesInDoc, computePdfRenderMetrics, backfillDocumentMappings, isFirstAidDoc, downloadDocumentFile } from './tested-notes.js';
 /* Document viewer (spec §10): thumbnails, navigation, zoom, search, selectable text, page actions. */
 import { examShort } from './exams.js';
 import { enableHighlighting } from './highlights.js';
@@ -29,6 +29,24 @@ export function initViewer() {
     if (!box.hidden) $('#viewerSearchInput').focus();
   });
   $('#viewerTextToggle').addEventListener('click', toggleText);
+  $('#viewerDownload')?.addEventListener('click', async () => {
+    if (!cur.doc) return;
+    const btn = $('#viewerDownload');
+    const prev = btn.innerHTML;
+    btn.disabled = true;
+    btn.innerHTML = '<span class="spinner-border spinner-border-sm" role="status"></span>';
+    try {
+      const res = await downloadDocumentFile(cur.doc, { annotated: true });
+      if (res.mode === 'annotated-pdf') toast(`Downloaded annotated PDF (${res.annotatedPages} page${res.annotatedPages === 1 ? '' : 's'} with margin notes).`, 'success', 4000);
+      else if (res.mode === 'markdown') toast('Downloaded study notes file (original PDF is on the device where you uploaded it).', 'dark', 4000);
+      else toast(`Downloaded "${cur.doc.title}".`, 'success', 3000);
+    } catch (err) {
+      toast(err?.message || 'Could not download this book.', 'danger');
+    } finally {
+      btn.disabled = false;
+      btn.innerHTML = prev;
+    }
+  });
   // Full-screen reading: the page fills the screen like any PDF reader, with pins and tested questions.
   $('#viewerFull').addEventListener('click', () => setReading(true));
   $('#readerExit').addEventListener('click', () => setReading(false));
@@ -282,16 +300,19 @@ async function showTestedNotes(sheetEl, docId, page) {
   const box = document.createElement('aside');
   box.className = 'tested-notes';
   box.setAttribute('aria-label', 'USMLE vignettes mapped to this page');
-  box.innerHTML = `<div class="tn-head"><div class="tn-title"><i class="bi bi-pin-angle-fill me-1"></i>USMLE Vignettes (${notes.length})</div>${navHtml}</div>${notes
+  box.innerHTML = `<div class="tn-head"><div class="tn-title"><i class="bi bi-pin-angle-fill me-1"></i>USMLE Notes (${notes.length})</div>${navHtml}</div>${notes
     .map((n) => {
+      const isAdd = n.kind === 'addendum' || !n.phrase;
       const num = numOf(n.hlId);
       const preview = n.stem.length > 150 ? `${n.stem.slice(0, 150)}…` : n.stem;
-      return `<article class="tn-note" data-hl="${escapeHtml(n.hlId)}">
-        <span class="tn-num" aria-hidden="true">${num}</span>
+      return `<article class="tn-note${isAdd ? ' is-addendum' : ''}" data-hl="${escapeHtml(n.hlId)}">
+        <span class="tn-num${isAdd ? ' is-addendum' : ''}" aria-hidden="true">${isAdd ? '+' : num}</span>
+        ${isAdd ? `<div class="tn-add-badge"><i class="bi bi-plus-circle-fill"></i><span>Added to First Aid${n.section ? ` · ${escapeHtml(n.section)}` : ' · Not in text'}</span></div>` : ''}
         ${n.concept ? `<div class="tn-concept">${escapeHtml(n.concept)}</div>` : ''}
         ${n.answer ? `<div class="tn-ans"><i class="bi bi-check-circle-fill"></i><span>${escapeHtml(n.answer)}</span></div>` : ''}
-        <div class="tn-phrase">“${escapeHtml(n.phrase.slice(0, 260))}${n.phrase.length > 260 ? '…' : ''}”</div>
-        ${n.why ? `<div class="tn-why"><i class="bi bi-stars"></i><span>${escapeHtml(n.why)}</span></div>` : ''}
+        ${n.phrase ? `<div class="tn-phrase">“${escapeHtml(n.phrase.slice(0, 260))}${n.phrase.length > 260 ? '…' : ''}”</div>` : ''}
+        ${isAdd && n.response ? `<div class="tn-response">${escapeHtml(n.response)}</div>` : ''}
+        ${n.why && !isAdd ? `<div class="tn-why"><i class="bi bi-stars"></i><span>${escapeHtml(n.why)}</span></div>` : ''}
         ${n.stem ? `<details class="tn-stem"><summary><span class="tn-stem-label">USMLE Vignette</span> <span class="tn-stem-preview">${escapeHtml(preview)}</span></summary><p class="tn-stem-full">${escapeHtml(n.stem)}</p></details>` : ''}
         <div class="tn-foot">
           <a class="tn-open" href="#/chat/${encodeURIComponent(n.chatId)}?msg=${encodeURIComponent(n.msgId || '')}">Open full lesson <i class="bi bi-arrow-right"></i></a>

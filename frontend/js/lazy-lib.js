@@ -7,6 +7,7 @@
 const MERMAID_URL = 'https://cdn.jsdelivr.net/npm/mermaid@10.9.1/dist/mermaid.min.js';
 const PDFJS_URL = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js';
 const PDFJS_WORKER = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+const PDFLIB_URL = 'https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/dist/pdf-lib.min.js';
 
 const pending = new Map();
 
@@ -57,4 +58,11 @@ export async function loadPdfJs() {
     window.pdfjsLib.GlobalWorkerOptions.workerSrc = PDFJS_WORKER;
   }
   return window.pdfjsLib;
+}
+
+export async function loadPdfLib() {
+  if (typeof window === 'undefined') return null;
+  if (!window.PDFLib) await loadScript(PDFLIB_URL);
+  if (!window.PDFLib) throw new Error('The PDF export engine did not load. Check your connection and try again.');
+  return window.PDFLib;
 }
