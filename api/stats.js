@@ -37,7 +37,7 @@ export default async function handler(req) {
       `SELECT count(*) FILTER (WHERE seen > now() - interval '7 days')::int AS active7,
               count(*) FILTER (WHERE seen > now() - interval '30 days')::int AS active30
          FROM (
-           SELECT u.id, GREATEST(u.last_login, to_timestamp(COALESCE(max(r.updated_at), 0) / 1000.0)) AS seen
+           SELECT u.id, GREATEST(u.last_login, to_timestamp(LEAST(COALESCE(max(r.updated_at), 0), 4102444800000) / 1000.0)) AS seen
              FROM users u LEFT JOIN sync_records r ON r.user_id = u.id AND r.updated_at > $1
             GROUP BY u.id, u.last_login
          ) s`,
@@ -55,11 +55,11 @@ export default async function handler(req) {
       `WITH days AS (SELECT generate_series((now() - interval '13 days')::date, now()::date, interval '1 day')::date AS d),
        rec AS (
          SELECT user_id, store, data->>'role' AS role,
-                to_timestamp(COALESCE(
-                  CASE WHEN (data->>'createdAt') ~ '^\d+$' THEN (data->>'createdAt')::bigint END,
-                  CASE WHEN (data->>'at') ~ '^\d+$' THEN (data->>'at')::bigint END,
+                to_timestamp(LEAST(COALESCE(
+                  CASE WHEN (data->>'createdAt') ~ '^\\d{10,14}$' THEN (data->>'createdAt')::bigint END,
+                  CASE WHEN (data->>'at') ~ '^\\d{10,14}$' THEN (data->>'at')::bigint END,
                   updated_at
-                ) / 1000.0)::date AS d
+                ), 4102444800000) / 1000.0)::date AS d
            FROM sync_records WHERE updated_at > $1 AND NOT deleted AND store IN ('messages','attempts','flashcards'))
        SELECT to_char(days.d, 'YYYY-MM-DD') AS day,
               (SELECT count(*) FROM users WHERE created_at::date = days.d)::int AS signups,
@@ -72,13 +72,13 @@ export default async function handler(req) {
     // Learners: who they are (email, as they signed up) and how much they use it, never what they wrote.
     db.query(
       `SELECT u.email, u.display_name, u.created_at, u.last_login, u.improve_opt_in,
-              to_timestamp(COALESCE(max(r.updated_at), 0) / 1000.0) AS last_sync,
+              to_timestamp(LEAST(COALESCE(max(r.updated_at), 0), 4102444800000) / 1000.0) AS last_sync,
               count(*) FILTER (WHERE r.store = 'chats' AND NOT r.deleted)::int AS chats,
               count(*) FILTER (WHERE r.store = 'attempts' AND NOT r.deleted)::int AS questions,
               count(*) FILTER (WHERE r.store = 'flashcards' AND NOT r.deleted)::int AS cards,
               count(*) FILTER (WHERE r.store = 'documents' AND NOT r.deleted)::int AS documents
          FROM users u LEFT JOIN sync_records r ON r.user_id = u.id
-        GROUP BY u.id ORDER BY GREATEST(u.last_login, to_timestamp(COALESCE(max(r.updated_at), 0) / 1000.0), u.created_at) DESC LIMIT 300`,
+        GROUP BY u.id ORDER BY GREATEST(u.last_login, to_timestamp(LEAST(COALESCE(max(r.updated_at), 0), 4102444800000) / 1000.0), u.created_at) DESC LIMIT 300`,
     ),
   ]);
   return json({

@@ -1776,16 +1776,19 @@ export function autoLabel(svg) {
  * as flat cut-outs. Moving actors are left alone (a filtered animation costs frames on phones), and
  * at most 30 shapes get it, so drawing speed is unaffected.
  */
+let depthFilterSeq = 0;
+
 function addDepth(svg, canvas) {
-  if (svg.querySelector('#sm-depth')) return;
+  if (svg.querySelector('filter[id^="sm-depth"]')) return;
   let defs = svg.querySelector('defs');
   if (!defs) {
     defs = document.createElementNS(SVG_NS, 'defs');
     svg.insertBefore(defs, svg.firstChild);
   }
+  const fid = `sm-depth-${++depthFilterSeq}`;
   // Light from the upper left: a soft specular sheen shapes each structure, plus a contact shadow.
   const f = document.createElementNS(SVG_NS, 'filter');
-  for (const [k, v] of [['id', 'sm-depth'], ['x', '-15%'], ['y', '-15%'], ['width', '130%'], ['height', '140%'], ['color-interpolation-filters', 'sRGB']]) f.setAttribute(k, v);
+  for (const [k, v] of [['id', fid], ['x', '-15%'], ['y', '-15%'], ['width', '130%'], ['height', '140%'], ['color-interpolation-filters', 'sRGB']]) f.setAttribute(k, v);
   f.innerHTML = `<feGaussianBlur in="SourceAlpha" stdDeviation="2.4" result="b"/>
     <feSpecularLighting in="b" surfaceScale="3.2" specularConstant=".6" specularExponent="16" lighting-color="#ffffff" result="s"><feDistantLight azimuth="225" elevation="42"/></feSpecularLighting>
     <feComposite in="s" in2="SourceAlpha" operator="in" result="si"/>
@@ -1803,7 +1806,7 @@ function addDepth(svg, canvas) {
       return b && b.w * b.h > 120 && b.w * b.h < canvas * 0.3;
     })
     .slice(0, 30);
-  for (const el of shapes) el.setAttribute('filter', 'url(#sm-depth)');
+  for (const el of shapes) el.setAttribute('filter', `url(#${fid})`);
 }
 
 /**
@@ -1920,13 +1923,15 @@ export function syncLabels(svg) {
   if (!svg) return 0;
   let n = 0;
   const legend = svg.closest?.('.diagram')?.querySelector('.sm-legend');
+  const escAttr = (v) => (typeof CSS !== 'undefined' && typeof CSS.escape === 'function' ? CSS.escape(v) : String(v).replace(/["\\]/g, '\\$&'));
   for (const g of svg.querySelectorAll('.sm-label[data-label-for]')) {
     const id = g.getAttribute('data-label-for');
-    const target = id ? svg.querySelector(`[id="${id.replace(/"/g, '')}"]`) : null;
+    const safeId = id ? escAttr(id) : '';
+    const target = safeId ? svg.querySelector(`[id="${safeId}"]`) : null;
     const show = Boolean(target) && isShownNow(target, svg);
     const vis = show ? 'visible' : 'hidden';
     if (g.getAttribute('visibility') !== vis) g.setAttribute('visibility', vis);
-    const row = legend?.querySelector(`[data-label-for="${id}"]`);
+    const row = safeId ? legend?.querySelector(`[data-label-for="${safeId}"]`) : null;
     if (row && row.hidden === show) row.hidden = !show;
     if (show) n++;
     const actor = target?.closest?.('[data-motion="dock"]');

@@ -42,47 +42,73 @@ export default async function handler(req) {
 
   const incoming = Array.isArray(body?.changes) ? body.changes : [];
   if (incoming.length > MAX_CHANGES) return json({ error: `Send at most ${MAX_CHANGES} changes per request.` }, 413);
+  const MAX_TS = Math.min(4102444800000, Date.now() + 86_400_000 * 2); // clamp at +2 days (max year 2100)
   const dedup = new Map();
   const rejected = [];
   for (const c of incoming) {
+    const rawTs = Number(c?.updatedAt);
+    const ts = Number.isFinite(rawTs) ? Math.round(rawTs) : 0;
     const ok =
-      c && SYNC_STORES.includes(c.store) && typeof c.id === 'string' && c.id.length > 0 && c.id.length <= 200 && Number.isFinite(c.updatedAt) && c.updatedAt > 0;
-    const size = ok && !c.deleted ? JSON.stringify(c.data ?? null).length : 0;
-    if (!ok || size > MAX_RECORD_BYTES) {
+      c &&
+      SYNC_STORES.includes(c.store) &&
+      typeof c.id === 'string' &&
+      c.id.length > 0 &&
+      c.id.length <= 200 &&
+      !c.id.includes('\u0000') &&
+      Number.isSafeInteger(ts) &&
+      ts > 0 &&
+      ts <= MAX_TS;
+    let serialized = '';
+    if (ok && !c.deleted) {
+      try {
+        serialized = JSON.stringify(c.data ?? null);
+      } catch {
+        rejected.push(c?.id ?? null);
+        continue;
+      }
+    }
+    if (!ok || serialized.length > MAX_RECORD_BYTES || serialized.includes('\\u0000') || serialized.includes('\u0000')) {
       rejected.push(c?.id ?? null);
       continue;
     }
-    const row = { store: c.store, id: c.id, data: c.deleted ? null : c.data, updated_at: Math.round(c.updatedAt), deleted: Boolean(c.deleted) };
+    const row = { store: c.store, id: c.id, data: c.deleted ? null : c.data, updated_at: ts, deleted: Boolean(c.deleted) };
     const key = `${row.store}\0${row.id}`;
     const prev = dedup.get(key);
     if (!prev || row.updated_at >= prev.updated_at) dedup.set(key, row);
   }
   const rows = [...dedup.values()];
+  const rawCursor = Number(body?.cursor);
+  const cursor = Number.isSafeInteger(rawCursor) && rawCursor >= 0 ? rawCursor : 0;
   let pushedSeqs = [];
-  if (rows.length) {
-    const written = await db.query(
-      `INSERT INTO sync_records (user_id, store, id, data, updated_at, deleted, seq)
-       SELECT $1, r.store, r.id, r.data, r.updated_at, r.deleted, nextval('sync_seq')
-       FROM jsonb_to_recordset($2::jsonb) AS r(store text, id text, data jsonb, updated_at bigint, deleted boolean)
-       ON CONFLICT (user_id, store, id) DO UPDATE
-         SET data = EXCLUDED.data, updated_at = EXCLUDED.updated_at, deleted = EXCLUDED.deleted, seq = EXCLUDED.seq
-         WHERE sync_records.updated_at < EXCLUDED.updated_at
-       RETURNING seq`,
-      [user.id, JSON.stringify(rows)]
-    );
-    pushedSeqs = written.map((r) => Number(r.seq)).filter((n) => Number.isFinite(n));
-  }
-
-  const cursor = Math.max(0, Number(body?.cursor) || 0);
-  const out = pushedSeqs.length
-    ? await db.query(
-        'SELECT store, id, data, updated_at, deleted, seq FROM sync_records WHERE user_id = $1 AND seq > $2 AND NOT (seq = ANY($3::bigint[])) ORDER BY seq LIMIT $4',
-        [user.id, cursor, pushedSeqs, PAGE]
-      )
-    : await db.query(
-        'SELECT store, id, data, updated_at, deleted, seq FROM sync_records WHERE user_id = $1 AND seq > $2 ORDER BY seq LIMIT $3',
-        [user.id, cursor, PAGE]
+  let out = [];
+  try {
+    if (rows.length) {
+      const written = await db.query(
+        `INSERT INTO sync_records (user_id, store, id, data, updated_at, deleted, seq)
+         SELECT $1, r.store, r.id, r.data, r.updated_at, r.deleted, nextval('sync_seq')
+         FROM jsonb_to_recordset($2::jsonb) AS r(store text, id text, data jsonb, updated_at bigint, deleted boolean)
+         ON CONFLICT (user_id, store, id) DO UPDATE
+           SET data = EXCLUDED.data, updated_at = EXCLUDED.updated_at, deleted = EXCLUDED.deleted, seq = EXCLUDED.seq
+           WHERE sync_records.updated_at < EXCLUDED.updated_at
+         RETURNING seq`,
+        [user.id, JSON.stringify(rows)]
       );
+      pushedSeqs = written.map((r) => Number(r.seq)).filter((n) => Number.isFinite(n));
+    }
+
+    out = pushedSeqs.length
+      ? await db.query(
+          'SELECT store, id, data, updated_at, deleted, seq FROM sync_records WHERE user_id = $1 AND seq > $2 AND NOT (seq = ANY($3::bigint[])) ORDER BY seq LIMIT $4',
+          [user.id, cursor, pushedSeqs, PAGE]
+        )
+      : await db.query(
+          'SELECT store, id, data, updated_at, deleted, seq FROM sync_records WHERE user_id = $1 AND seq > $2 ORDER BY seq LIMIT $3',
+          [user.id, cursor, PAGE]
+        );
+  } catch (err) {
+    console.error('[sync] query failed:', err);
+    return json({ error: 'Sync service temporarily unavailable. Please try again shortly.' }, 503);
+  }
   const changes = [];
   let bytes = 0;
   let last = cursor;

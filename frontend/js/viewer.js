@@ -37,10 +37,7 @@ export function initViewer() {
     if (!document.fullscreenElement && document.body.classList.contains('reading')) setReading(false);
   });
   document.addEventListener('keydown', (e) => {
-    if (!document.body.classList.contains('reading')) return;
-    if (e.key === 'Escape') setReading(false);
-    else if (e.key === 'ArrowRight' || e.key === 'PageDown') turn(1);
-    else if (e.key === 'ArrowLeft' || e.key === 'PageUp') turn(-1);
+    if (e.key === 'Escape' && document.body.classList.contains('reading')) setReading(false);
   });
   window.addEventListener('hashchange', () => {
     if (!location.hash.startsWith('#/viewer') && document.body.classList.contains('reading')) setReading(false);

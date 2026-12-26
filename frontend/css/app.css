@@ -5200,8 +5200,8 @@ html.night .rq-t-wrong, [data-bs-theme="dark"] .rq-t-wrong { color: #fda4af; }
 .understood-bar button { border-radius: 999px; padding: 6px 14px; min-height: 40px; border: 1px solid var(--sm-rule); background: var(--sm-paper); color: inherit; font-weight: 600; }
 .understood-bar button.ub-yes { border-color: #15803d; color: #15803d; }
 .understood-bar button.ub-no { border-color: #b45309; color: #b45309; }
-html.night .understood-bar button.ub-yes { color: #86efac; border-color: #86efac; }
-html.night .understood-bar button.ub-no { color: #fcd34d; border-color: #fcd34d; }
+[data-bs-theme="dark"] .understood-bar button.ub-yes, html.night .understood-bar button.ub-yes { color: #86efac; border-color: #86efac; }
+[data-bs-theme="dark"] .understood-bar button.ub-no, html.night .understood-bar button.ub-no { color: #fcd34d; border-color: #fcd34d; }
 .understood-bar.done { background: transparent; border-style: dashed; font-weight: 500; }
 .rq-fb .rq-t-right { color: #15803d; }
 .rq-fb .rq-t-wrong { color: #be123c; }
@@ -5227,7 +5227,7 @@ html.night .understood-bar button.ub-no { color: #fcd34d; border-color: #fcd34d;
 .tutor-pick button, .tutor-pick input { border: 1px solid var(--sm-rule); background: var(--sm-paper); color: inherit; border-radius: 10px; padding: 6px 12px; min-height: 40px; }
 .tutor-pick input { width: 84px; }
 .tutor-q { font-size: .78rem; font-weight: 700; color: #6d28d9; margin-bottom: 4px; text-align: right; }
-html.night .tutor-q { color: #c4b5fd; }
+[data-bs-theme="dark"] .tutor-q, html.night .tutor-q { color: #c4b5fd; }
 .tutor-full { margin: 8px 0 0; border: 1px solid var(--sm-rule); background: transparent; color: inherit; border-radius: 999px; padding: 6px 14px; font-size: .86rem; min-height: 40px; }
 .tutor-break { margin: 12px 0 4px; padding: 12px 14px; border-radius: 12px; background: #e0f2fe; color: #0c4a6e; font-size: .9rem; }
 .tutor-break.done { background: #dcfce7; color: #14532d; }
@@ -5236,21 +5236,22 @@ html.night .tutor-q { color: #c4b5fd; }
 .tutor-timer { display: block; font-weight: 700; margin-top: 6px; }
 .tutor-panel { position: fixed; inset: 0; z-index: 2000; background: rgba(10, 8, 30, .45); display: flex; align-items: flex-end; justify-content: center; }
 .tutor-panel-card { width: min(560px, 100%); max-height: 85vh; overflow-y: auto; background: var(--sm-paper); color: var(--sm-ink); border-radius: 18px 18px 0 0; padding: 14px 16px 24px; }
-html.night .tutor-panel-card { background: #1f1d2b; color: #ece9f5; }
+[data-bs-theme="dark"] .tutor-panel-card, html.night .tutor-panel-card { background: #1f1d2b; color: #ece9f5; }
 .tutor-panel-head { display: flex; justify-content: space-between; align-items: center; font-size: 1.05rem; }
 .tutor-sum { display: flex; gap: 16px; flex-wrap: wrap; margin: 10px 0; font-size: .9rem; }
 .tutor-weak { font-size: .86rem; background: #fef3c7; color: #78350f; padding: 8px 10px; border-radius: 10px; }
 .tutor-list { list-style: none; padding: 0; margin: 0; }
 .tutor-list a { display: flex; gap: 10px; align-items: center; padding: 10px 4px; border-bottom: 1px solid var(--sm-rule); color: inherit; text-decoration: none; min-height: 44px; }
 .tq-n { font-weight: 700; min-width: 40px; color: #6d28d9; }
-html.night .tq-n { color: #c4b5fd; }
+[data-bs-theme="dark"] .tq-n, html.night .tq-n { color: #c4b5fd; }
 .tq-t { flex: 1; }
 
 /* ---------- Exam mode ---------- */
 .tutor-exam { width: 100%; margin: 10px 0 4px; border: 0; border-radius: 12px; padding: 10px 14px; background: #6d28d9; color: #fff; font-weight: 700; min-height: 46px; }
 .ex-overlay { position: fixed; inset: 0; z-index: 2100; background: rgba(10, 8, 30, .55); display: flex; align-items: stretch; justify-content: center; }
+#toasts { z-index: 2200; }
 .ex-card { width: min(760px, 100%); background: var(--sm-paper); color: var(--sm-ink); display: flex; flex-direction: column; overflow-y: auto; padding: 16px; }
-html.night .ex-card { background: #1a1826; color: #ece9f5; }
+[data-bs-theme="dark"] .ex-card, html.night .ex-card { background: #1a1826; color: #ece9f5; }
 .ex-setup h2, .ex-results h2 { font-size: 1.3rem; margin: 4px 0 8px; }
 .ex-row { display: flex; gap: 10px; align-items: center; margin: 10px 0; font-weight: 600; }
 .ex-row input { width: 90px; border: 1px solid var(--sm-rule); border-radius: 10px; padding: 8px; background: transparent; color: inherit; }
@@ -5292,7 +5293,7 @@ html.night .ex-card { background: #1a1826; color: #ece9f5; }
 .grounding-tag[data-action="evidence"] { cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
 
 /* Slim tutor bar: one short row that slides away while reading */
-.tutor-bar { transition: max-height .2s ease, opacity .2s ease, padding .2s ease; max-height: 80px; overflow: hidden; }
+.tutor-bar { transition: max-height .2s ease, opacity .2s ease, padding .2s ease; max-height: 240px; overflow: hidden; }
 .tutor-bar.tucked { max-height: 0; opacity: 0; padding-top: 0; }
 .tutor-live { gap: 6px; }
 .tutor-live .tutor-count { flex-wrap: nowrap; min-height: 36px; padding: 4px 12px; border-radius: 999px; font-size: .85rem; gap: 8px; }
@@ -5303,7 +5304,7 @@ html.night .ex-card { background: #1a1826; color: #ece9f5; }
 /* Full-screen reading of lessons */
 body.chat-focus .topbar, body.chat-focus .tab-bar, body.chat-focus #sidebar, body.chat-focus .tutor-bar, body.chat-focus .composer-wrap, body.chat-focus #synapsePulse { display: none !important; }
 body.chat-focus #view-chat { position: fixed; inset: 0; z-index: 1040; background: var(--sm-paper, #fff); padding-top: env(safe-area-inset-top, 0); }
-html.night body.chat-focus #view-chat { background: #17151f; }
+[data-bs-theme="dark"] body.chat-focus #view-chat, html.night body.chat-focus #view-chat { background: #17151f; }
 body.chat-focus .thread { padding-bottom: 80px; }
 .chat-focus-exit { position: fixed; z-index: 1060; right: 14px; bottom: calc(16px + env(safe-area-inset-bottom, 0)); width: 48px; height: 48px; border-radius: 50%; border: 0; background: rgba(20, 16, 40, .8); color: #fff; font-size: 1.2rem; box-shadow: 0 6px 20px rgba(0,0,0,.3); }
 

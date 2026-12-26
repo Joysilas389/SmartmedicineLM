@@ -72,9 +72,15 @@ export function topSentences(text = '', terms = [], n = 3) {
 /** Validates the book check's reply against what was offered → { page, sentence, why } or null. */
 export function readBookPick(obj, pages) {
   if (obj?.page == null || obj?.sentence == null) return null;
-  const pi = Number(obj.page);
+  let pi = Number(obj.page);
   const si = Number(obj?.sentence);
-  if (!Number.isInteger(pi) || !Number.isInteger(si) || !pages[pi] || !pages[pi].sentences?.[si]) return null;
+  if (!Number.isInteger(si)) return null;
+  if (!Number.isInteger(pi) || !pages[pi]) {
+    const byLabel = pages.findIndex((p) => p?.label != null && String(p.label) === String(obj.page));
+    if (byLabel < 0) return null;
+    pi = byLabel;
+  }
+  if (!pages[pi] || !pages[pi].sentences?.[si]) return null;
   return { page: pi, sentence: si, why: String(obj.why || '').slice(0, 160) };
 }
 

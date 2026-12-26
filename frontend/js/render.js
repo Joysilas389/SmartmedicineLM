@@ -353,11 +353,16 @@ function enhanceAnnotations(root, { final = false } = {}) {
     mark.setAttribute('aria-expanded', 'true');
   };
 
-  if (!root._annOutside) {
-    root._annOutside = true;
-    // Tapping anywhere else closes the clue card.
+  if (!document._smAnnOutside) {
+    document._smAnnOutside = true;
+    // Single delegated listener: tapping anywhere outside closes open clue cards without leaking detached roots.
     document.addEventListener('click', (e) => {
-      if (!e.target.closest('.ann-card, mark.hl-annotated')) root.querySelectorAll('.ann-card').forEach((c) => c.remove()), root.querySelectorAll('mark.is-open').forEach((m) => m.classList.remove('is-open'));
+      if (e.target.closest('.ann-card, mark.hl-annotated')) return;
+      document.querySelectorAll('.ann-card').forEach((c) => c.remove());
+      document.querySelectorAll('mark.hl-annotated.is-open').forEach((m) => {
+        m.classList.remove('is-open');
+        m.setAttribute('aria-expanded', 'false');
+      });
     });
   }
   for (const mark of marks) {

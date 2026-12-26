@@ -134,7 +134,8 @@ export function withChain(list, { onResult, firstByteTimeoutMs } = {}) {
       const ordered = args?.web ? [...list.filter((p) => p.supportsWeb), ...list.filter((p) => !p.supportsWeb)] : list;
       for (let i = 0; i < ordered.length; i++) {
         const p = ordered[i];
-        if (args?.messages?.at?.(-1)?.images?.length && !p.supportsVision) continue; // a text-only model cannot read the image
+        const hasImages = Boolean(args?.messages?.some?.((m) => m?.images?.length));
+        if (hasImages && !p.supportsVision) continue; // a text-only model cannot read the image
         const hasBackup = i < ordered.length - 1;
         const wantWeb = Boolean(args?.web && p.supportsWeb);
         const attempts = wantWeb ? [{ ...args, web: true }, { ...args, web: false }] : [{ ...args, web: false }];
@@ -155,13 +156,14 @@ export function withChain(list, { onResult, firstByteTimeoutMs } = {}) {
             wrapper.servedBy = p.id;
             wrapper.maxOutput = p.maxOutput;
             wrapper.supportsWeb = Boolean(p.supportsWeb);
+            wrapper.usedWeb = Boolean(perProviderArgs.web);
             onResult?.(normal(p.id), true);
             return s;
           } catch (err) {
             if (isAbortError(err, args?.signal)) throw err;
             lastErr = err;
-            // If a web_search call stalled before emitting text, immediately retry this same provider without web search.
-            if (perProviderArgs.web && err?.code === 'TTFT_TIMEOUT') continue;
+            // If a web_search call stalled or returned empty before emitting text, immediately retry this same provider without web search.
+            if (perProviderArgs.web && (err?.code === 'TTFT_TIMEOUT' || err?.code === 'EMPTY_STREAM')) continue;
             await Promise.race([Promise.resolve(onResult?.(normal(p.id), false, err)), new Promise((r) => setTimeout(r, 400))]);
             break;
           }

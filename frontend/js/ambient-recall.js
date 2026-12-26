@@ -250,7 +250,7 @@ export function isLearnerBusy({
   }
   if (doc.querySelector?.('#view-questions:not([hidden]) .q-card, .q-usmle')) return true;
   if (doc.querySelector?.('#view-flashcards:not([hidden]) .fc-review, #view-flashcards:not([hidden]) #showAnswer')) return true;
-  if (doc.querySelector?.('.modal.show, .offcanvas.show, .xs:not([hidden])')) return true;
+  if (doc.querySelector?.('.modal.show, .offcanvas.show, .xs:not([hidden]), .ex-overlay, .tutor-panel')) return true;
   return false;
 }
 

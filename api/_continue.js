@@ -15,7 +15,7 @@ import { buildTeachingRequest } from '../ai/teacher/controller.js';
 import { TRUNCATION_MARK, EMPTY_MARK, REFUSAL_MARK, isAbortError } from '../ai/providers/base.js';
 import { looksCutOffMidSentence } from '../frontend/js/booklet-pure.js';
 
-export const NO_AUTO_CONTINUE_MODES = new Set(['image_quiz', 'concise', 'recall']);
+export const NO_AUTO_CONTINUE_MODES = new Set(['image_quiz', 'concise', 'recall', 'spoterror']);
 export const DEFAULT_MAX_CONTINUATIONS = 2;
 export const DEFAULT_MAX_ELAPSED_MS = 45_000;
 
@@ -145,6 +145,7 @@ export function streamWithContinuation({
   provider,
   originalBody,
   teaching,
+  improvementsExtra = '',
   signal,
   retryWithoutWeb = false,
   onCleanup = null,
@@ -284,8 +285,8 @@ export function streamWithContinuation({
               const retryTeaching = buildTeachingRequest(noWebBody);
               if (!retryTeaching.refusal && retryTeaching.messages?.length) {
                 const { effectiveMax, capNote } = applyProviderCap(retryTeaching.maxTokens, provider?.maxOutput);
-                const systemDynamic = [retryTeaching.systemDynamic || '', capNote].filter(Boolean).join('\n\n');
-                const system = [retryTeaching.system, capNote].filter(Boolean).join('\n\n');
+                const systemDynamic = [retryTeaching.systemDynamic || '', improvementsExtra, capNote].filter(Boolean).join('\n\n');
+                const system = [retryTeaching.system, improvementsExtra, capNote].filter(Boolean).join('\n\n');
                 try {
                   currentStream = await provider.stream({
                     system,
@@ -305,6 +306,7 @@ export function streamWithContinuation({
               }
             }
             if (round === 0) push(EMPTY_MARK);
+            else push(TRUNCATION_MARK);
             break;
           }
           if (result.hadRefusal) {
@@ -312,7 +314,7 @@ export function streamWithContinuation({
             break;
           }
           if (round > 0 && result.addedChars === 0) {
-            if (result.hadTrunc) push(TRUNCATION_MARK);
+            push(TRUNCATION_MARK);
             break;
           }
 
@@ -343,8 +345,8 @@ export function streamWithContinuation({
             break;
           }
           const { effectiveMax, capNote } = applyProviderCap(nextTeaching.maxTokens, provider?.maxOutput);
-          const systemDynamic = [nextTeaching.systemDynamic || '', capNote].filter(Boolean).join('\n\n');
-          const system = [nextTeaching.system, capNote].filter(Boolean).join('\n\n');
+          const systemDynamic = [nextTeaching.systemDynamic || '', improvementsExtra, capNote].filter(Boolean).join('\n\n');
+          const system = [nextTeaching.system, improvementsExtra, capNote].filter(Boolean).join('\n\n');
 
           try {
             currentStream = await provider.stream({

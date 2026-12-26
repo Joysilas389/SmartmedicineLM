@@ -114,11 +114,12 @@ export default async function handler(req) {
     if (user.locked_until && new Date(user.locked_until) > new Date())
       return json({ error: `Too many attempts. Try again in ${LOCK_MINUTES} minutes.` }, 429);
     if (!(await verifyPassword(password, user.password_hash))) {
-      const fails = (user.failed_logins || 0) + 1;
-      const lock = fails >= MAX_FAILS;
       await db.query(
-        `UPDATE users SET failed_logins = $2, locked_until = CASE WHEN $3::boolean THEN now() + interval '${LOCK_MINUTES} minutes' ELSE NULL END WHERE id = $1`,
-        [user.id, lock ? 0 : fails, lock]
+        `UPDATE users
+            SET failed_logins = CASE WHEN COALESCE(failed_logins, 0) + 1 >= $2 THEN 0 ELSE COALESCE(failed_logins, 0) + 1 END,
+                locked_until = CASE WHEN COALESCE(failed_logins, 0) + 1 >= $2 THEN now() + interval '${LOCK_MINUTES} minutes' ELSE locked_until END
+          WHERE id = $1`,
+        [user.id, MAX_FAILS]
       );
       return wrong();
     }

@@ -38,6 +38,9 @@ export async function verifyPassword(password, stored) {
 
 let hmacCache = { secret: null, key: null };
 async function hmacKey() {
+  if (process.env.VERCEL_ENV === 'production' && !process.env.AUTH_SECRET) {
+    throw new Error('AUTH_SECRET must be configured in production.');
+  }
   const secret = process.env.AUTH_SECRET || `smartmedicinelm-session:${process.env.DATABASE_URL || process.env.POSTGRES_URL || 'test'}`;
   if (hmacCache.key && hmacCache.secret === secret) return hmacCache.key;
   const key = crypto.subtle.importKey('raw', enc.encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign', 'verify']);
@@ -45,7 +48,7 @@ async function hmacKey() {
   return key;
 }
 
-const USER_CACHE_TTL = 120_000;
+const USER_CACHE_TTL = 15_000;
 const USER_CACHE_MAX = 500;
 let userCacheDb = null;
 const userCache = new Map(); // uid -> { at, user }
@@ -119,13 +122,25 @@ export async function requireUser(req) {
   }
 }
 
-/** Blocks cross-site form posts: the Origin header, when present, must match this host. */
+/** Blocks cross-site form posts: rejects cross-site Sec-Fetch-Site and requires Origin/Referer scheme+host match. */
 export function sameOrigin(req) {
+  const fetchSite = (req.headers.get('sec-fetch-site') || '').toLowerCase();
+  if (fetchSite === 'cross-site') return false;
   const origin = req.headers.get('origin');
-  if (!origin) return true;
-  try {
-    return new URL(origin).host === new URL(req.url).host;
-  } catch {
-    return false;
+  if (origin) {
+    try {
+      return new URL(origin).origin === new URL(req.url).origin;
+    } catch {
+      return false;
+    }
   }
+  const referer = req.headers.get('referer');
+  if (referer) {
+    try {
+      return new URL(referer).origin === new URL(req.url).origin;
+    } catch {
+      return false;
+    }
+  }
+  return true;
 }

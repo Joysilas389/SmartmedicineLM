@@ -150,7 +150,60 @@ test('prototype-property dispatch guards and safe SQL/sync guards are present ac
 
   assert.match(read('api/feedback.js'), /Object\.hasOwn\(OWNER_ACTIONS/);
   assert.match(read('api/improvements.js'), /Object\.hasOwn\(IMPROVE_ACTIONS/);
-  assert.match(read('api/stats.js'), /CASE WHEN \(data->>'createdAt'\) ~ '\^\\d\+\$'/);
+  assert.match(read('api/stats.js'), /CASE WHEN \(data->>'createdAt'\) ~ '\^\\\\d\{10,14\}\$'/);
   assert.match(read('api/sync.js'), /const dedup = new Map\(\)/);
   assert.match(read('ai/providers/anthropic.js'), /max_tokens:\s*Math\.min\(maxTokens,\s*maxOutput\)/);
 });
+
+test('Full-software audit fixes: atomic auth/reset, CSRF scheme/Sec-Fetch-Site, sync restore, mergeTutor, exam-aware tools, and pull-refresh guards', async () => {
+  const { sameOrigin } = await import('../api/_auth.js');
+  // Scheme downgrade rejected
+  assert.equal(sameOrigin(new Request('https://app.test/api/chat', { method: 'POST', headers: { origin: 'http://app.test' } })), false);
+  // Cross-site Sec-Fetch-Site rejected even without Origin
+  assert.equal(sameOrigin(new Request('https://app.test/api/chat', { method: 'POST', headers: { 'sec-fetch-site': 'cross-site' } })), false);
+  // Same-origin accepted
+  assert.equal(sameOrigin(new Request('https://app.test/api/chat', { method: 'POST', headers: { origin: 'https://app.test', 'sec-fetch-site': 'same-origin' } })), true);
+
+  // Atomic login lockout & reset consumption
+  assert.match(read('api/auth.js'), /COALESCE\(failed_logins,\s*0\)\s*\+\s*1\s*>=\s*\$2/);
+  assert.match(read('api/_limits.js'), /WHERE user_id = \$1 AND expires_at > now\(\) AND attempts < \$2/);
+  assert.match(read('api/_limits.js'), /WHERE ai_usage\.count < \$3/);
+  assert.match(read('api/sync.js'), /Number\.isSafeInteger\(ts\)/);
+  assert.match(read('api/sync.js'), /\\u0000/);
+
+  // Study sync: mergeTutor preserves both active sessions regardless of merge order
+  const { mergeStudy } = await import('../frontend/js/study-sync.js');
+  const sNew = { id: 'new', goal: 10, startedAt: 200, items: [{ n: 1 }] };
+  const sOld = { id: 'old', goal: 10, startedAt: 100, items: [{ n: 1 }] };
+  const mergedAB = mergeStudy({ tutor: { active: sNew, history: [] } }, { tutor: { active: sOld, history: [] } });
+  const mergedBA = mergeStudy({ tutor: { active: sOld, history: [] } }, { tutor: { active: sNew, history: [] } });
+  assert.equal(mergedAB.tutor.active.id, 'new');
+  assert.equal(mergedAB.tutor.history.some((h) => h.id === 'old'), true);
+  assert.equal(mergedBA.tutor.active.id, 'new');
+  assert.equal(mergedBA.tutor.history.some((h) => h.id === 'old'), true);
+
+  // sync.js restores own cloud study copy after sign-out/sign-in and never pushes empty initial study
+  const syncSrc = read('frontend/js/sync.js');
+  assert.doesNotMatch(syncSrc, /c\.id === deviceStudyId\(\)/);
+  assert.match(syncSrc, /addsToRemote\(readStudy\(\),\s*\{\}\)/);
+
+  // Exam-aware answercheck & examq tools (CRE vs USMLE)
+  const { buildAnswerCheckRequest, buildExamQuestionRequest, buildVisualRequest } = await import('../ai/tasks/tools.js');
+  const creCheck = buildAnswerCheckRequest({ question: 'A 25-year-old man presents with fever and chills after travel to Kumasi. '.repeat(3), exam: 'cre' });
+  assert.match(creCheck.system, /Ghana|MDC CRE/i);
+  const creExam = buildExamQuestionRequest({ concept: 'Severe malaria', original: '25yo man with fever', exam: 'cre' });
+  assert.match(creExam.system, /Ghana|MDC CRE/i);
+  const visReq = buildVisualRequest({ caption: 'Nephron loop' });
+  assert.doesNotMatch(visReq.system, /medscene/i);
+
+  // readBookPick falls back to printed book page label
+  const { readBookPick } = await import('../frontend/js/tested-notes.js');
+  const pick = readBookPick({ page: 245, sentence: 0, why: 'Matches' }, [{ label: '245', sentences: ['Tested fact.'] }]);
+  assert.deepEqual(pick, { page: 0, sentence: 0, why: 'Matches' });
+
+  // Frontend guards: pull-refresh skips exam & viewer, illust:replaced saves to messages store
+  assert.match(read('frontend/js/pull-refresh.js'), /#view-viewer.*\.ex-overlay/);
+  assert.match(read('frontend/js/chat.js'), /const msg = await db\.get\('messages', id\)/);
+  assert.match(read('frontend/js/chat.js'), /button\.cite\[data-tag\]/);
+});
+

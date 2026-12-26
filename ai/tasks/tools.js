@@ -315,10 +315,11 @@ export function buildVisualRequest(body = {}) {
   const labels = line(body.labels, 1200);
   const context = text(body.context, 1500);
   const exam = examOf(body.exam);
+  const svgOnlyRules = CHAT_VISUAL_SVG.replace(/^[^\n]*medscene[^\n]*\n?/gim, '');
   return {
     system: `You are a senior medical illustrator drawing for ${EXAMS[exam].label} learners. Redraw one teaching illustration so it is anatomically and physiologically accurate, realistic and easy to read at a glance.
 ${ACCURACY}
-${CHAT_VISUAL_SVG}
+${svgOnlyRules}
 Output ONLY one \`\`\`svg fenced block containing a single <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 H"> with a <title> caption. No prose before or after.`,
     messages: [
       {
@@ -350,7 +351,7 @@ export function buildBookPickRequest(body = {}) {
   return {
     system: `You check a medical student's own textbook. Given an exam question, the concept it tested and numbered sentences from a few pages of the book, choose the ONE sentence that best explains why the correct answer is correct: the line the student should read and remember for this question. It must directly state the tested fact (not a figure label, not a loosely related fact, not a different topic). If none of the sentences does, answer none.
 ${JSON_ONLY}
-Shape: {"page": <page number or null>, "sentence": <sentence number or null>, "why": "<under 18 words: how this line answers the question>"}`,
+Shape: {"page": <0-based Page index (0..3), NOT the printed book p. number, or null>, "sentence": <0-based sentence index or null>, "why": "<under 18 words: how this line answers the question>"}`,
     messages: [{ role: 'user', content: `Question:\n${stem}\n\nConcept tested: ${concept}${answer ? `\nCorrect answer: ${answer}` : ''}\n\n${listing}` }],
     maxTokens: 160,
     temperature: 0,
@@ -366,12 +367,16 @@ Shape: {"page": <page number or null>, "sentence": <sentence number or null>, "w
 export function buildAnswerCheckRequest(body = {}) {
   const question = text(body.question, 6000);
   if (!question || question.split(/\s+/).length < 20) return { error: 'Missing the question.' };
+  const exam = examOf(body.exam);
+  const examGuide = exam === 'cre'
+    ? 'Use Ghanaian / West African hospital protocols (Ghana STG / MDC CRE standards) when management differs from US practice.'
+    : `Apply standard ${EXAMS[exam].label} clinical reasoning.`;
   return {
-    system: `You are a senior USMLE item writer checking the answer to one exam question. Solve it yourself from the question alone. First reason in a few short steps: the key clues, what they point to, and why the best option beats the closest wrong one. Then commit to exactly one option. Options may be pasted without spaces (e.g. "AB lymphocytesBMonocytes" means A = B lymphocytes, B = Monocytes); read them carefully.
+    system: `You are a senior ${EXAMS[exam].label} item writer checking the answer to one exam question. ${examGuide} Solve it yourself from the question alone. First reason in a few short steps: the key clues, what they point to, and why the best option beats the closest wrong one. Then commit to exactly one option. Options may be pasted without spaces (e.g. "AB lymphocytesBMonocytes" means A = B lymphocytes, B = Monocytes); read them carefully.
 ${JSON_ONLY}
-Shape: {"reasoning": "<at most 90 words>", "letter": "<A-H>", "answer": "<the option text>", "decisive": "<the one clue that decides it, under 20 words>", "confidence": "high" | "medium" | "low"}`,
+Shape: {"reasoning": "<at most 90 words>", "letter": "<single letter A-H only>", "answer": "<the option text>", "decisive": "<the one clue that decides it, under 20 words>", "confidence": "high" | "medium" | "low"}`,
     messages: [{ role: 'user', content: question }],
-    maxTokens: 500,
+    maxTokens: 700,
     temperature: 0,
   };
 }
@@ -385,12 +390,16 @@ export function buildExamQuestionRequest(body = {}) {
   const concept = line(body.concept, 200);
   const original = text(body.original, 3000);
   if (!concept || !original) return { error: 'Missing the concept or the studied question.' };
+  const exam = examOf(body.exam);
+  const styleNote = exam === 'cre'
+    ? 'Ghana MDC CRE single-best-answer style (Ghana STG / West African hospital context):'
+    : `Standard ${EXAMS[exam].label} style:`;
   return {
-    system: `You are a senior USMLE Step 1 item writer. Write ONE new single-best-answer question that tests the same concept as the studied question, but with a different patient, setting and wording, and different clues pointing to the same idea (or the closely linked next-step idea). Standard NBME style: a clinical vignette of 80 to 160 words ending in a clear question, then 5 options (one correct, four plausible distractors of the same kind). Medically accurate, no trick wording, never copy sentences from the studied question. For each option give a one-sentence reason in plain language, and for each wrong option the situation in which it WOULD be correct.
+    system: `You are a senior ${EXAMS[exam].label} item writer. Write ONE new single-best-answer question that tests the same concept as the studied question, but with a different patient, setting and wording, and different clues pointing to the same idea (or the closely linked next-step idea). ${styleNote} a clinical vignette of 80 to 160 words ending in a clear question, then 5 options (one correct, four plausible distractors of the same kind). Medically accurate, no trick wording, never copy sentences from the studied question. For each option give a one-sentence reason in plain language, and for each wrong option the situation in which it WOULD be correct.
 ${JSON_ONLY}
 Shape: {"stem": "<vignette and question>", "options": [{"text": "...", "correct": true|false, "why": "<one sentence>", "flip": "<wrong options only: when it would be right>"}]}`,
     messages: [{ role: 'user', content: `Concept tested: ${concept}\n\nStudied question (for the concept only; do not copy it):\n${original}` }],
-    maxTokens: 1200,
+    maxTokens: 1400,
     temperature: 0.7,
   };
 }

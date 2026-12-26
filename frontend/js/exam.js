@@ -5,6 +5,7 @@
  * studied questions come back soon as recall cards.
  */
 import { db } from './store.js';
+import { state } from './state.js';
 import { escapeHtml, toast } from './ui.js';
 import { generateJson } from './ai-tasks.js';
 import { parseSolvedQuestion, feedbackFor, readQuiz, writeQuiz, gradeRecall } from './recall-quiz.js';
@@ -13,6 +14,11 @@ import { logMistake, noteAnswer, reasonButtonsHtml } from './mistakes.js';
 import { studyChanged } from './study-sync.js';
 
 const HISTORY = 'sm.exams.v1';
+
+function extractOptionLetter(raw) {
+  const m = String(raw || '').trim().toUpperCase().match(/^(?:(?:OPTION|ANSWER)\s*[:.)]?\s*)?\(?([A-H])\)?(?:[\s.)]|$)/);
+  return m ? m[1] : '';
+}
 
 /** The session's studied questions in recall-question shape (disputed answers left out). */
 async function sessionQuestions(session) {
@@ -30,26 +36,30 @@ async function sessionQuestions(session) {
 }
 
 /** New questions on the same topics, written by the AI a few at a time. */
-async function newQuestions(studied, count, onProgress) {
+async function newQuestions(studied, count, onProgress, isCancelled = () => false) {
   const picks = studied.slice(0, count);
   const out = [];
   let done = 0;
   let dropped = 0;
+  const exam = state.settings?.exam || 'step1';
   const work = picks.map((q) => async () => {
+    if (isCancelled()) return;
     try {
-      const res = await generateJson('examq', { concept: q.topic || q.answer.text, original: q.stem });
+      const res = await generateJson('examq', { concept: q.topic || q.answer.text, original: q.stem, exam });
+      if (isCancelled()) return;
       const nq = readNewQuestion(res, q.topic);
       if (nq) {
         // An AI-written question is only used if an independent check, solving it blind, reaches the same answer.
-        const check = await generateJson('answercheck', { question: asCheckText(nq) }).catch(() => null);
-        if (String(check?.letter || '').trim().toUpperCase().slice(0, 1) === nq.answer.id) out.push(nq);
+        const check = await generateJson('answercheck', { question: asCheckText(nq), exam }).catch(() => null);
+        if (isCancelled()) return;
+        if (extractOptionLetter(check?.letter) === nq.answer.id) out.push(nq);
         else dropped++;
       }
     } catch { /* a question that fails is simply left out */ }
-    onProgress(++done, picks.length);
+    if (!isCancelled()) onProgress(++done, picks.length);
   });
   const pool = Array.from({ length: Math.min(3, work.length) }, async () => {
-    while (work.length) await work.shift()();
+    while (work.length && !isCancelled()) await work.shift()();
   });
   await Promise.all(pool);
   out.dropped = dropped;
@@ -76,10 +86,14 @@ export async function openExamSetup(session) {
     <div class="ex-actions"><button type="button" class="ex-btn ghost" data-ex="close">Cancel</button><button type="button" class="ex-btn" data-ex="go">Start timed block</button></div>
     <div class="ex-progress" aria-live="polite"></div>
   </div>`);
+  let cancelled = false;
   el.addEventListener('click', async (e) => {
     const b = e.target.closest('[data-ex]');
     if (!b) return;
-    if (b.dataset.ex === 'close') return el.remove();
+    if (b.dataset.ex === 'close') {
+      cancelled = true;
+      return el.remove();
+    }
     if (b.dataset.ex !== 'go' || b.disabled) return;
     const kind = el.querySelector('input[name="exkind"]:checked').value;
     const count = Math.max(1, Math.round(Number(el.querySelector('.ex-count').value) || 1));
@@ -87,7 +101,13 @@ export async function openExamSetup(session) {
     if (kind === 'new') {
       b.disabled = true;
       const prog = el.querySelector('.ex-progress');
-      pool = await newQuestions(studied, Math.min(count, studied.length), (d, n) => (prog.textContent = `Writing new questions… ${d} of ${n}`));
+      pool = await newQuestions(
+        studied,
+        Math.min(count, studied.length),
+        (d, n) => (prog.textContent = `Writing new questions… ${d} of ${n}`),
+        () => cancelled || !el.isConnected,
+      );
+      if (cancelled || !el.isConnected) return;
       if (pool.dropped) toast(`${pool.dropped} new question${pool.dropped === 1 ? ' was' : 's were'} left out because a second check did not agree with its answer.`, 'info');
       if (!pool.length) {
         prog.textContent = 'Could not write new questions that passed the answer check. Try the studied questions instead.';
