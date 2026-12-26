@@ -5187,7 +5187,7 @@ html.night .sp-why, [data-bs-theme="dark"] .sp-why { color: #86efac; }
 .tn-open:hover { text-decoration: underline; }
 [data-bs-theme="dark"] .tn-open, html.night .tn-open { color: #c4b5fd; }
 
-.tn-num, .tn-pin { width: 22px; height: 22px; border-radius: 50%; background: #6d28d9; color: #fff; font-size: .72rem; font-weight: 800; display: grid; place-content: center; box-shadow: 0 2px 7px rgba(20, 16, 50, .32); }
+.tn-num, .tn-pin { width: 20px; height: 20px; border-radius: 50%; background: #6d28d9; color: #fff; font-size: .68rem; font-weight: 800; display: grid; place-content: center; box-shadow: 0 2px 6px rgba(20, 16, 50, .28); }
 .tn-num { position: absolute; left: 8px; top: 10px; }
 .tn-pin { position: absolute; z-index: 4; border: 2px solid #fff; padding: 0; cursor: pointer; animation: tn-pop .32s ease-out; transition: transform .14s ease, background .14s ease; }
 .tn-pin:hover, .tn-pin:focus-visible { transform: scale(1.16); background: #5b21b6; }
