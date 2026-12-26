@@ -24,6 +24,7 @@ ACE inhibition :: blocks angiotensin II synthesis
   > [!ANCHOR]    spatial/physical mental model
   > [!CLINICAL]  bedside pearls or red-flag warnings
   > [!CHECK]     guideline recommendation to verify
+  > [!BOTTOMLINE] exam one-liner below summary (≤25 words)
   > [!NOTE]      other isolated notes
 - No tables anywhere: write every comparison as short plain sentences, one difference per sentence (for example "X makes the urine dark, while Y keeps it clear"); use "≈" or "about" (never "~"); never output raw HTML.
 - Never use LaTeX/TeX or $…$ maths: write scores, units and symbols as plain Unicode text (CHA₂DS₂-VASc, HbA1c, K⁺, ≥ 75, < 80 bpm, 37 °C, 1/2).

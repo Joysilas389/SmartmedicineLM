@@ -98,12 +98,21 @@ export function isDue(rec, createdAt = 0, now = Date.now()) {
   return (rec.due || 0) <= now;
 }
 
-/** The record after an attempt: right → next, longer interval; wrong → back soon, then from the start. */
-export function gradeRecall(rec, correct, now = Date.now()) {
+/** The record after an attempt: right → next, longer interval (compressed before an upcoming exam date); wrong → back soon, then from the start. */
+export function gradeRecall(rec, correct, now = Date.now(), { examDate = '' } = {}) {
   const step = rec?.step ?? 0;
   if (correct) {
     const next = Math.min(step + 1, STEPS.length - 1);
-    return { step: next, due: now + STEPS[next], last: now, right: (rec?.right || 0) + 1, wrong: rec?.wrong || 0 };
+    let interval = STEPS[next];
+    if (examDate) {
+      const examMs = new Date(`${examDate}T00:00:00`).getTime();
+      const remaining = examMs - now;
+      // When exam day is within 45 days, cap intervals so studied cards resurface before exam day.
+      if (Number.isFinite(remaining) && remaining > DAY && remaining <= 45 * DAY) {
+        interval = Math.min(interval, Math.max(DAY, Math.floor(remaining * 0.45)));
+      }
+    }
+    return { step: next, due: now + interval, last: now, right: (rec?.right || 0) + 1, wrong: rec?.wrong || 0 };
   }
   return { step: 0, due: now + AGAIN_AFTER_MISS, last: now, right: rec?.right || 0, wrong: (rec?.wrong || 0) + 1 };
 }

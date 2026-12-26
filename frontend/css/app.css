@@ -5327,3 +5327,45 @@ body.chat-focus .thread { padding-bottom: 80px; }
 @media (max-width: 640px) { .weak-map { grid-template-columns: 1fr; } }
 /* Topic chips elsewhere can wrap too: softly rounded corners keep wrapped text inside the border. */
 .concept-chip, .rel-text { border-radius: 12px; max-width: 100%; }
+
+/* Exam Mode: UWorld option strikeout, searchable Labs drawer, and Answer-Change analytics */
+.ex-opt-row { display: flex; align-items: stretch; gap: 6px; }
+.ex-opt-row .ex-opt { flex: 1; min-width: 0; }
+.ex-strike { flex: 0 0 38px; border: 1px solid var(--sm-rule); background: transparent; color: inherit; border-radius: 10px; opacity: .55; font-size: .85rem; }
+.ex-strike:hover, .ex-opt-row.crossed .ex-strike { opacity: 1; border-color: #b45309; color: #b45309; }
+.ex-opt-row.crossed .ex-opt { text-decoration: line-through; opacity: .45; }
+.ex-labs { margin: 10px 0 4px; border: 1px solid var(--sm-rule); border-radius: 12px; padding: 10px; background: rgba(124, 58, 237, .04); }
+.ex-labs-head { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; }
+.ex-labs-search { flex: 1; min-width: 0; border: 1px solid var(--sm-rule); border-radius: 8px; padding: 6px 10px; background: var(--sm-paper); color: inherit; font-size: .88rem; }
+.ex-labs-list { max-height: 220px; overflow-y: auto; display: grid; gap: 4px; font-size: .84rem; }
+.ex-lab-group { font-weight: 700; font-size: .76rem; text-transform: uppercase; letter-spacing: .04em; opacity: .7; margin-top: 6px; }
+.ex-lab-group:first-child { margin-top: 0; }
+.ex-lab-row { display: flex; justify-content: space-between; gap: 10px; padding: 3px 0; border-bottom: 1px dashed var(--sm-rule); }
+.ex-labs-empty { padding: 8px 0; opacity: .7; }
+.ex-changes { margin: 8px 0; padding: 8px 10px; border-radius: 10px; border: 1px solid var(--sm-rule); background: rgba(124, 58, 237, .05); font-size: .88rem; line-height: 1.45; }
+.ex-ch-rw { color: #be123c; font-weight: 700; }
+.ex-ch-wr { color: #15803d; font-weight: 700; }
+[data-bs-theme="dark"] .ex-ch-rw { color: #fda4af; }
+[data-bs-theme="dark"] .ex-ch-wr { color: #86efac; }
+
+/* Exam Bottom Line one-liner callout */
+.callout-bottomline { border-left: 4px solid #6d28d9; background: linear-gradient(90deg, rgba(109, 40, 217, .10), rgba(109, 40, 217, .03)); }
+.callout-bottomline .callout-head { color: #5b21b6; font-weight: 800; }
+[data-bs-theme="dark"] .callout-bottomline { border-left-color: #a78bfa; background: linear-gradient(90deg, rgba(167, 139, 250, .16), rgba(167, 139, 250, .05)); }
+[data-bs-theme="dark"] .callout-bottomline .callout-head { color: #ddd6fe; }
+
+/* Today Exam-Date Countdown & Daily Pacing banner */
+.today-countdown { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin: 0 0 14px; padding: 10px 14px; border-radius: 12px; border: 1px solid rgba(109, 40, 217, .28); background: rgba(109, 40, 217, .06); font-size: .88rem; }
+.today-countdown .tc-left { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.today-countdown .tc-badge { display: inline-flex; align-items: center; gap: 5px; padding: 3px 10px; border-radius: 999px; background: #6d28d9; color: #fff; font-weight: 700; font-size: .82rem; }
+.today-countdown .tc-form { display: flex; align-items: center; gap: 6px; }
+.today-countdown .tc-form input { width: auto; max-width: 165px; }
+[data-bs-theme="dark"] .today-countdown { border-color: rgba(167, 139, 250, .35); background: rgba(167, 139, 250, .10); }
+
+/* Phone Pin-test occlusion on .sm-legend rows */
+.sm-legend li.pin-masked { cursor: pointer; user-select: none; }
+.sm-legend li.pin-masked > span:last-child { background: rgba(109, 40, 217, .16); color: transparent; border-radius: 6px; padding: 2px 8px; position: relative; }
+.sm-legend li.pin-masked > span:last-child::after { content: 'Tap to reveal'; color: #5b21b6; font-weight: 600; font-size: .82rem; position: absolute; left: 8px; top: 50%; transform: translateY(-50%); }
+[data-bs-theme="dark"] .sm-legend li.pin-masked > span:last-child::after { color: #ddd6fe; }
+.sm-legend li.pin-revealed > span:last-child { animation: fadeIn .18s ease; }
+

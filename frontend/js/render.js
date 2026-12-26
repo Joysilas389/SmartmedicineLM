@@ -107,6 +107,7 @@ const CALLOUTS = {
   CONCEPT: { cls: 'concept', icon: 'bi-lightbulb', title: 'Foundational concept' },
   DIFFERENTIATION: { cls: 'differentiation', icon: 'bi-signpost-split', title: 'Clinical differentiation' },
   BRIDGE: { cls: 'bridge', icon: 'bi-arrow-right-circle', title: 'Bridge to the next question' },
+  BOTTOMLINE: { cls: 'bottomline', icon: 'bi-bullseye', get title() { return `${examShort()} bottom line`; } },
 };
 
 /**
@@ -1540,8 +1541,16 @@ function attachIllustrationStudio(host, svg, caption, paper, studioMeta = {}) {
     svg._clearSpotlight?.();
     pinState.layer?.remove();
     for (const rec of pinState.items) {
-      rec.t.classList.remove('svg-pin-hidden', 'svg-pin-revealed');
-      delete rec.t._pinMask;
+      if (rec.legendLi) {
+        rec.legendLi.classList.remove('pin-masked', 'pin-revealed');
+        rec.legendLi.removeAttribute('role');
+        rec.legendLi.removeAttribute('tabindex');
+        if (rec.handleTap) rec.legendLi.removeEventListener('click', rec.handleTap);
+        if (rec.handleKey) rec.legendLi.removeEventListener('keydown', rec.handleKey);
+      } else {
+        rec.t.classList.remove('svg-pin-hidden', 'svg-pin-revealed');
+        delete rec.t._pinMask;
+      }
     }
     pinState = null;
     host.classList.remove('pin-test-active');
@@ -1560,12 +1569,17 @@ function attachIllustrationStudio(host, svg, caption, paper, studioMeta = {}) {
     if (!pinState || rec.revealed) return;
     rec.revealed = true;
     pinState.revealed++;
-    rec.t.classList.remove('svg-pin-hidden');
-    rec.t.classList.add('svg-pin-revealed');
-    rec.mask.classList.add('revealed');
-    rec.mask.classList.remove('svg-pin-spotlight');
-    rec.mask.setAttribute('aria-hidden', 'true');
-    rec.mask.removeAttribute('tabindex');
+    if (rec.legendLi) {
+      rec.legendLi.classList.remove('pin-masked');
+      rec.legendLi.classList.add('pin-revealed');
+    } else {
+      rec.t.classList.remove('svg-pin-hidden');
+      rec.t.classList.add('svg-pin-revealed');
+      rec.mask.classList.add('revealed');
+      rec.mask.classList.remove('svg-pin-spotlight');
+      rec.mask.setAttribute('aria-hidden', 'true');
+      rec.mask.removeAttribute('tabindex');
+    }
     updateHud();
   };
 
@@ -1574,11 +1588,16 @@ function attachIllustrationStudio(host, svg, caption, paper, studioMeta = {}) {
     pinState.revealed = 0;
     for (const rec of pinState.items) {
       rec.revealed = false;
-      rec.t.classList.remove('svg-pin-revealed');
-      rec.t.classList.add('svg-pin-hidden');
-      rec.mask.classList.remove('revealed', 'svg-pin-spotlight');
-      rec.mask.removeAttribute('aria-hidden');
-      rec.mask.setAttribute('tabindex', '0');
+      if (rec.legendLi) {
+        rec.legendLi.classList.remove('pin-revealed');
+        rec.legendLi.classList.add('pin-masked');
+      } else {
+        rec.t.classList.remove('svg-pin-revealed');
+        rec.t.classList.add('svg-pin-hidden');
+        rec.mask.classList.remove('revealed', 'svg-pin-spotlight');
+        rec.mask.removeAttribute('aria-hidden');
+        rec.mask.setAttribute('tabindex', '0');
+      }
     }
     updateHud();
   };
@@ -1590,6 +1609,40 @@ function attachIllustrationStudio(host, svg, caption, paper, studioMeta = {}) {
       } catch { /* measure as drawn */ }
     }
     wireIllustrationSpotlight(svg);
+
+    // Phone layout places numbered pins on the diagram and lists their names in <ol class="sm-legend">.
+    // Quiz those legend items directly when present so Pin test works seamlessly on narrow screens.
+    const legendLis = [...host.querySelectorAll('.sm-legend li')].filter((li) => !li.hidden);
+    if (legendLis.length) {
+      if (revealBtn) revealBtn.hidden = false;
+      const items = legendLis.map((li) => {
+        li.classList.remove('pin-revealed');
+        li.classList.add('pin-masked');
+        li.setAttribute('role', 'button');
+        li.setAttribute('tabindex', '0');
+        const rec = { legendLi: li, revealed: false, handleTap: null, handleKey: null };
+        rec.handleTap = () => revealItem(rec);
+        rec.handleKey = (e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            revealItem(rec);
+          }
+        };
+        li.addEventListener('click', rec.handleTap);
+        li.addEventListener('keydown', rec.handleKey);
+        return rec;
+      });
+      pinState = { layer: null, items, revealed: 0, total: items.length };
+      host.classList.add('pin-test-active');
+      if (hud) hud.hidden = false;
+      if (pinBtn) {
+        pinBtn.classList.add('active');
+        pinBtn.setAttribute('aria-pressed', 'true');
+      }
+      updateHud();
+      return;
+    }
+
     const vb = svg.viewBox?.baseVal;
     const bounds = vb?.width ? { x: vb.x, y: vb.y, w: vb.width, h: vb.height } : { x: 0, y: 0, w: 800, h: 520 };
     const leaderEnds = findLeaderEndpoints(svg);

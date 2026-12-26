@@ -9,7 +9,7 @@ import { state } from './state.js';
 import { escapeHtml, toast } from './ui.js';
 import { generateJson } from './ai-tasks.js';
 import { parseSolvedQuestion, feedbackFor, readQuiz, writeQuiz, gradeRecall } from './recall-quiz.js';
-import { buildBlock, scoreBlock, weakTopics, clock, readNewQuestion, asCheckText } from './exam-pure.js';
+import { buildBlock, scoreBlock, answerChanges, LAB_VALUES, weakTopics, clock, readNewQuestion, asCheckText } from './exam-pure.js';
 import { logMistake, noteAnswer, reasonButtonsHtml } from './mistakes.js';
 import { studyChanged } from './study-sync.js';
 
@@ -132,22 +132,62 @@ function overlay(html) {
   return el;
 }
 
+function labsListHtml(filter = '') {
+  const q = filter.trim().toLowerCase();
+  const rows = q ? LAB_VALUES.filter((l) => l.name.toLowerCase().includes(q) || l.group.toLowerCase().includes(q) || l.range.toLowerCase().includes(q)) : LAB_VALUES;
+  if (!rows.length) return '<div class="ex-labs-empty">No matching lab value.</div>';
+  let lastGroup = '';
+  return rows
+    .map((l) => {
+      const hdr = l.group !== lastGroup ? `<div class="ex-lab-group">${escapeHtml(l.group)}</div>` : '';
+      lastGroup = l.group;
+      return `${hdr}<div class="ex-lab-row"><span>${escapeHtml(l.name)}</span><b>${escapeHtml(l.range)}</b></div>`;
+    })
+    .join('');
+}
+
 function runExam(block, kind) {
   let cur = 0;
   let timer = null;
+  let labsOpen = false;
+  let labsFilter = '';
   const el = overlay('');
   const card = el.querySelector('.ex-card');
   card.classList.add('ex-live');
   const left = () => block.seconds - (Date.now() - block.startedAt) / 1000;
+  const crossedOf = (i) => {
+    if (!block.crossed) block.crossed = {};
+    if (!Array.isArray(block.crossed[i])) block.crossed[i] = [];
+    return block.crossed[i];
+  };
+  const toggleStrike = (id) => {
+    const arr = crossedOf(cur);
+    const idx = arr.indexOf(id);
+    if (idx >= 0) arr.splice(idx, 1);
+    else arr.push(id);
+  };
 
   const draw = () => {
     const q = block.items[cur];
     const picked = block.answers[cur];
+    const crossed = new Set(crossedOf(cur));
     card.innerHTML = `<div class="ex-top"><span>Question <b>${cur + 1}</b> of ${block.items.length}</span><span class="ex-clock">${clock(left())}</span>
+        <button type="button" class="ex-flag${labsOpen ? ' on' : ''}" data-ex="labs" aria-pressed="${labsOpen}"><i class="bi bi-clipboard2-pulse"></i> Labs</button>
         <button type="button" class="ex-flag${block.flags[cur] ? ' on' : ''}" data-ex="flag" aria-pressed="${Boolean(block.flags[cur])}"><i class="bi bi-flag${block.flags[cur] ? '-fill' : ''}"></i> Flag</button>
         <button type="button" class="ex-end" data-ex="end">End block</button></div>
+      <div class="ex-labs"${labsOpen ? '' : ' hidden'}>
+        <div class="ex-labs-head"><input type="search" class="ex-labs-search" placeholder="Search normal lab values (e.g. K+, pH, Cr, CSF)…" value="${escapeHtml(labsFilter)}" aria-label="Search normal lab values"><button type="button" class="ex-flag" data-ex="labs" aria-label="Close lab values">✕</button></div>
+        <div class="ex-labs-list">${labsListHtml(labsFilter)}</div>
+      </div>
       <div class="ex-body"><div class="ex-stem">${escapeHtml(q.stem)}</div>
-        <div class="ex-opts">${q.options.map((o) => `<button type="button" class="ex-opt${picked === o.id ? ' sel' : ''}" data-ex="pick" data-id="${o.id}"><b>${o.id}.</b> ${escapeHtml(o.text)}</button>`).join('')}</div></div>
+        <div class="ex-opts">${q.options
+          .map(
+            (o) => `<div class="ex-opt-row${crossed.has(o.id) ? ' crossed' : ''}">
+              <button type="button" class="ex-opt${picked === o.id ? ' sel' : ''}" data-ex="pick" data-id="${o.id}"><b>${o.id}.</b> ${escapeHtml(o.text)}</button>
+              <button type="button" class="ex-strike" data-ex="strike" data-id="${o.id}" title="Cross out option (or right-click)" aria-label="Cross out option ${o.id}" aria-pressed="${crossed.has(o.id)}">${crossed.has(o.id) ? '↩' : '✕'}</button>
+            </div>`,
+          )
+          .join('')}</div></div>
       <div class="ex-nav"><button type="button" class="ex-btn ghost" data-ex="prev" ${cur ? '' : 'disabled'}>← Previous</button><button type="button" class="ex-btn ghost" data-ex="map">${Object.keys(block.answers).length}/${block.items.length} answered</button><button type="button" class="ex-btn" data-ex="next">${cur < block.items.length - 1 ? 'Next →' : 'Review & end'}</button></div>
       <div class="ex-map" hidden>${block.items.map((_, i) => `<button type="button" data-ex="go-q" data-i="${i}" class="${i === cur ? 'cur ' : ''}${block.answers[i] ? 'ans ' : ''}${block.flags[i] ? 'flg' : ''}">${i + 1}</button>`).join('')}</div>`;
   };
@@ -158,11 +198,12 @@ function runExam(block, kind) {
     saveHistory(block, result, kind);
     // Missed studied questions come back soon as recall cards.
     const quiz = readQuiz();
+    const examDate = state.settings?.studyPlan?.examDate || '';
     for (const r of result.rows) {
       const q = block.items[r.i];
       noteAnswer(q.topic, r.correct);
       if (r.correct) continue;
-      if (q.src) writeQuiz(q.src, gradeRecall(quiz[q.src], false));
+      if (q.src) writeQuiz(q.src, gradeRecall(quiz[q.src], false, Date.now(), { examDate }));
       q.mistakeId = logMistake({ qid: q.src || '', topic: q.topic, stem: q.stem, source: 'exam', picked: r.picked || '', right: r.right });
     }
     showResults(card, block, result, kind, () => el.remove());
@@ -173,12 +214,32 @@ function runExam(block, kind) {
     if (left() <= 0) finish();
   }, 1000);
   draw();
+  card.addEventListener('contextmenu', (e) => {
+    const opt = e.target.closest('[data-ex="pick"]');
+    if (!opt || block.endedAt) return;
+    e.preventDefault();
+    toggleStrike(opt.dataset.id);
+    draw();
+  });
+  card.addEventListener('input', (e) => {
+    if (!e.target.classList.contains('ex-labs-search')) return;
+    labsFilter = e.target.value;
+    const list = card.querySelector('.ex-labs-list');
+    if (list) list.innerHTML = labsListHtml(labsFilter);
+  });
   card.addEventListener('click', (e) => {
     const b = e.target.closest('[data-ex]');
     if (!b || block.endedAt) return;
     const a = b.dataset.ex;
-    if (a === 'pick') block.answers[cur] = b.dataset.id;
-    else if (a === 'flag') block.flags[cur] = !block.flags[cur];
+    if (a === 'pick') {
+      if (!block.firstAnswers) block.firstAnswers = {};
+      if (!block.firstAnswers[cur]) block.firstAnswers[cur] = b.dataset.id;
+      block.answers[cur] = b.dataset.id;
+    } else if (a === 'strike') {
+      toggleStrike(b.dataset.id);
+    } else if (a === 'labs') {
+      labsOpen = !labsOpen;
+    } else if (a === 'flag') block.flags[cur] = !block.flags[cur];
     else if (a === 'prev') cur = Math.max(0, cur - 1);
     else if (a === 'next') {
       if (cur < block.items.length - 1) cur++;
@@ -209,10 +270,17 @@ function armEnd(btn, block) {
 function showResults(card, block, result, kind, close) {
   const used = Math.round((block.endedAt - block.startedAt) / 1000);
   const weak = weakTopics(result);
+  const changes = answerChanges(block);
+  const changeHint = changes.totalChanged
+    ? `<div class="ex-changes"><b>Answer changes:</b> <span class="ex-ch-rw">Right → Wrong: ${changes.rightToWrong}</span> · <span class="ex-ch-wr">Wrong → Right: ${changes.wrongToRight}</span> · <span>Wrong → Wrong: ${changes.wrongToWrong}</span>${
+        changes.rightToWrong > changes.wrongToRight ? ' — <em>You changed more right answers to wrong; trust your first instinct unless a specific clue disproves it.</em>' : ''
+      }</div>`
+    : '';
   card.classList.remove('ex-live');
   card.innerHTML = `<div class="ex-results">
     <h2>Your score: ${result.percent}%</h2>
     <p><b>${result.correct}</b> of ${result.total} correct · ${result.answered} answered · time ${clock(used)} (about ${Math.round(used / Math.max(1, result.total))} s per question)</p>
+    ${changeHint}
     ${weak.length ? `<p class="ex-weak"><b>Topics to review:</b> ${weak.map((w) => `${escapeHtml(w.topic)}${w.missed > 1 ? ` (${w.missed})` : ''}`).join(' · ')}</p>` : '<p class="ex-good">👍 No topic missed. Well done.</p>'}
     ${kind === 'same' && result.correct < result.total ? '<p class="ex-note">The questions you missed will come back soon as recall cards.</p>' : ''}
     <ol class="ex-rows">${result.rows.map((r) => `<li><button type="button" data-ex="review" data-i="${r.i}"><span class="${r.correct ? 'ok' : 'no'}">${r.correct ? '✓' : '✗'}</span> Q${r.i + 1} ${escapeHtml(block.items[r.i].topic || '')}${r.flagged ? ' <i class="bi bi-flag-fill"></i>' : ''}${r.picked ? '' : ' <em>(not answered)</em>'}</button></li>`).join('')}</ol>
