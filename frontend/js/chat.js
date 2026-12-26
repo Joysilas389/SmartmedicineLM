@@ -1,4 +1,4 @@
-import { bookQuotes, bestSentence, recordTested, topSentences, readBookPick } from './tested-notes.js';
+import { bookQuotes, bestSentence, recordTested, topSentences, readBookPick, isFirstAidDoc, mapQAPairToDoc, extractAnswerFromLesson, extractConceptFromLesson } from './tested-notes.js';
 import { generateJson } from './ai-tasks.js';
 import { logMistake, noteAnswer } from './mistakes.js';
 import { isPastedVignette } from './vignette-rule.js';
@@ -1698,21 +1698,23 @@ function extractAnswerLine(text = '') {
 /**
  * Marks the book: the phrase the lesson quoted (📖) — or, failing that, the concept page's key
  * sentence — is permanently highlighted on the real PDF page with a side-margin USMLE vignette
- * card pointing to the highlighted answer.
+ * card pointing to the highlighted answer. Always continues mapping new questions onto First Aid
+ * when present in the library so First Aid stays up-to-date automatically.
  */
 async function linkToBook(aiMsg, text, chat) {
   const stem = (aiMsg.studyFor || '').replace(/\s+/g, ' ').trim();
   if (!stem) return;
   const topPage = aiMsg.conceptPages?.[0];
-  const answer = extractAnswerLine(text);
+  const answer = extractAnswerFromLesson(text);
+  const concept = extractConceptFromLesson(text, aiMsg.conceptName || '');
   const test = {
     chatId: chat.id,
     msgId: aiMsg.id,
-    concept: aiMsg.conceptName || '',
+    concept,
     answer,
     why: topPage?.why || '',
     stem: stem.slice(0, 1600),
-    at: Date.now(),
+    at: aiMsg.createdAt || Date.now(),
   };
   const marks = [];
   for (const q of bookQuotes(text).slice(0, 3)) {
@@ -1728,9 +1730,20 @@ async function linkToBook(aiMsg, text, chat) {
   }
   if (!marks.length && topPage) {
     // The full sentence/bullet the book check chose, highlighted permanently.
-    marks.push({ docId: topPage.docId, page: topPage.page, phrase: topPage.snippet || bestSentence(topPage.text || '', `${aiMsg.conceptName} ${answer} ${stem}`.split(/\W+/)) });
+    marks.push({ docId: topPage.docId, page: topPage.page, phrase: topPage.snippet || bestSentence(topPage.text || '', `${concept} ${answer} ${stem}`.split(/\W+/)) });
   }
   for (const m of marks) await recordTested({ ...m, test });
+
+  // Guarantee incremental continuation onto First Aid (e.g. First Aid 2027) for every new question
+  const faDoc = state.documents.find((d) => d.status === 'ready' && isFirstAidDoc(d));
+  if (faDoc && !marks.some((m) => m.docId === faDoc.id)) {
+    const mapped = await mapQAPairToDoc({
+      pair: { chatId: chat.id, msgId: aiMsg.id, stem: test.stem, text, concept, answer, conceptPages: aiMsg.conceptPages || [], at: test.at },
+      doc: faDoc,
+      searchFn: search,
+    });
+    if (mapped) await recordTested({ ...mapped, test: { ...mapped.test, why: mapped.test.why || test.why } });
+  }
 }
 
 /**
@@ -1739,13 +1752,16 @@ async function linkToBook(aiMsg, text, chat) {
  * sentence that explains the answer, so the question links to one page that makes sense.
  */
 async function conceptPagesFor(block, aiMsg, answerText = '') {
-  const ids = state.documents.filter((d) => d.status === 'ready').map((d) => d.id);
+  const readyDocs = state.documents.filter((d) => d.status === 'ready');
+  const ids = readyDocs.map((d) => d.id);
   if (!ids.length) return [];
-  const answer = extractAnswerLine(answerText);
+  const answer = extractAnswerFromLesson(answerText);
   const links = (Array.isArray(block.relations) ? block.relations : []).map((r) => (Array.isArray(r) ? r[1] : '')).filter(Boolean).slice(0, 3);
   const query = [block.concept, ...links].join(' ').slice(0, 300);
   const terms = [block.concept, answer, ...links].join(' ').split(/[^\p{L}\p{N}+-]+/u);
-  const hits = await search(query, { docIds: ids, k: 6 });
+  const faIds = new Set(readyDocs.filter(isFirstAidDoc).map((d) => d.id));
+  const rawHits = await search(query, { docIds: ids, k: 8 });
+  const hits = faIds.size ? [...rawHits.filter((h) => faIds.has(h.chunk.docId)), ...rawHits.filter((h) => !faIds.has(h.chunk.docId))] : rawHits;
   const titles = new Map(state.documents.map((d) => [d.id, d.title]));
   const docOf = new Map(state.documents.map((d) => [d.id, d]));
   const seen = new Set();
