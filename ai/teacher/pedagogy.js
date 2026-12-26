@@ -182,6 +182,8 @@ Cross-subject | <exact clue from stem> | <link bridging this clue to another org
 ### Therapy and pharmacologic rationale
 First-line treatment and its mechanism, why the tempting alternative fails, key adverse effects/contraindications, and prevention or fatal complication to monitor.
 
+Add one > [!BOTTOMLINE] callout containing a single razor-sharp exam one-liner (≤ 25 words: classic clue → core mechanism → decisive answer).
+
 End with a fenced block with the language "recall" (no heading before it) holding exactly 3 vignette-specific questions (one "Why…", one "How…", one "What happens if…"), each line "Q: …" followed by "A: …".
 
 Style: crisp, vivid sentences; spell out abbreviations on first use; tie every claim to a clue or mechanism. No tables, no preamble, nothing after the recall block.`;

@@ -4,7 +4,7 @@
  */
 import { studyStreak, streakChip } from './delight.js';
 import { db } from './store.js';
-import { state } from './state.js';
+import { state, saveSettings } from './state.js';
 import { $, $$, escapeHtml, toast, uid } from './ui.js';
 import { graph, records, loadKnowledge, recordEvidence } from './knowledge-store.js';
 import { mastery, status } from './learner-model.js';
@@ -68,11 +68,23 @@ export async function renderToday() {
     lostMessages: messages.filter((m) => m.rating === 'lost'),
   });
 
+  const countdownBanner =
+    daysLeft != null && daysLeft >= 0
+      ? `<div class="today-countdown">
+          <div class="tc-left"><span class="tc-badge"><i class="bi bi-calendar-event"></i> ${daysLeft} day${daysLeft === 1 ? '' : 's'} left</span><span><b>${escapeHtml(plan.exam || examLabel())}</b> · daily pace: ${due.length} card${due.length === 1 ? '' : 's'} + ${mistakes.length} mistake${mistakes.length === 1 ? '' : 's'} + 10 mixed Qs</span></div>
+          <a class="btn btn-sm btn-outline-primary" href="#/progress">Edit date</a>
+        </div>`
+      : `<div class="today-countdown today-countdown-set">
+          <div class="tc-left"><i class="bi bi-calendar-plus"></i><span>Set your <b>${escapeHtml(examLabel())}</b> exam date to auto-pace daily reviews &amp; recall intervals</span></div>
+          <div class="tc-form"><input type="date" class="form-control form-control-sm" id="todayExamDate" aria-label="Exam date"><button type="button" class="btn btn-sm btn-primary" id="todaySetExamDate">Set</button></div>
+        </div>`;
+
   $('#todayPage').innerHTML = `
     <div class="page-head"><div>
       <h2 class="page-title">${hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening'} ${streakChip(streak)}</h2>
       <p class="page-sub">${daysLeft != null && daysLeft >= 0 ? `<b>${daysLeft} day${daysLeft === 1 ? '' : 's'}</b> to ${escapeHtml(plan.exam || examLabel())}. ` : ''}Today's session is about <b>${minutes} minutes</b>. Work top to bottom.${scores[0] ? ` Last practice exam: <b>${escapeHtml(String(scores[0].score))}</b> (${escapeHtml(scores[0].form || scores[0].exam)}).` : ''}</p>
     </div></div>
+    ${countdownBanner}
     <div class="today-list">
       ${task(1, 'bi-stack', due.length ? `Review ${due.length} due flashcard${due.length === 1 ? '' : 's'}` : 'No flashcards due', due.length ? `Mixed across decks${decks.length ? `: ${decks.map((d) => `${d.deck} (${d.due})`).join(', ')}` : ''}. About ${Math.max(1, Math.round(Math.min(due.length, 60) * 0.4))} min.` : 'Nothing is due. Make cards from a lesson or your highlights.', due.length ? `<button class="btn btn-primary btn-sm" data-t="cards">Start review</button>` : '')}
       ${task(2, 'bi-x-octagon', mistakes.length ? `Re-test ${mistakes.length} open mistake${mistakes.length === 1 ? '' : 's'}` : 'No open mistakes', mistakes.length ? 'Questions you missed and have not yet got right. Getting them right closes them.' : 'Missed questions will appear here until you answer them correctly.', mistakes.length ? `<button class="btn btn-primary btn-sm" data-t="mistakes">Re-test</button>` : '')}
@@ -84,6 +96,13 @@ export async function renderToday() {
     <p class="small text-body-secondary mt-3">The session adapts every day to what is due, what you missed and where your progress is weakest.</p>
     ${supportCardHtml({ active: cards.length > 0 || (state.chats?.length || 0) >= 3 })}`;
   const p = $('#todayPage');
+  p.querySelector('#todaySetExamDate')?.addEventListener('click', () => {
+    const val = p.querySelector('#todayExamDate')?.value;
+    if (!val) return toast('Pick your exam date first.', 'warning');
+    saveSettings({ studyPlan: { ...(state.settings.studyPlan || {}), exam: examLabel(), examDate: val, hours: state.settings.studyPlan?.hours || 4 } });
+    toast('Exam date saved! Daily pacing updated.', 'success', 2500);
+    renderToday();
+  });
   wireSupportCard();
   wireErrorDnaCard(p.querySelector('#todayErrorDna'), dna, {
     onVisual: (prompt) => composeAndSend(prompt),

@@ -1,8 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildBlock, scoreBlock, weakTopics, clock, relabel, readNewQuestion, SECONDS_PER_QUESTION } from '../frontend/js/exam-pure.js';
+import { readFileSync } from 'node:fs';
+import { buildBlock, scoreBlock, answerChanges, LAB_VALUES, weakTopics, clock, relabel, readNewQuestion, SECONDS_PER_QUESTION } from '../frontend/js/exam-pure.js';
+import { gradeRecall } from '../frontend/js/recall-quiz.js';
 import { buildExamQuestionRequest } from '../ai/tasks/tools.js';
 
+const read = (p) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
 const q = (topic, right = 'D') => ({ stem: 'stem', topic, options: ['A', 'B', 'C', 'D'].map((id) => ({ id, text: `opt ${id}`, correct: id === right, why: `why ${id}`, flip: '' })), answer: { id: right, text: `opt ${right}`, why: '' } });
 
 test('relabel shuffles options but keeps the right answer and its explanation', () => {
@@ -37,3 +40,39 @@ test('new AI question is validated (one correct, at least 4 options, real stem)'
   assert.ok(buildExamQuestionRequest({ concept: 'IGRA', original: stem }).messages[0].content.includes('do not copy'));
   assert.ok(buildExamQuestionRequest({}).error);
 });
+
+test('UWorld Exam polish, exam-date recall compression, phone Pin-test occlusion, and BOTTOMLINE one-liner', () => {
+  // Answer-change tracker (Right->Wrong, Wrong->Right, Wrong->Wrong)
+  const b = buildBlock([q('A'), q('B'), q('C')], { count: 3, seed: 42 });
+  const r0 = b.items[0].answer.id;
+  const w0 = b.items[0].options.find((o) => !o.correct).id;
+  const r1 = b.items[1].answer.id;
+  const w1 = b.items[1].options.find((o) => !o.correct).id;
+  const [w2a, w2b] = b.items[2].options.filter((o) => !o.correct).map((o) => o.id);
+  b.firstAnswers = { 0: r0, 1: w1, 2: w2a };
+  b.answers = { 0: w0, 1: r1, 2: w2b };
+  const ch = answerChanges(b);
+  assert.deepEqual(ch, { rightToWrong: 1, wrongToRight: 1, wrongToWrong: 1, totalChanged: 3 });
+
+  // Searchable LAB_VALUES includes core NBME/CRE panels
+  assert.ok(LAB_VALUES.length >= 25);
+  assert.ok(LAB_VALUES.some((l) => /Potassium/i.test(l.name)));
+  assert.ok(LAB_VALUES.some((l) => /Arterial pH/i.test(l.name)));
+  assert.ok(LAB_VALUES.some((l) => /CSF Glucose/i.test(l.name)));
+
+  // Exam-date compression caps recall interval so cards resurface before exam day
+  const now = new Date('2026-12-26T00:00:00').getTime();
+  const normalDue = gradeRecall({ step: 3, right: 3, wrong: 0 }, true, now);
+  const compressedDue = gradeRecall({ step: 3, right: 3, wrong: 0 }, true, now, { examDate: '2027-01-05' });
+  assert.ok(compressedDue.due < normalDue.due, 'upcoming examDate should compress long recall intervals');
+  assert.ok(compressedDue.due < new Date('2027-01-05T00:00:00').getTime(), 'compressed due date must fall before exam day');
+
+  // BOTTOMLINE callout wired in prompts, renderer, and styles; phone Pin-test wired for .sm-legend
+  assert.match(read('ai/teacher/modules.js'), /\[!BOTTOMLINE\]/);
+  assert.match(read('ai/teacher/pedagogy.js'), /\[!BOTTOMLINE\]/);
+  assert.match(read('frontend/js/render.js'), /BOTTOMLINE:\s*\{/);
+  assert.match(read('frontend/js/render.js'), /\.sm-legend li/);
+  assert.match(read('frontend/js/pages.js'), /todaySetExamDate/);
+  assert.match(read('frontend/css/app.css'), /\.callout-bottomline/);
+});
+
