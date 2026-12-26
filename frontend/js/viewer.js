@@ -349,21 +349,26 @@ async function showTestedNotes(sheetEl, docId, page) {
     })
   );
 
-  // Numbered pins on the page, anchored cleanly beside the start of each highlighted First Aid fact
+  // Numbered pins anchored in the clean outer left page margin aligned with each highlighted sentence
+  // (never placed mid-line on top of textbook words), with vertical collision avoidance.
   const pins = new Map();
+  const usedTops = [];
   const base = sheetEl.getBoundingClientRect();
   for (const id of order) {
     const marks = [...sheetEl.querySelectorAll(`mark.hl[data-hl-id="${CSS.escape(id)}"]`)];
     if (!marks.length) continue;
     const r = marks[0].getBoundingClientRect();
+    let top = Math.max(4, r.top - base.top + r.height / 2 - 10);
+    while (usedTops.some((y) => Math.abs(y - top) < 22)) top += 22;
+    usedTops.push(top);
     const pin = document.createElement('button');
     pin.type = 'button';
     pin.className = 'tn-pin';
     pin.dataset.hl = id;
     pin.textContent = String(numOf(id));
     pin.setAttribute('aria-label', `Vignette ${numOf(id)} tested this highlighted fact`);
-    pin.style.left = `${Math.max(2, r.left - base.left - 24)}px`;
-    pin.style.top = `${Math.max(2, r.top - base.top + r.height / 2 - 11)}px`;
+    pin.style.left = '4px';
+    pin.style.top = `${top}px`;
     pin.addEventListener('click', (e) => {
       e.stopPropagation();
       const note = box.querySelector(`.tn-note[data-hl="${CSS.escape(id)}"]`);
