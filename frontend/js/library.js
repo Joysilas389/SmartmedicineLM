@@ -7,7 +7,7 @@ import { invalidateIndex, search } from './retrieval.js';
 import { scheduleIndexing, removeDocumentVectors } from './embeddings.js';
 import { composeAndSend, startNewChat, prefill } from './chat.js';
 import { docExamTrack, examTrackOf, currentExam, EXAM_TRACK_LABELS } from './exams.js';
-import { backfillDocumentMappings, isFirstAidDoc } from './tested-notes.js';
+import { backfillDocumentMappings, isFirstAidDoc, downloadDocumentFile } from './tested-notes.js';
 
 let filter = 'all';
 const progress = new Map(); // docId -> fraction
@@ -160,7 +160,7 @@ export function renderLibrary() {
           </div>
           ${d.status === 'processing' ? `<div class="progress doc-progress" role="progressbar" aria-valuenow="${Math.round((p || 0) * 100)}" aria-valuemin="0" aria-valuemax="100"><div class="progress-bar" style="width:${Math.round((p || 0) * 100)}%"></div></div>` : ''}
           ${d.topics?.length ? `<div class="doc-topics">${d.topics.map((t) => `<span class="topic">${escapeHtml(t)}</span>`).join('')}</div>` : ''}
-          ${d.status === 'ready' && d.fileType === 'pdf' && isFirstAidDoc(d) ? `<div class="mt-2"><button class="btn btn-sm btn-outline-primary doc-map-btn" type="button" data-doc-act="map-qa"><i class="bi bi-pin-angle-fill me-1"></i>Map past Q&As to this book</button></div>` : ''}
+          ${d.status === 'ready' && d.fileType === 'pdf' && isFirstAidDoc(d) ? `<div class="mt-2 d-flex flex-wrap gap-2"><button class="btn btn-sm btn-outline-primary doc-map-btn" type="button" data-doc-act="map-qa"><i class="bi bi-pin-angle-fill me-1"></i>Map past Q&As to this book</button><button class="btn btn-sm btn-outline-secondary doc-dl-btn" type="button" data-doc-act="download-annotated"><i class="bi bi-download me-1"></i>Download with notes</button></div>` : ''}
           ${d.status === 'error' && d.error ? `<div class="small text-danger mt-1">${escapeHtml(d.error)}</div>` : ''}
         </div>
         <div class="dropdown">
@@ -169,6 +169,8 @@ export function renderLibrary() {
             <li><button class="dropdown-item" data-doc-act="open"><i class="bi bi-eye me-2"></i>Open</button></li>
             ${d.status === 'ready' ? `<li><button class="dropdown-item" data-doc-act="ask"><i class="bi bi-chat-left-text me-2"></i>${d.fileType === 'image' ? 'Explain this image' : 'Chat about this document'}</button></li>` : ''}
             ${d.status === 'ready' && d.fileType === 'pdf' ? `<li><button class="dropdown-item" data-doc-act="map-qa"><i class="bi bi-pin-angle me-2"></i>Map past Q&As to pages</button></li>` : ''}
+            ${d.fileType === 'pdf' ? `<li><button class="dropdown-item" data-doc-act="download-annotated"><i class="bi bi-file-earmark-arrow-down me-2"></i>Download with notes (PDF)</button></li>` : ''}
+            <li><button class="dropdown-item" data-doc-act="download-original"><i class="bi bi-download me-2"></i>Download original</button></li>
             <li><button class="dropdown-item" data-doc-act="rename"><i class="bi bi-pencil me-2"></i>Rename</button></li>
             <li><hr class="dropdown-divider"></li>
             <li><button class="dropdown-item text-danger" data-doc-act="delete"><i class="bi bi-trash me-2"></i>Delete</button></li>
@@ -187,7 +189,33 @@ async function onListClick(e) {
   if (!doc) return;
   const act = btn.dataset.docAct;
   if (act === 'open') location.hash = `#/viewer/${id}/1`;
-  else if (act === 'map-qa') {
+  else if (act === 'download-annotated' || act === 'download-original') {
+    const annotated = act === 'download-annotated';
+    const dlBtn = btn.closest('.doc-row')?.querySelector('.doc-dl-btn');
+    const prevHtml = dlBtn?.innerHTML;
+    if (dlBtn && annotated) {
+      dlBtn.disabled = true;
+      dlBtn.innerHTML = '<span class="spinner-border spinner-border-sm me-1" role="status"></span>Preparing PDF…';
+    }
+    try {
+      const res = await downloadDocumentFile(doc, {
+        annotated,
+        onProgress: ({ done, total }) => {
+          if (dlBtn && annotated) dlBtn.innerHTML = `<span class="spinner-border spinner-border-sm me-1" role="status"></span>Exporting ${done}/${total}…`;
+        },
+      });
+      if (res.mode === 'annotated-pdf') toast(`Downloaded annotated PDF (${res.annotatedPages} page${res.annotatedPages === 1 ? '' : 's'} with margin notes).`, 'success', 4000);
+      else if (res.mode === 'markdown') toast('Downloaded study notes file (original PDF is on the device where you uploaded it).', 'dark', 4000);
+      else toast(`Downloaded "${doc.title}".`, 'success', 3000);
+    } catch (err) {
+      toast(err?.message || 'Could not download this book.', 'danger');
+    } finally {
+      if (dlBtn && annotated) {
+        dlBtn.disabled = false;
+        dlBtn.innerHTML = prevHtml;
+      }
+    }
+  } else if (act === 'map-qa') {
     const rowBtn = btn.closest('.doc-row')?.querySelector('.doc-map-btn');
     const prevHtml = rowBtn?.innerHTML;
     if (rowBtn) {
