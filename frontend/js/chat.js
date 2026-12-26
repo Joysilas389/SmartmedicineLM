@@ -1661,14 +1661,19 @@ function renderGroundingBadge(el, m) {
     badge.className = 'grounding-tag grounding-library';
     badge.textContent = bookText;
     badge.title = 'From passages in your own uploaded books, on this device. The pages are listed under the answer.';
+  } else if (hasWeb && m.conceptPages?.length) {
+    const p = m.conceptPages[0];
+    badge.className = 'grounding-tag grounding-verified';
+    badge.textContent = `In your book: ${String(p.docName || '').replace(/_/g, ' ')} p. ${p.label} + web`;
+    badge.title = 'Mapped to your uploaded book (listed under the answer) and supported by reputable medical websites.';
   } else if (hasWeb) {
     badge.className = 'grounding-tag grounding-web';
-    badge.textContent = 'From the web (not your books)';
-    badge.title = 'Your books did not cover this; it comes from reputable medical websites, listed under the answer.';
+    badge.textContent = m.bookNone ? 'From the web (not in your books)' : 'From reputable web sources';
+    badge.title = m.bookNone ? 'Your books did not cover this; it comes from reputable medical websites, listed under the answer.' : 'Grounded in reputable medical websites, listed under the answer.';
   } else if (m.conceptPages?.length) {
     const p = m.conceptPages[0];
     badge.className = 'grounding-tag grounding-library';
-    badge.textContent = `In your book: ${p.docName} p. ${p.label} · tap to add web evidence`;
+    badge.textContent = `In your book: ${String(p.docName || '').replace(/_/g, ' ')} p. ${p.label} · tap to add web evidence`;
     badge.title = 'Your book covers this concept on the pages listed under the answer. Tap to back the explanation with cited reputable sources.';
     asEvidenceButton(badge);
   } else {
@@ -1910,7 +1915,7 @@ function renderSources(el, m) {
     html += `<div class="study-pages"><div class="sp-title"><i class="bi bi-bookmark-star me-1"></i>${pages.length === 1 ? 'Study this page in your book' : 'Study these pages in your book'}${m.conceptPages?.length ? ` <small>· ${escapeHtml(m.conceptPages[0].concept)}</small>` : ''}</div>${pages
       .map(
         (p) => `<button type="button" class="sp-page" data-study-doc="${escapeHtml(p.docId)}" data-page="${p.page}" data-find="${escapeHtml(p.find)}">
-          <span class="sp-where"><b>p. ${p.label}</b> · ${escapeHtml(p.docName)}${p.section ? ` · ${escapeHtml(p.section)}` : ''}</span>
+          <span class="sp-where"><b>p. ${p.label}</b> · ${escapeHtml(String(p.docName || '').replace(/_/g, ' '))}${p.section ? ` · ${escapeHtml(p.section)}` : ''}</span>
           <span class="sp-text">${p.html}</span>${p.why ? `<span class="sp-why"><i class="bi bi-check2-circle me-1"></i>${escapeHtml(p.why)}</span>` : ''}<i class="bi bi-chevron-right"></i></button>`
       )
       .join('')}</div>`;
@@ -1921,7 +1926,7 @@ function renderSources(el, m) {
       <div class="collapse" id="${cid}"><ul class="sources-list">${list
         .map(
           (s) => `<li><button type="button" data-open-source="${s.docId}" data-page="${s.page || 1}" title="${escapeHtml(s.snippet || '')}">
-            <span class="tag">${s.tag}</span><span><span class="d-block">${escapeHtml(s.docName)}</span><span class="where">${s.page ? `Page ${s.label || s.page}` : ''}${s.section ? ` · ${escapeHtml(s.section)}` : ''}</span></span></button></li>`
+            <span class="tag">${s.tag}</span><span><span class="d-block">${escapeHtml(String(s.docName || '').replace(/_/g, ' '))}</span><span class="where">${s.page ? `Page ${s.label || s.page}` : ''}${s.section ? ` · ${escapeHtml(s.section)}` : ''}</span></span></button></li>`
         )
         .join('')}</ul></div>`;
   }

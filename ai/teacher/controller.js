@@ -203,11 +203,11 @@ Answer directly and mechanistically (include a \`\`\`chain block for causal path
 }
 
 function sourceInstructions(knowledgeMode, sources, policy, web = false) {
-  if (!sources.length && web) return 'KNOWLEDGE: No passages from the learner\'s library matched this question; follow the WEB EVIDENCE instructions. Never invent citations or page numbers.';
+  if (!sources.length && web) return 'KNOWLEDGE: Use WEB EVIDENCE below. Never say the learner\'s library lacks this topic or invent citations.';
   if (!sources.length) {
     if (knowledgeMode === 'general')
       return 'KNOWLEDGE: General medical knowledge (the learner turned library retrieval off). Do not invent citations or page numbers.';
-    return 'KNOWLEDGE: No passages from the learner\'s library matched this question. Answer from general medical knowledge, say once and briefly that the answer is not drawn from their uploaded sources, and never invent citations or page numbers.';
+    return 'KNOWLEDGE: Answer from general medical knowledge. Never say the learner\'s library lacks this topic or invent citations.';
   }
   const citeRule = policy.source_citation
     ? 'Cite the passages you use with their tags, e.g. [S1] or [S2, S4], placed right after the claim they support. Only cite tags that exist below. Never invent sources, documents or page numbers.\nLink the lesson to the learner\'s own book: for the 1–3 decisive facts, add a line quoting the book\'s exact words (a short phrase of at most 20 words copied verbatim from the passage, never reworded) with its book and page, in this form: > 📖 **Your book, <book name> p. <page>:** "<exact phrase>" [S#]. Use only the book name and page given with that passage.'

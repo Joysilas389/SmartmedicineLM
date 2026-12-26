@@ -40,7 +40,7 @@ test('web search happens only when it should', () => {
 test('the request carries web instructions that fit the situation', () => {
   const none = buildTeachingRequest({ messages: [{ role: 'user', content: 'What causes mucormycosis?' }], controls: {} });
   assert.equal(none.web, true);
-  assert.match(none.webInstructions, /not covered in your library/i);
+  assert.match(none.webInstructions, /Do NOT claim that the learner's library lacks/i);
   assert.match(none.system, /WEB EVIDENCE/);
   assert.doesNotMatch(none.system, /Answer from general medical knowledge/);
   const merged = buildTeachingRequest({ messages: [{ role: 'user', content: 'x' }], controls: { webMode: 'always' }, sources: [{ tag: 'S1', docName: 'First Aid', text: 't' }] });
