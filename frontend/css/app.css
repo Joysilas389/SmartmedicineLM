@@ -5180,7 +5180,9 @@ html.night .sp-why, [data-bs-theme="dark"] .sp-why { color: #86efac; }
 [data-bs-theme="dark"] .tn-stem-label, html.night .tn-stem-label { background: rgba(196, 181, 253, .18); color: #e9d5ff; }
 .tn-stem[open] .tn-stem-preview { display: none; }
 .tn-stem-full { margin: 6px 0 0; font-size: .81rem; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
-.tn-foot { display: flex; align-items: center; justify-content: flex-end; padding-top: 2px; }
+.tn-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-top: 2px; }
+.tn-del { border: 0; background: transparent; color: #94a3b8; padding: 3px 6px; border-radius: 6px; font-size: .78rem; line-height: 1; }
+.tn-del:hover { color: #e11d48; background: rgba(225, 29, 72, .1); }
 .tn-open { color: #6d28d9; font-weight: 700; font-size: .79rem; text-decoration: none; display: inline-flex; align-items: center; gap: 4px; }
 .tn-open:hover { text-decoration: underline; }
 [data-bs-theme="dark"] .tn-open, html.night .tn-open { color: #c4b5fd; }
