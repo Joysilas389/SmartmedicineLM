@@ -14,6 +14,8 @@ import {
   extractResponseSummary,
   sanitizePdfText,
   wrapPdfLines,
+  cleanSectionLabel,
+  isDuplicateNoteText,
 } from '../frontend/js/tested-notes.js';
 
 test('findPhrase matches full First Aid sentences across PDF ligatures, Greek letters, soft hyphens, and arrows', () => {
@@ -197,6 +199,21 @@ test('sanitizePdfText and wrapPdfLines produce WinAnsi-safe wrapped lines for an
   const lines = wrapPdfLines('This is a long USMLE margin explanation that should wrap neatly into multiple short lines inside the side panel.', 30, 3);
   assert.equal(lines.length, 3);
   assert.ok(lines.every((l) => l.length <= 30));
+});
+
+test('cleanSectionLabel strips raw First Aid running-header artifacts and isDuplicateNoteText suppresses duplicate answer boxes', () => {
+  assert.equal(
+    cleanSectionLabel('IMMUNOLOGY ` IMMUNOLOGY—CELLULAR COMPONENTSSECTION II98'),
+    'IMMUNOLOGY — CELLULAR COMPONENTS'
+  );
+  assert.equal(
+    isDuplicateNoteText(
+      'B. Cytotoxic T cell activation by MHC class I molecules — TAP1 loads cytosolic peptides onto MHC class I',
+      'B. Cytotoxic T cell activation by MHC class I molecules — TAP1 loads cytosolic peptides onto MHC class I in the endoplasmic reticulum.'
+    ),
+    true
+  );
+  assert.equal(isDuplicateNoteText('B. MHC class I', 'TAP1 transports peptides into the ER lumen.'), false);
 });
 
 test('isFirstAidDoc and preferredFirstAidDoc match underscore First Aid 2027 titles and prefer 2027 over 2026', () => {

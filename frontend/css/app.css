@@ -5211,17 +5211,19 @@ html.night .sp-why, [data-bs-theme="dark"] .sp-why { color: #86efac; }
 .tn-note.is-addendum { background: #f0fdf8; border-color: #6ee7b7; }
 [data-bs-theme="dark"] .tn-note.is-addendum, html.night .tn-note.is-addendum { background: #152b26; border-color: #10b981; }
 .tn-num.is-addendum { background: #059669; }
-.tn-add-badge { display: inline-flex; align-items: center; gap: 5px; font-size: .71rem; font-weight: 800; text-transform: uppercase; letter-spacing: .03em; color: #047857; }
+.tn-add-badge { font-size: .71rem; font-weight: 800; text-transform: uppercase; letter-spacing: .03em; line-height: 1.35; color: #047857; overflow-wrap: anywhere; }
 [data-bs-theme="dark"] .tn-add-badge, html.night .tn-add-badge { color: #6ee7b7; }
 .tn-response { font-size: .81rem; line-height: 1.45; color: #134e4a; background: rgba(16, 185, 129, .1); border-left: 3px solid #059669; border-radius: 4px; padding: 5px 8px; overflow-wrap: anywhere; }
 [data-bs-theme="dark"] .tn-response, html.night .tn-response { color: #d1fae5; background: rgba(16, 185, 129, .16); border-left-color: #34d399; }
 @media (min-width: 1000px) { .tn-mobile-jump { display: none; } }
 @media (max-width: 600px) {
-  .viewer-toolbar { gap: 4px; padding: 6px 8px; flex-wrap: nowrap; }
-  .viewer-title { font-size: .86rem; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .viewer-controls { gap: 2px; flex-shrink: 0; }
-  .viewer-controls .btn-icon { width: 32px; height: 32px; }
-  .page-input input { width: 42px; padding: 2px 4px; font-size: .8rem; }
+  .viewer-toolbar { gap: 4px; padding: 6px 8px; flex-wrap: nowrap; align-items: center; }
+  .viewer-title { display: none; }
+  .viewer-controls { gap: 2px; flex: 1 1 auto; min-width: 0; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; white-space: nowrap; }
+  .viewer-controls::-webkit-scrollbar { display: none; }
+  .viewer-controls .btn-icon { width: 32px; height: 32px; flex: 0 0 auto; }
+  .page-input { flex: 0 0 auto; white-space: nowrap; font-size: .78rem; }
+  .page-input input { width: 44px; padding: 2px 4px; font-size: .8rem; }
   .tested-notes { padding: 10px; border-radius: 14px; }
   .tn-note { padding: 9px 10px 9px 32px; }
 }

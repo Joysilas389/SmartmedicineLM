@@ -1,4 +1,4 @@
-import { testedOnPage, testedPagesInDoc, computePdfRenderMetrics, backfillDocumentMappings, isFirstAidDoc, downloadDocumentFile, deleteTestedNote } from './tested-notes.js';
+import { testedOnPage, testedPagesInDoc, computePdfRenderMetrics, backfillDocumentMappings, isFirstAidDoc, downloadDocumentFile, deleteTestedNote, cleanSectionLabel, isDuplicateNoteText } from './tested-notes.js';
 import { generateJson } from './ai-tasks.js';
 /* Document viewer (spec §10): thumbnails, navigation, zoom, search, selectable text, page actions. */
 import { examShort } from './exams.js';
@@ -306,13 +306,16 @@ async function showTestedNotes(sheetEl, docId, page) {
       const isAdd = n.kind === 'addendum' || !n.phrase;
       const num = numOf(n.hlId);
       const preview = n.stem.length > 150 ? `${n.stem.slice(0, 150)}…` : n.stem;
+      const sec = cleanSectionLabel(n.section);
+      const showConcept = n.concept && !/^(why not the other|what your documents say|common misconception|the physical picture)/i.test(n.concept);
+      const showResponse = isAdd && n.response && !isDuplicateNoteText(n.response, n.answer);
       return `<article class="tn-note${isAdd ? ' is-addendum' : ''}" data-hl="${escapeHtml(n.hlId)}">
         <span class="tn-num${isAdd ? ' is-addendum' : ''}" aria-hidden="true">${isAdd ? '+' : num}</span>
-        ${isAdd ? `<div class="tn-add-badge"><i class="bi bi-plus-circle-fill"></i><span>Added to First Aid${n.section ? ` · ${escapeHtml(n.section)}` : ' · Not in text'}</span></div>` : ''}
-        ${n.concept ? `<div class="tn-concept">${escapeHtml(n.concept)}</div>` : ''}
+        ${isAdd ? `<div class="tn-add-badge">Added to First Aid${sec ? ` · ${escapeHtml(sec)}` : ''}</div>` : ''}
+        ${showConcept ? `<div class="tn-concept">${escapeHtml(n.concept)}</div>` : ''}
         ${n.answer ? `<div class="tn-ans"><i class="bi bi-check-circle-fill"></i><span>${escapeHtml(n.answer)}</span></div>` : ''}
         ${n.phrase ? `<div class="tn-phrase">“${escapeHtml(n.phrase.slice(0, 260))}${n.phrase.length > 260 ? '…' : ''}”</div>` : ''}
-        ${isAdd && n.response ? `<div class="tn-response">${escapeHtml(n.response)}</div>` : ''}
+        ${showResponse ? `<div class="tn-response">${escapeHtml(n.response)}</div>` : ''}
         ${n.why && !isAdd ? `<div class="tn-why"><i class="bi bi-stars"></i><span>${escapeHtml(n.why)}</span></div>` : ''}
         ${n.stem ? `<details class="tn-stem"><summary><span class="tn-stem-label">USMLE Vignette</span> <span class="tn-stem-preview">${escapeHtml(preview)}</span></summary><p class="tn-stem-full">${escapeHtml(n.stem)}</p></details>` : ''}
         <div class="tn-foot">
