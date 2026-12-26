@@ -321,7 +321,7 @@ export function extractAnswerFromLesson(text = '') {
   return bold ? bold[0].replace(/\*\*/g, '').replace(/\s+/g, ' ').trim().slice(0, 240) : '';
 }
 
-const META_HEADING_RE = /^(what your documents say|offline answer|common misconception|the physical picture|plain[- ]english mental picture|confirming your understanding|step\s*[12]\s*[—–-]\s*key clues|annotated vignette|margin notes|definitive answer|first-principles mechanism|systematic elimination|comparison table|final answer|why each|building the causal chain|the single most important clue|clinical pearl|core concept)/i;
+const META_HEADING_RE = /^(what your documents say|offline answer|common misconception|the physical picture|plain[- ]english mental picture|confirming your understanding|step\s*[12]\s*[—–-]\s*key clues|step\s*\d+\s*[:—–-]|annotated vignette|margin notes|definitive answer|first-principles mechanism|systematic elimination|comparison table|final answer|why each|why not the other|why the other|other options|distractors|building the causal chain|the single most important clue|clinical pearl|core concept|summary|recap|overview|key takeaway)/i;
 
 /** Extracts a genuine medical concept heading from an assistant lesson (ignoring meta/template headings). */
 export function extractConceptFromLesson(text = '', fallback = '') {
@@ -332,6 +332,34 @@ export function extractConceptFromLesson(text = '', fallback = '') {
     if (h && !META_HEADING_RE.test(h)) return h.slice(0, 140);
   }
   return '';
+}
+
+/**
+ * Cleans raw PDF running headers (e.g. "IMMUNOLOGY ` IMMUNOLOGY—CELLULAR COMPONENTSSECTION II98")
+ * into a crisp, readable section label ("Immunology — Cellular Components").
+ */
+export function cleanSectionLabel(section = '') {
+  let s = String(section || '')
+    .replace(/[`~|]/g, ' ')
+    .replace(/SECTION\s*[IVX]+\s*\d*/gi, ' ')
+    .replace(/\b\d{1,4}\s*$/g, '')
+    .replace(/\s*[—–-]\s*/g, ' — ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  // Deduplicate repeated leading chapter name (e.g. "IMMUNOLOGY IMMUNOLOGY — CELLULAR COMPONENTS")
+  s = s.replace(/^([A-Za-z][A-Za-z &/]+?)\s+\1(?=\s|—|$)/i, '$1').trim();
+  s = s.replace(/^—\s*|\s*—$/g, '').trim();
+  if (s.length < 3) return '';
+  return s.slice(0, 64);
+}
+
+/** True when `response` duplicates `answer` (so we never show the same text twice in a card). */
+export function isDuplicateNoteText(a = '', b = '') {
+  const na = normalizeQuery(a, true);
+  const nb = normalizeQuery(b, true);
+  if (!na || !nb) return false;
+  const prefix = Math.min(48, na.length, nb.length);
+  return na === nb || na.includes(nb) || nb.includes(na) || na.slice(0, prefix) === nb.slice(0, prefix);
 }
 
 const FRONT_MATTER_RE = /\b(Preface|Contributors|Acknowledgments|Table of Contents|How to Use This Book|Selected USMLE Laboratory Values|Resident,\s*Department of|Associate Professor of|Assistant Professor of|Medical Student,\s*|Copyright\s*©|ISBN\s*978|All rights reserved|First Aid Team|Senior Editors|Faculty Advisors)\b/i;
