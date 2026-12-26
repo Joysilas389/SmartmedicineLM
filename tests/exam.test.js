@@ -76,3 +76,27 @@ test('UWorld Exam polish, exam-date recall compression, phone Pin-test occlusion
   assert.match(read('frontend/css/app.css'), /\.callout-bottomline/);
 });
 
+test('Takeaway card extractor & pull-based Prove-it / Share-card wiring', async () => {
+  const { extractTakeawayData } = await import('../frontend/js/takeaway-card.js');
+  const md = `## Peripheral T-Cell Tolerance (Abatacept)
+\`\`\`chain
+CTLA4-Ig binds CD80/86 :: outcompetes CD28
+Signal 2 blocked :: signal 1 alone
+Autoreactive T cell → anergy
+↓ IL-2 and ↓ CRP
+\`\`\`
+> [!BOTTOMLINE]
+> Blocking CD28–CD80/86 with **CTLA4-Ig** leaves signal 1 alone, causing peripheral T-cell **anergy** and falling IL-2.`;
+  const d = extractTakeawayData(md, 'Fallback');
+  assert.equal(d.title, 'Peripheral T-Cell Tolerance (Abatacept)');
+  assert.match(d.bottomLine, /CTLA4-Ig.*anergy/);
+  assert.equal(d.chain.length, 4);
+  assert.equal(d.chain[0], 'CTLA4-Ig binds CD80/86');
+
+  const chatSrc = read('frontend/js/chat.js');
+  assert.match(chatSrc, /data-action="prove-it"/);
+  assert.match(chatSrc, /data-action="share-card"/);
+  assert.match(chatSrc, /shareTakeawayCard/);
+});
+
+

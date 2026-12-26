@@ -1,6 +1,6 @@
 import { bookQuotes, bestSentence, recordTested, topSentences, readBookPick } from './tested-notes.js';
 import { generateJson } from './ai-tasks.js';
-import { logMistake } from './mistakes.js';
+import { logMistake, noteAnswer } from './mistakes.js';
 import { isPastedVignette } from './vignette-rule.js';
 import { initTutor, activeSession, addQuestion, setLesson, breakCardHtml, runBreak, openTutorPanel, setChatFocus } from './tutor.js';
 import { printedPage } from './page-labels.js';
@@ -27,7 +27,7 @@ import { questionHeadings, questionsDone, nextRange, looksCutOffMidSentence, for
 import { continuationBase, stitch } from './continue-text.js';
 import { openDialogue } from './dialogue.js';
 import { findMemoryEchoes, renderMemoryEchoesHtml } from './memory-echo.js';
-import { docsForExam } from './exams.js';
+import { docsForExam, examLabel } from './exams.js';
 
 const els = {};
 const composer = { images: [], pinned: null, uploads: new Map(), imageKind: 'auto', imageTask: 'explain' };
@@ -1499,12 +1499,15 @@ async function appendMessage(m, { streaming = false } = {}) {
       <div class="msg-sources"></div>
       <div class="msg-booklet"></div>
       <div class="msg-check"></div>
+      <div class="msg-prove"></div>
       <div class="msg-understood"></div>
       <div class="msg-tutor"></div>
       <div class="msg-actions">
+        <button class="msg-act" data-action="prove-it" title="30-second twist question to lock this concept in"><i class="bi bi-lightning-charge"></i><span>Prove it</span></button>
         <button class="msg-act" data-action="reexplain" title="Explain this differently"><i class="bi bi-arrow-repeat"></i><span>Explain differently</span></button>
         <button class="msg-act" data-action="explainback" title="Explain it back in your own words and get graded"><i class="bi bi-chat-square-quote"></i><span>Explain it back</span></button>
         <button class="msg-act" data-action="verify" title="Cross-check facts, alleles, targets, and guidelines against reputable sources"><i class="bi bi-shield-check"></i><span>Verify facts</span></button>
+        <button class="btn-icon" data-action="share-card" type="button" aria-label="Share takeaway card" title="Share Exam Bottom Line card (WhatsApp / PNG)"><i class="bi bi-share"></i></button>
         <button class="btn-icon" data-action="focus" type="button" aria-label="Read full screen" title="Read full screen"><i class="bi bi-arrows-fullscreen"></i></button>
         <button class="btn-icon" data-action="listen" type="button" aria-label="Listen" title="Listen"><i class="bi bi-volume-up"></i></button>
         <button class="btn-icon" data-action="dialogue" type="button" aria-label="Listen as a tutor dialogue" title="Listen as a tutor–student dialogue"><i class="bi bi-headphones"></i></button>
@@ -1992,6 +1995,86 @@ async function onThreadClick(e) {
   } else if (act.dataset.action === 'tutor-full') {
     if (state.streaming) return;
     composeAndSend('Give me the full lesson for this question: the complete step-by-step mechanism from zero, the high-yield contrasts and the treatment, in plain language.', { newChat: false });
+  } else if (act.dataset.action === 'share-card') {
+    const node = act.closest('.msg');
+    const msg = await db.get('messages', node?.dataset.id);
+    if (!msg?.content) return;
+    act.disabled = true;
+    try {
+      const { shareTakeawayCard } = await import('./takeaway-card.js');
+      const res = await shareTakeawayCard({
+        markdown: msg.content,
+        title: msg.concept || currentChat()?.title?.replace(/ — .*/, '') || 'Medical Concept',
+        examLabel: examLabel(),
+      });
+      if (res === 'downloaded') toast('Takeaway card saved as PNG — ready to share!', 'success', 2600);
+      else if (res === 'shared') toast('Takeaway card shared!', 'success', 2200);
+    } catch (err) {
+      toast(err?.message || 'Could not generate takeaway card.', 'warning');
+    } finally {
+      act.disabled = false;
+    }
+  } else if (act.dataset.action === 'prove-it') {
+    const node = act.closest('.msg');
+    const box = node?.querySelector('.msg-prove');
+    if (!node || !box) return;
+    if (box.querySelector('.prove-card')) {
+      box.innerHTML = '';
+      return;
+    }
+    const msg = await db.get('messages', node.dataset.id);
+    if (!msg?.content) return;
+    const topic = msg.concept || currentChat()?.title?.replace(/ — .*/, '') || 'This concept';
+    box.innerHTML = `<div class="prove-card"><div class="prove-head"><span><i class="bi bi-lightning-charge"></i> 30-second mastery check</span><button type="button" class="prove-close" aria-label="Close">✕</button></div><div class="prove-loading"><span class="spinner-border spinner-border-sm"></span> Crafting a fresh twist on ${escapeHtml(topic)}…</div></div>`;
+    box.querySelector('.prove-close')?.addEventListener('click', () => (box.innerHTML = ''));
+    try {
+      const [{ readNewQuestion }, raw] = await Promise.all([
+        import('./exam-pure.js'),
+        generateJson('examq', { concept: topic, original: msg.content.slice(0, 2600), exam: state.settings?.exam || 'step1' }),
+      ]);
+      const q = readNewQuestion(raw, topic);
+      if (!box.isConnected || !box.querySelector('.prove-card')) return;
+      if (!q) {
+        box.innerHTML = '';
+        toast('Could not craft a twist question for this reply. Try again.', 'info');
+        return;
+      }
+      box.innerHTML = `<div class="prove-card" data-no-highlight>
+        <div class="prove-head"><span><i class="bi bi-lightning-charge"></i> Prove it · ${escapeHtml(topic)}</span><button type="button" class="prove-close" aria-label="Close">✕</button></div>
+        <div class="prove-stem">${escapeHtml(q.stem)}</div>
+        <div class="prove-opts">${q.options.map((o) => `<button type="button" class="prove-opt" data-opt="${o.id}"><b>${o.id}.</b> ${escapeHtml(o.text)}</button>`).join('')}</div>
+        <div class="prove-fb" hidden></div>
+      </div>`;
+      box.querySelector('.prove-close')?.addEventListener('click', () => (box.innerHTML = ''));
+      box.querySelector('.prove-opts')?.addEventListener('click', (ev) => {
+        const btn = ev.target.closest('.prove-opt');
+        if (!btn || btn.disabled) return;
+        const pickedId = btn.dataset.opt;
+        const picked = q.options.find((o) => o.id === pickedId);
+        const right = q.options.find((o) => o.correct);
+        const ok = Boolean(picked?.correct);
+        noteAnswer(topic, ok);
+        if (!ok) logMistake({ qid: msg.id, topic, stem: q.stem, source: 'prove-it', picked: pickedId, right: right?.id || '' });
+        box.querySelectorAll('.prove-opt').forEach((b) => {
+          b.disabled = true;
+          const oid = b.dataset.opt;
+          if (oid === right?.id) b.classList.add('right');
+          else if (oid === pickedId) b.classList.add('wrong');
+          else b.classList.add('dim');
+        });
+        const fb = box.querySelector('.prove-fb');
+        if (fb) {
+          fb.hidden = false;
+          fb.className = `prove-fb ${ok ? 'ok' : 'no'}`;
+          fb.innerHTML = ok
+            ? `<b>Locked in ✓</b> ${escapeHtml(right?.why || 'You applied the mechanism cleanly to a new patient.')}`
+            : `<b>Answer: ${escapeHtml(right?.id || '')}.</b> ${escapeHtml(right?.why || '')}${picked?.flip ? ` <em>(${escapeHtml(picked.id)} would fit if ${escapeHtml(picked.flip)}.)</em>` : ''}`;
+        }
+      });
+    } catch {
+      if (box.isConnected) box.innerHTML = '';
+      toast('Could not load a mastery check right now.', 'warning');
+    }
   } else if (act.dataset.action === 'understood' || act.dataset.action === 'understood-check') {
     if (state.streaming) return;
     const node = act.closest('.msg');
@@ -1999,7 +2082,7 @@ async function onThreadClick(e) {
     const m = msgs.find((x) => x.id === node?.dataset.id);
     if (!m) return;
     if (act.dataset.action === 'understood-check') {
-      composeAndSend('Quiz me with one simple question to check I understood this. Wait for my answer before explaining.', { newChat: false });
+      node.querySelector('[data-action="prove-it"]')?.click();
       return;
     }
     m.understood = act.dataset.v;
