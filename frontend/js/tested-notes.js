@@ -341,7 +341,7 @@ export function extractConceptFromLesson(text = '', fallback = '') {
 export function cleanSectionLabel(section = '') {
   let s = String(section || '')
     .replace(/[`~|]/g, ' ')
-    .replace(/SECTION\s*[IVX]+\s*\d*/gi, ' ')
+    .replace(/SEC\s*TION\s*[IVX]*\s*\d*/gi, ' ')
     .replace(/\b\d{1,4}\s*$/g, '')
     .replace(/\s*[—–-]\s*/g, ' — ')
     .replace(/\s+/g, ' ')
@@ -599,10 +599,26 @@ export async function mapQAPairToDoc({ pair, doc, searchFn, verifyFn }) {
             test: { ...baseTest, why: pick.why || baseTest.why },
           };
         }
-        // AI explicitly determined the exact tested fact is NOT stated verbatim in First Aid:
-        // only attach as a topic-page addendum if the best content page genuinely covers this medical topic (>= 2 core terms).
+        // AI did not pick one verbatim sentence: if a single sentence on the best content page
+        // still carries >= 3 distinct answer terms (e.g. TAP + MHC + CD8 on Bare Lymphocyte Syndrome),
+        // highlight it directly; otherwise attach as a topic-page addendum.
         const bestTopic = candidates.sort((a, b) => b.coreHits - a.coreHits)[0];
         if (bestTopic && bestTopic.coreHits >= 2) {
+          const ansTerms = queryTermsFrom('', pair.answer);
+          const strongSentence =
+            ansTerms.length >= 3
+              ? bestTopic.sentences.find((s) => ansTerms.filter((t) => fold(s).includes(fold(t))).length >= 3)
+              : '';
+          if (strongSentence) {
+            return {
+              docId: doc.id,
+              page: bestTopic.page,
+              phrase: strongSentence,
+              kind: 'highlight',
+              section: bestTopic.section,
+              test: baseTest,
+            };
+          }
           return {
             docId: doc.id,
             page: bestTopic.page,

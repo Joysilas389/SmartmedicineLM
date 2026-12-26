@@ -207,6 +207,10 @@ test('cleanSectionLabel strips raw First Aid running-header artifacts and isDupl
     'IMMUNOLOGY — CELLULAR COMPONENTS'
   );
   assert.equal(
+    cleanSectionLabel('IMMUNOLOGY — CELLULAR COMPONENTSSEC TION II98'),
+    'IMMUNOLOGY — CELLULAR COMPONENTS'
+  );
+  assert.equal(
     isDuplicateNoteText(
       'B. Cytotoxic T cell activation by MHC class I molecules — TAP1 loads cytosolic peptides onto MHC class I',
       'B. Cytotoxic T cell activation by MHC class I molecules — TAP1 loads cytosolic peptides onto MHC class I in the endoplasmic reticulum.'
