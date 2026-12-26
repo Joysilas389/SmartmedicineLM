@@ -259,7 +259,7 @@ export async function testedOnPage(docId, page) {
 export async function testedPagesInDoc(docId) {
   if (!docId) return [];
   const prefix = `pdf:${docId}:`;
-  const all = await db.getAll('highlights').catch(() => []);
+  const all = await db.all('highlights').catch(() => []);
   const pages = new Set();
   for (const h of all) {
     if (!h?.target?.startsWith(prefix) || !h.tested?.length) continue;
@@ -295,9 +295,21 @@ export function computePdfRenderMetrics({ baseWidth, baseHeight, availWidth, zoo
   return { scale, outputScale, cssWidth, cssHeight, canvasWidth, canvasHeight, transform };
 }
 
-/** True when a library document is a First Aid textbook (e.g. First Aid 2027). */
+/** True when a library document is a First Aid textbook (handles spaces, underscores, or hyphens). */
 export function isFirstAidDoc(doc) {
-  return /\bfirst\s*aid\b/i.test(`${doc?.title || ''} ${doc?.fileName || ''}`);
+  const label = `${doc?.title || ''} ${doc?.fileName || ''}`.replace(/[_\-.]+/g, ' ');
+  return /\bfirst\s+aid\b/i.test(label);
+}
+
+/** Picks the newest ready First Aid edition in `docs` (e.g. First Aid 2027 ahead of 2026). */
+export function preferredFirstAidDoc(docs = []) {
+  const fa = (docs || []).filter((d) => d?.status === 'ready' && isFirstAidDoc(d));
+  if (!fa.length) return null;
+  const yearOf = (d) => {
+    const m = `${d?.title || ''} ${d?.fileName || ''}`.match(/20(2\d|3\d)/);
+    return m ? Number(m[0]) : 0;
+  };
+  return fa.sort((a, b) => yearOf(b) - yearOf(a) || (b.createdAt || 0) - (a.createdAt || 0))[0];
 }
 
 /** Extracts a clean one-line correct answer from a lesson's [!ANSWER] callout or bold answer line. */
@@ -502,8 +514,8 @@ export async function backfillDocumentMappings(doc, { searchFn, onProgress } = {
   if (!doc?.id || doc.status !== 'ready') return { total: 0, scanned: 0, newlyMapped: 0, pages: [] };
   const prefix = `pdf:${doc.id}:`;
   const [existingHighlights, allMessages] = await Promise.all([
-    db.getAll('highlights').catch(() => []),
-    db.getAll('messages').catch(() => []),
+    db.all('highlights').catch(() => []),
+    db.all('messages').catch(() => []),
   ]);
 
   const alreadyMapped = new Set();
@@ -621,7 +633,7 @@ export async function downloadDocumentFile(doc, { annotated = true, onProgress }
     const chunks = (await db.byIndex('chunks', 'docId', doc.id).catch(() => [])).sort((a, b) => (a.page || 0) - (b.page || 0));
     const notesByPage = new Map();
     const prefix = `pdf:${doc.id}:`;
-    for (const h of await db.getAll('highlights').catch(() => [])) {
+    for (const h of await db.all('highlights').catch(() => [])) {
       if (!h?.target?.startsWith(prefix) || !h.tested?.length) continue;
       const p = Number(h.target.slice(prefix.length));
       if (!notesByPage.has(p)) notesByPage.set(p, []);
@@ -659,7 +671,7 @@ export async function downloadDocumentFile(doc, { annotated = true, onProgress }
   // Collect all mapped USMLE vignettes & "Added to First Aid" addenda grouped by 1-based PDF page
   const prefix = `pdf:${doc.id}:`;
   const byPage = new Map();
-  for (const h of await db.getAll('highlights').catch(() => [])) {
+  for (const h of await db.all('highlights').catch(() => [])) {
     if (!h?.target?.startsWith(prefix) || !h.tested?.length) continue;
     const p = Number(h.target.slice(prefix.length));
     if (!Number.isInteger(p) || p < 1) continue;
