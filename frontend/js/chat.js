@@ -1,4 +1,4 @@
-import { bookQuotes, bestSentence, recordTested, topSentences, readBookPick, isFirstAidDoc, preferredFirstAidDoc, mapQAPairToDoc, extractAnswerFromLesson, extractConceptFromLesson, extractResponseSummary } from './tested-notes.js';
+import { bookQuotes, bestSentence, recordTested, topSentences, readBookPick, isFirstAidDoc, preferredFirstAidDoc, isFirstAidContentPage, mapQAPairToDoc, extractAnswerFromLesson, extractConceptFromLesson, extractResponseSummary } from './tested-notes.js';
 import { generateJson } from './ai-tasks.js';
 import { logMistake, noteAnswer } from './mistakes.js';
 import { isPastedVignette } from './vignette-rule.js';
@@ -1737,13 +1737,14 @@ async function linkToBook(aiMsg, text, chat) {
   for (const m of marks) await recordTested({ ...m, test });
 
   // Guarantee incremental continuation onto First Aid (e.g. First Aid 2027) for every new question —
-  // highlighting verbatim matches, or adding an "Added to First Aid" note to the matching topic page if not in First Aid.
+  // AI-verified highlighting on real medical content pages, or topic-page addendum if not in First Aid.
   const faDoc = preferredFirstAidDoc(state.documents);
   if (faDoc && !marks.some((m) => m.docId === faDoc.id)) {
     const mapped = await mapQAPairToDoc({
       pair: { chatId: chat.id, msgId: aiMsg.id, stem: test.stem, text, concept, answer, response, conceptPages: aiMsg.conceptPages || [], at: test.at },
       doc: faDoc,
       searchFn: search,
+      verifyFn: (payload) => generateJson('bookpick', payload),
     });
     if (mapped) await recordTested({ ...mapped, test: { ...mapped.test, why: mapped.test.why || test.why } });
   }
@@ -1779,6 +1780,7 @@ async function conceptPagesFor(block, aiMsg, answerText = '') {
   for (const h of hits) {
     const key = `${h.chunk.docId}:${h.chunk.page}`;
     if (seen.has(key)) continue;
+    if (!isFirstAidContentPage(docOf.get(h.chunk.docId), h.chunk.page, h.chunk.text)) continue;
     seen.add(key);
     const sentences = topSentences(h.chunk.text, terms, 4);
     if (!sentences.length) continue;

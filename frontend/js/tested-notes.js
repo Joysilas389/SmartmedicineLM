@@ -145,7 +145,7 @@ export function bestSentence(text = '', terms = []) {
 export function topSentences(text = '', terms = [], n = 4) {
   const want = [...new Set(terms.map(fold).filter((t) => t.length >= 4))];
   return splitFacts(text)
-    .filter((t) => t.length >= 18 && t.length <= 360)
+    .filter((t) => t.length >= 28 && t.length <= 360)
     .map((t) => ({ t, n: want.filter((w) => fold(t).includes(w)).length }))
     .filter((x) => x.n > 0)
     .sort((a, b) => b.n - a.n || b.t.length - a.t.length)
@@ -321,19 +321,49 @@ export function extractAnswerFromLesson(text = '') {
   return bold ? bold[0].replace(/\*\*/g, '').replace(/\s+/g, ' ').trim().slice(0, 240) : '';
 }
 
-/** Extracts a short concept heading from an assistant lesson when conceptName was not saved. */
+const META_HEADING_RE = /^(what your documents say|offline answer|common misconception|the physical picture|plain[- ]english mental picture|confirming your understanding|step\s*[12]\s*[—–-]\s*key clues|annotated vignette|margin notes|definitive answer|first-principles mechanism|systematic elimination|comparison table|final answer|why each|building the causal chain|the single most important clue|clinical pearl|core concept)/i;
+
+/** Extracts a genuine medical concept heading from an assistant lesson (ignoring meta/template headings). */
 export function extractConceptFromLesson(text = '', fallback = '') {
   const cleanFallback = String(fallback || '').trim();
-  if (cleanFallback) return cleanFallback.slice(0, 140);
-  const heading = String(text || '').match(/^#{1,3}\s+([^\n]{4,120})/m);
-  return heading ? heading[1].replace(/[*_`]/g, '').trim().slice(0, 140) : '';
+  if (cleanFallback && !META_HEADING_RE.test(cleanFallback)) return cleanFallback.slice(0, 140);
+  for (const m of String(text || '').matchAll(/^#{1,3}\s+([^\n]{4,120})/gm)) {
+    const h = m[1].replace(/[*_`]/g, '').trim();
+    if (h && !META_HEADING_RE.test(h)) return h.slice(0, 140);
+  }
+  return '';
+}
+
+const FRONT_MATTER_RE = /\b(Preface|Contributors|Acknowledgments|Table of Contents|How to Use This Book|Selected USMLE Laboratory Values|Resident,\s*Department of|Associate Professor of|Assistant Professor of|Medical Student,\s*|Copyright\s*©|ISBN\s*978|All rights reserved|First Aid Team|Senior Editors|Faculty Advisors)\b/i;
+
+/**
+ * True only for real medical content pages of a textbook (excludes cover, copyright, contributors,
+ * preface, TOC, exam-prep guide, Selected USMLE Lab Values, and back index pages).
+ */
+export function isFirstAidContentPage(doc, page, text = '') {
+  const p = Number(page) || 0;
+  if (p < 1) return false;
+  const off = Number(doc?.pageOffset) || 0;
+  if (off > 0 && p <= off) return false;
+  const total = Number(doc?.pageCount) || 0;
+  if (isFirstAidDoc(doc) && total > 300) {
+    // First Aid front matter + Section I Guide + Selected Lab Values sit in the first ~28 PDF pages
+    if (p <= Math.max(28, off)) return false;
+    // Back index pages (dense "Topic, 123, 456" entries) sit in the final ~45 pages
+    if (p > total - 45) {
+      const numRatio = ((String(text).match(/\b\d{2,3}\b/g) || []).length) / Math.max(1, String(text).split(/\s+/).length);
+      if (numRatio > 0.18 || /\bIndex\b/i.test(String(text).slice(0, 120))) return false;
+    }
+  }
+  if (text && FRONT_MATTER_RE.test(String(text).slice(0, 1200))) return false;
+  return true;
 }
 
 const STOP_WORDS = new Set(
-  'the and with from that this which what most likely following patient year years old man woman comes clinic office presents history shows these those there their after before into over under about would could should because given best next step first many most more less than then when where while being been have were your also only very some such each other both further explain please basics jargon knowledge topic understand'.split(' ')
+  'the and with from that this which what most likely following patient year years old man woman boy girl infant comes clinic office hospital emergency department brought presents history shows these those there their after before into over under about would could should because given best next step first many most more less than then when where while being been have were your also only very some such each other both further explain please basics jargon knowledge topic understand selected clues pivots common misconception physical picture confirming understanding documents resident question vignette answer option choice correct explanation exam usmle student review section table values normal abnormal reveals least days weeks months hours past without symptoms examination temperature blood pressure heart rate pulse respiratory medicine medical'.split(' ')
 );
 
-function queryTermsFrom(concept, answer, stem) {
+function queryTermsFrom(concept, answer, stem = '') {
   const raw = `${concept} ${answer} ${stem}`.toLowerCase().match(/[a-z][a-z0-9+-]{3,}/g) || [];
   const seen = new Set();
   const out = [];
@@ -341,7 +371,7 @@ function queryTermsFrom(concept, answer, stem) {
     if (STOP_WORDS.has(w) || seen.has(w)) continue;
     seen.add(w);
     out.push(w);
-    if (out.length >= 16) break;
+    if (out.length >= 14) break;
   }
   return out;
 }
@@ -369,9 +399,19 @@ export function extractResponseSummary(text = '') {
   return (paras[0] || '').slice(0, 440);
 }
 
+/** True when a user message looks like an actual USMLE/medical exam vignette or MCQ. */
+export function looksLikeExamQuestion(stem = '') {
+  const s = String(stem || '').replace(/\s+/g, ' ').trim();
+  if (s.length < 45) return false;
+  const hasOptions = /\bA[.)]\s+\S+[\s\S]{3,}\bB[.)]\s+\S+/i.test(s);
+  const hasVignette = /\b\d{1,3}[- ]year[- ]old\b/i.test(s) && (/\?/.test(s) || s.length >= 140);
+  const hasMcqAsk = /\b(which of the following|most likely (diagnosis|cause|mechanism|finding|pathogen|drug|enzyme|interaction|next step)|best next step)\b/i.test(s);
+  return hasOptions || hasVignette || hasMcqAsk;
+}
+
 /**
- * Pure extractor: pairs every substantive past assistant lesson with the user question that asked it,
- * sorted chronologically so backfill mapping can resume cleanly from where it stopped.
+ * Pure extractor: pairs ONLY real exam questions / tested medical concepts with their AI lessons
+ * (skips offline document dumps, casual follow-up banter, and duplicate vignettes), sorted chronologically.
  */
 export function extractPastQAPairs(messages = []) {
   const byChat = new Map();
@@ -381,6 +421,7 @@ export function extractPastQAPairs(messages = []) {
     byChat.get(m.chatId).push(m);
   }
   const pairs = [];
+  const seenStems = new Set();
   for (const [chatId, list] of byChat) {
     list.sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
     let lastUser = null;
@@ -391,16 +432,26 @@ export function extractPastQAPairs(messages = []) {
       }
       if (m.role !== 'assistant') continue;
       const text = String(m.text || m.content || '').trim();
-      if (text.length < 120) continue;
+      if (text.length < 180) continue;
+      // Skip offline fallback dumps ("Offline answer. ... What your documents say")
+      if (/Offline answer\.|##\s*What your documents say/i.test(text.slice(0, 400))) continue;
       const stem = String(m.studyFor || lastUser?.text || lastUser?.content || '').replace(/\s+/g, ' ').trim();
-      if (stem.length < 25) continue;
+      if (stem.length < 40) continue;
+      const concept = extractConceptFromLesson(text, m.conceptName || m.concept || '');
+      const answer = extractAnswerFromLesson(text);
+      const isExam = looksLikeExamQuestion(stem);
+      // Only map real exam questions/vignettes OR definitive answered medical concepts
+      if (!isExam && !(answer && concept)) continue;
+      const stemKey = normalizeQuery(stem.slice(0, 140), true);
+      if (stemKey.length >= 30 && seenStems.has(stemKey)) continue;
+      if (stemKey.length >= 30) seenStems.add(stemKey);
       pairs.push({
         chatId,
         msgId: m.id,
         stem: stem.slice(0, 1600),
         text,
-        concept: extractConceptFromLesson(text, m.conceptName || m.concept || ''),
-        answer: extractAnswerFromLesson(text),
+        concept,
+        answer,
         response: extractResponseSummary(text),
         conceptPages: Array.isArray(m.conceptPages) ? m.conceptPages : [],
         at: m.createdAt || Date.now(),
@@ -411,14 +462,16 @@ export function extractPastQAPairs(messages = []) {
 }
 
 /**
- * Maps a single Q&A pair onto a specific document (e.g. First Aid 2027):
- *   1. Direct 📖 quote in the lesson → 'highlight'
- *   2. Saved conceptPage for this doc → 'highlight'
- *   3. Local retrieval: if the First Aid page states the answer fact → 'highlight' (full sentence)
- *   4. If the exact answer is NOT in First Aid, finds the matching topic/section page in First Aid
- *      and attaches an 'addendum' ("Added to First Aid · Not in text") card with the answer & response!
+ * Maps a single exam Q&A pair onto a real medical content page of `doc` (e.g. First Aid 2027):
+ *   1. Direct 📖 quote on a content page → 'highlight'
+ *   2. Saved conceptPage on a content page → 'highlight'
+ *   3. Focused medical-concept search (concept + answer, NEVER noisy vignette filler) filtered strictly
+ *      to real content pages (excluding preface, contributors, TOC, lab values, index).
+ *   4. AI `verifyFn` (bookpick) confirms the ONE exact First Aid explanation sentence; if not stated
+ *      verbatim in First Aid, attaches a 'kind: addendum' ONLY when a real content page has strong
+ *      medical concept overlap (>= 2 distinct concept/answer terms) — never mapping garbage!
  */
-export async function mapQAPairToDoc({ pair, doc, searchFn }) {
+export async function mapQAPairToDoc({ pair, doc, searchFn, verifyFn }) {
   if (!pair || !doc?.id) return null;
   const response = pair.response || extractResponseSummary(pair.text || '');
   const baseTest = {
@@ -432,21 +485,25 @@ export async function mapQAPairToDoc({ pair, doc, searchFn }) {
     at: pair.at || Date.now(),
   };
 
-  // 1. Direct 📖 quote in the lesson matching this book
+  // 1. Direct 📖 quote in the lesson matching this book (content pages only)
   const quote = bookQuotes(pair.text).find(
-    (q) => norm(q.book) === norm(doc.title) || (isFirstAidDoc(doc) && /\bfirst\s*aid\b/i.test(q.book))
+    (q) => norm(q.book) === norm(doc.title) || (isFirstAidDoc(doc) && /\bfirst[\s_.-]+aid\b/i.test(q.book))
   );
   if (quote && quote.page > 0) {
     const pdfPage = quote.page + (Number(doc.pageOffset) || 0);
-    return { docId: doc.id, page: pdfPage, phrase: quote.phrase, kind: 'highlight', test: baseTest };
+    if (isFirstAidContentPage(doc, pdfPage, quote.phrase) && quote.phrase.length >= 24) {
+      return { docId: doc.id, page: pdfPage, phrase: quote.phrase, kind: 'highlight', test: baseTest };
+    }
   }
 
-  // 2. Previously chosen conceptPage already pointing at this document
-  const savedPage = (pair.conceptPages || []).find((p) => p?.docId === doc.id && p?.page && (p.snippet || p.text));
+  // 2. Previously AI-checked conceptPage already pointing at a content page of this document
+  const savedPage = (pair.conceptPages || []).find(
+    (p) => p?.docId === doc.id && p?.page && (p.snippet || p.text) && isFirstAidContentPage(doc, p.page, p.snippet || p.text)
+  );
   if (savedPage) {
-    const terms = queryTermsFrom(pair.concept, pair.answer, pair.stem);
+    const terms = queryTermsFrom(pair.concept, pair.answer);
     const phrase = savedPage.snippet || bestSentence(savedPage.text || '', terms);
-    if (phrase) {
+    if (phrase && phrase.length >= 24) {
       return {
         docId: doc.id,
         page: savedPage.page,
@@ -458,59 +515,145 @@ export async function mapQAPairToDoc({ pair, doc, searchFn }) {
     }
   }
 
-  // 3. Fast local retrieval inside `doc.id` (zero API cost)
+  // 3. Medical-concept retrieval inside real content pages of `doc.id`
   if (typeof searchFn !== 'function') return null;
-  const terms = queryTermsFrom(pair.concept, pair.answer, pair.stem);
-  if (!terms.length) return null;
-  const answerTerms = queryTermsFrom('', pair.answer, '').slice(0, 6);
-  const query = [pair.concept, pair.answer, ...terms.slice(0, 10)].filter(Boolean).join(' ').slice(0, 320);
-  const hits = await searchFn(query, { docIds: [doc.id], k: 4, minCoverage: 0.18, strict: false }).catch(() => []);
-  for (const h of hits) {
+  const coreTerms = queryTermsFrom(pair.concept, pair.answer);
+  const terms = coreTerms.length >= 3 ? coreTerms : queryTermsFrom(pair.concept, pair.answer, pair.stem);
+  if (terms.length < 2) return null;
+  const query = [pair.concept, pair.answer, ...terms.slice(0, 6)].filter(Boolean).join(' ').slice(0, 260);
+  const rawHits = await searchFn(query, { docIds: [doc.id], k: 8, minCoverage: 0.25, strict: false }).catch(() => []);
+
+  const candidates = [];
+  const seenPages = new Set();
+  for (const h of rawHits) {
     const chunkText = h?.chunk?.text || '';
     const page = h?.chunk?.page;
-    if (!page || !chunkText) continue;
-    const picked = topSentences(chunkText, terms, 1)[0] || bestSentence(chunkText, terms);
+    if (!page || !chunkText || seenPages.has(page)) continue;
+    if (!isFirstAidContentPage(doc, page, chunkText)) continue;
+    seenPages.add(page);
+    const sentences = topSentences(chunkText, terms, 4);
     const foldedPage = fold(chunkText);
-    const answerCovered =
-      !answerTerms.length || answerTerms.some((t) => foldedPage.includes(fold(t)));
-    if (picked && picked.length >= 16 && answerCovered) {
-      return { docId: doc.id, page, phrase: picked, kind: 'highlight', section: h.chunk.section || '', test: baseTest };
-    }
-    // Page matches the topic, but the specific answer is NOT printed in First Aid → add as an addendum on this page!
-    return {
-      docId: doc.id,
+    const coreHits = (coreTerms.length ? coreTerms : terms).filter((t) => foldedPage.includes(fold(t))).length;
+    if (!sentences.length && coreHits < 2) continue;
+    const printed = Number(doc.pageOffset) ? page - Number(doc.pageOffset) : page;
+    candidates.push({
       page,
-      phrase: '',
-      kind: 'addendum',
+      label: String(printed >= 1 ? printed : page),
       section: h.chunk.section || '',
-      test: { ...baseTest, why: baseTest.why || 'Not stated verbatim in First Aid — added to matching topic page.' },
-    };
+      sentences,
+      coreHits,
+      chunkText,
+    });
+    if (candidates.length >= 4) break;
+  }
+  if (!candidates.length) return null;
+
+  // 4. AI verification (bookpick): confirms the exact First Aid explanation sentence for this concept
+  if (typeof verifyFn === 'function') {
+    const aiPages = candidates.filter((c) => c.sentences.length > 0);
+    if (aiPages.length) {
+      try {
+        const reply = await verifyFn({
+          stem: pair.stem,
+          concept: pair.concept || pair.answer || terms.slice(0, 4).join(' '),
+          answer: pair.answer || '',
+          pages: aiPages.map((p) => ({ label: p.label, sentences: p.sentences })),
+        });
+        const pick = readBookPick(reply, aiPages);
+        if (pick) {
+          const chosen = aiPages[pick.page];
+          return {
+            docId: doc.id,
+            page: chosen.page,
+            phrase: chosen.sentences[pick.sentence],
+            kind: 'highlight',
+            section: chosen.section,
+            test: { ...baseTest, why: pick.why || baseTest.why },
+          };
+        }
+        // AI explicitly determined the exact tested fact is NOT stated verbatim in First Aid:
+        // only attach as a topic-page addendum if the best content page genuinely covers this medical topic (>= 2 core terms).
+        const bestTopic = candidates.sort((a, b) => b.coreHits - a.coreHits)[0];
+        if (bestTopic && bestTopic.coreHits >= 2) {
+          return {
+            docId: doc.id,
+            page: bestTopic.page,
+            phrase: '',
+            kind: 'addendum',
+            section: bestTopic.section,
+            test: { ...baseTest, why: 'Not stated verbatim in First Aid — added to matching topic page.' },
+          };
+        }
+        return null;
+      } catch (err) {
+        console.warn('AI book verification skipped, falling back to strict concept check', err);
+      }
+    }
   }
 
-  // 4. Answer not found with strict terms — locate the closest First Aid topic/section page and attach as addendum
-  const topicQuery = [pair.concept, ...queryTermsFrom(pair.concept, '', pair.stem).slice(0, 8)].filter(Boolean).join(' ').slice(0, 240);
-  if (topicQuery) {
-    const topicHits = await searchFn(topicQuery, { docIds: [doc.id], k: 3, minCoverage: 0.08, strict: false }).catch(() => []);
-    const best = topicHits.find((h) => h?.chunk?.page);
-    if (best) {
-      return {
-        docId: doc.id,
-        page: best.chunk.page,
-        phrase: '',
-        kind: 'addendum',
-        section: best.chunk.section || '',
-        test: { ...baseTest, why: baseTest.why || 'Not stated verbatim in First Aid — added to matching topic page.' },
-      };
-    }
+  // 5. Strict non-AI fallback: require >= 2 distinct medical concept/answer terms on the content page
+  const best = candidates.sort((a, b) => b.coreHits - a.coreHits)[0];
+  if (!best || best.coreHits < 2) return null;
+  const answerTerms = queryTermsFrom('', pair.answer);
+  const foldedBest = fold(best.chunkText);
+  const answerCovered = !answerTerms.length || answerTerms.some((t) => foldedBest.includes(fold(t)));
+  if (best.sentences.length && answerCovered) {
+    return {
+      docId: doc.id,
+      page: best.page,
+      phrase: best.sentences[0],
+      kind: 'highlight',
+      section: best.section,
+      test: baseTest,
+    };
   }
-  return null;
+  return {
+    docId: doc.id,
+    page: best.page,
+    phrase: '',
+    kind: 'addendum',
+    section: best.section,
+    test: { ...baseTest, why: 'Not stated verbatim in First Aid — added to matching topic page.' },
+  };
 }
 
 /**
- * Maps all unmapped past Q&As in IndexedDB onto `doc` (e.g. First Aid 2027), skipping any msgId
+ * Deletes all auto-mapped USMLE highlights and addenda for `docId` (preserving any manual highlights
+ * the learner drew themselves) and resets the incremental watermark so mapping can run fresh.
+ */
+export async function clearDocumentMappings(docId) {
+  if (!docId) return 0;
+  const prefix = `pdf:${docId}:`;
+  const all = await db.all('highlights').catch(() => []);
+  let removed = 0;
+  for (const h of all) {
+    if (!h?.target?.startsWith(prefix) || !h.tested?.length) continue;
+    await db.del('highlights', h.id);
+    removed++;
+  }
+  await db.del('meta', `faMap:${docId}`).catch(() => {});
+  return removed;
+}
+
+/** Removes a single mapped vignette note from a highlight (deleting the highlight if none remain). */
+export async function deleteTestedNote(hlId, msgId) {
+  if (!hlId) return;
+  const h = await db.get('highlights', hlId).catch(() => null);
+  if (!h) return;
+  const left = (h.tested || []).filter((t) => t.msgId !== msgId);
+  if (!left.length) {
+    await db.del('highlights', h.id);
+  } else {
+    h.tested = left;
+    await db.put('highlights', h);
+  }
+}
+
+/**
+ * Maps all unmapped past exam Q&As in IndexedDB onto `doc` (e.g. First Aid 2027), skipping any msgId
  * already mapped to `doc` so it always continues cleanly from where it ended with zero duplicates.
  */
-export async function backfillDocumentMappings(doc, { searchFn, onProgress } = {}) {
+export async function backfillDocumentMappings(doc, { searchFn, verifyFn, onProgress } = {}) {
   if (!doc?.id || doc.status !== 'ready') return { total: 0, scanned: 0, newlyMapped: 0, pages: [] };
   const prefix = `pdf:${doc.id}:`;
   const [existingHighlights, allMessages] = await Promise.all([
@@ -536,7 +679,7 @@ export async function backfillDocumentMappings(doc, { searchFn, onProgress } = {
     const pair = pending[i];
     scanned++;
     if ((pair.at || 0) > lastAt) lastAt = pair.at || 0;
-    const mapped = await mapQAPairToDoc({ pair, doc, searchFn });
+    const mapped = await mapQAPairToDoc({ pair, doc, searchFn, verifyFn });
     if (mapped) {
       await recordTested(mapped);
       newlyMapped++;
@@ -544,7 +687,7 @@ export async function backfillDocumentMappings(doc, { searchFn, onProgress } = {
     if (typeof onProgress === 'function') {
       onProgress({ done: scanned, total: pending.length, newlyMapped });
     }
-    if (i % 4 === 3) await new Promise((r) => setTimeout(r, 0));
+    if (i % 2 === 1) await new Promise((r) => setTimeout(r, 0));
   }
 
   const pages = await testedPagesInDoc(doc.id);

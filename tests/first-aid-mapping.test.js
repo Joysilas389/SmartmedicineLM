@@ -7,6 +7,8 @@ import {
   computePdfRenderMetrics,
   isFirstAidDoc,
   preferredFirstAidDoc,
+  isFirstAidContentPage,
+  looksLikeExamQuestion,
   extractPastQAPairs,
   mapQAPairToDoc,
   extractResponseSummary,
@@ -133,39 +135,60 @@ test('mapQAPairToDoc maps a past Q&A onto First Aid 2027 using local retrieval a
   assert.equal(res.test.answer, 'D. Peripheral tolerance');
 });
 
-test('mapQAPairToDoc adds not-in-First-Aid answers as topic-page addenda with full response', async () => {
-  const doc = { id: 'fa2027', title: 'First Aid for the USMLE Step 1 2027', status: 'ready', pageOffset: 24 };
+test('mapQAPairToDoc adds not-in-First-Aid answers as topic-page addenda when AI returns null on a matching medical content page', async () => {
+  const doc = { id: 'fa2027', title: 'First Aid for the USMLE Step 1 2027', status: 'ready', pageOffset: 24, pageCount: 865 };
   const pair = {
     chatId: 'c2',
     msgId: 'a2',
     stem: 'A 40-year-old man with severe asthma starts tezepelumab, a monoclonal antibody targeting thymic stromal lymphopoietin (TSLP).',
     text: '> [!BOTTOMLINE]\n> Tezepelumab blocks epithelial TSLP upstream of Th2/ILC2 activation, reducing exacerbations across both eosinophilic and non-eosinophilic severe asthma.',
     concept: 'Asthma biologics',
-    answer: 'E. Thymic stromal lymphopoietin (TSLP) blockade',
+    answer: 'E. Thymic stromal lymphopoietin (TSLP) blockade in severe asthma',
     response: extractResponseSummary('> [!BOTTOMLINE]\n> Tezepelumab blocks epithelial TSLP upstream of Th2/ILC2 activation, reducing exacerbations across both eosinophilic and non-eosinophilic severe asthma.'),
     conceptPages: [],
     at: 200,
   };
-  const fakeSearch = async (q, opts) => {
-    if (opts.minCoverage >= 0.15) return []; // Not in First Aid verbatim!
-    return [
-      {
-        chunk: {
-          docId: 'fa2027',
-          page: 690,
-          section: 'Respiratory Pharmacology — Asthma',
-          text: 'ASTHMA DRUGS • Omalizumab (anti-IgE) • Mepolizumab (anti-IL-5) • Dupilumab (anti-IL-4Rα).',
-        },
+  const fakeSearch = async () => [
+    {
+      chunk: {
+        docId: 'fa2027',
+        page: 690,
+        section: 'Respiratory Pharmacology — Asthma',
+        text: 'ASTHMA BIOLOGICS FOR SEVERE ASTHMA • Omalizumab (anti-IgE) • Mepolizumab (anti-IL-5) • Dupilumab (anti-IL-4Rα) used in severe asthma.',
       },
-    ];
-  };
-  const res = await mapQAPairToDoc({ pair, doc, searchFn: fakeSearch });
+    },
+  ];
+  const res = await mapQAPairToDoc({
+    pair,
+    doc,
+    searchFn: fakeSearch,
+    verifyFn: async () => ({ page: null, sentence: null, why: 'TSLP not mentioned' }),
+  });
   assert.ok(res);
   assert.equal(res.kind, 'addendum');
   assert.equal(res.page, 690);
   assert.equal(res.section, 'Respiratory Pharmacology — Asthma');
   assert.equal(res.phrase, '');
   assert.match(res.test.response, /Tezepelumab blocks epithelial TSLP/);
+});
+
+test('isFirstAidContentPage and extractPastQAPairs reject Contributors, Preface, Lab Values, offline dumps, and casual chat', () => {
+  const fa = { id: 'fa27', title: 'First_Aid_for_the_USMLE_Step_1_2027,_37th_Edition_9781264970261', pageCount: 865, pageOffset: 0 };
+  assert.equal(isFirstAidContentPage(fa, 2, 'Resident, Department of Emergency Medicine'), false);
+  assert.equal(isFirstAidContentPage(fa, 12, 'Preface With the 37th edition of First Aid...'), false);
+  assert.equal(isFirstAidContentPage(fa, 19, 'Selected USMLE Laboratory Values 60-78 g/L'), false);
+  assert.equal(isFirstAidContentPage(fa, 142, 'IMMUNE TOLERANCE Peripheral tolerance via anergy'), true);
+
+  assert.equal(looksLikeExamQuestion('I am so confused right now. CD8 cell is bage selected that we all agreed on.'), false);
+  assert.equal(looksLikeExamQuestion('A 62-year-old woman is brought to the emergency department due to progressive weakness and dyspnea. Which of the following is the most likely diagnosis?'), true);
+
+  const noisy = [
+    { id: 'u1', chatId: 'c1', role: 'user', text: 'I am so confused right now. CD8 cell is bage selected that we alla agreed on. A badge is not a TCR', createdAt: 1 },
+    { id: 'a1', chatId: 'c1', role: 'assistant', text: '## Common misconception vs what is actually true\n' + 'x'.repeat(220), createdAt: 2 },
+    { id: 'u2', chatId: 'c1', role: 'user', text: 'A 68-year-old man comes to the emergency department with fever and cough. Which cytokine recruits neutrophils?', createdAt: 10 },
+    { id: 'a2', chatId: 'c1', role: 'assistant', text: 'Offline answer. The AI service could not be reached.\n## What your documents say\n' + 'y'.repeat(250), createdAt: 11 },
+  ];
+  assert.equal(extractPastQAPairs(noisy).length, 0, 'must skip casual confusion banter and offline document dumps');
 });
 
 test('sanitizePdfText and wrapPdfLines produce WinAnsi-safe wrapped lines for annotated PDF export', () => {

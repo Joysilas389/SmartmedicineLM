@@ -7,7 +7,8 @@ import { invalidateIndex, search } from './retrieval.js';
 import { scheduleIndexing, removeDocumentVectors } from './embeddings.js';
 import { composeAndSend, startNewChat, prefill } from './chat.js';
 import { docExamTrack, examTrackOf, currentExam, EXAM_TRACK_LABELS } from './exams.js';
-import { backfillDocumentMappings, isFirstAidDoc, downloadDocumentFile } from './tested-notes.js';
+import { backfillDocumentMappings, clearDocumentMappings, isFirstAidDoc, downloadDocumentFile } from './tested-notes.js';
+import { generateJson } from './ai-tasks.js';
 
 let filter = 'all';
 const progress = new Map(); // docId -> fraction
@@ -160,7 +161,7 @@ export function renderLibrary() {
           </div>
           ${d.status === 'processing' ? `<div class="progress doc-progress" role="progressbar" aria-valuenow="${Math.round((p || 0) * 100)}" aria-valuemin="0" aria-valuemax="100"><div class="progress-bar" style="width:${Math.round((p || 0) * 100)}%"></div></div>` : ''}
           ${d.topics?.length ? `<div class="doc-topics">${d.topics.map((t) => `<span class="topic">${escapeHtml(t)}</span>`).join('')}</div>` : ''}
-          ${d.status === 'ready' && d.fileType === 'pdf' && isFirstAidDoc(d) ? `<div class="mt-2 d-flex flex-wrap gap-2"><button class="btn btn-sm btn-outline-primary doc-map-btn" type="button" data-doc-act="map-qa"><i class="bi bi-pin-angle-fill me-1"></i>Map past Q&As to this book</button><button class="btn btn-sm btn-outline-secondary doc-dl-btn" type="button" data-doc-act="download-annotated"><i class="bi bi-download me-1"></i>Download with notes</button></div>` : ''}
+          ${d.status === 'ready' && d.fileType === 'pdf' && isFirstAidDoc(d) ? `<div class="mt-2 d-flex flex-wrap gap-2"><button class="btn btn-sm btn-outline-primary doc-map-btn" type="button" data-doc-act="map-qa"><i class="bi bi-pin-angle-fill me-1"></i>Map past Q&As</button><button class="btn btn-sm btn-outline-warning doc-remap-btn" type="button" data-doc-act="remap-qa"><i class="bi bi-arrow-clockwise me-1"></i>Reset &amp; re-map</button><button class="btn btn-sm btn-outline-secondary doc-dl-btn" type="button" data-doc-act="download-annotated"><i class="bi bi-download me-1"></i>Download with notes</button></div>` : ''}
           ${d.status === 'error' && d.error ? `<div class="small text-danger mt-1">${escapeHtml(d.error)}</div>` : ''}
         </div>
         <div class="dropdown">
@@ -169,6 +170,8 @@ export function renderLibrary() {
             <li><button class="dropdown-item" data-doc-act="open"><i class="bi bi-eye me-2"></i>Open</button></li>
             ${d.status === 'ready' ? `<li><button class="dropdown-item" data-doc-act="ask"><i class="bi bi-chat-left-text me-2"></i>${d.fileType === 'image' ? 'Explain this image' : 'Chat about this document'}</button></li>` : ''}
             ${d.status === 'ready' && d.fileType === 'pdf' ? `<li><button class="dropdown-item" data-doc-act="map-qa"><i class="bi bi-pin-angle me-2"></i>Map past Q&As to pages</button></li>` : ''}
+            ${d.status === 'ready' && d.fileType === 'pdf' ? `<li><button class="dropdown-item" data-doc-act="remap-qa"><i class="bi bi-arrow-clockwise me-2"></i>Clear &amp; re-map with AI</button></li>` : ''}
+            ${d.status === 'ready' && d.fileType === 'pdf' ? `<li><button class="dropdown-item" data-doc-act="clear-qa"><i class="bi bi-eraser me-2"></i>Clear mapped notes</button></li>` : ''}
             ${d.fileType === 'pdf' ? `<li><button class="dropdown-item" data-doc-act="download-annotated"><i class="bi bi-file-earmark-arrow-down me-2"></i>Download with notes (PDF)</button></li>` : ''}
             <li><button class="dropdown-item" data-doc-act="download-original"><i class="bi bi-download me-2"></i>Download original</button></li>
             <li><button class="dropdown-item" data-doc-act="rename"><i class="bi bi-pencil me-2"></i>Rename</button></li>
@@ -215,28 +218,36 @@ async function onListClick(e) {
         dlBtn.innerHTML = prevHtml;
       }
     }
-  } else if (act === 'map-qa') {
-    const rowBtn = btn.closest('.doc-row')?.querySelector('.doc-map-btn');
+  } else if (act === 'clear-qa') {
+    if (!(await confirmDialog('Clear mapped notes?', `Remove all auto-mapped USMLE highlights and margin notes from "${doc.title}"? (Your own manual highlights are kept.)`, 'Clear mappings'))) return;
+    const n = await clearDocumentMappings(doc.id);
+    toast(n ? `Cleared ${n} mapped note${n === 1 ? '' : 's'} from ${doc.title}.` : 'No mapped notes to clear.', 'success', 3500);
+  } else if (act === 'map-qa' || act === 'remap-qa') {
+    const isReset = act === 'remap-qa';
+    if (isReset && !(await confirmDialog('Reset & re-map with AI?', `Clear all previous auto-mapped notes on "${doc.title}" and re-map only verified USMLE exam concepts onto medical content pages?`, 'Reset & re-map'))) return;
+    const rowBtn = btn.closest('.doc-row')?.querySelector(isReset ? '.doc-remap-btn' : '.doc-map-btn');
     const prevHtml = rowBtn?.innerHTML;
     if (rowBtn) {
       rowBtn.disabled = true;
-      rowBtn.innerHTML = '<span class="spinner-border spinner-border-sm me-1" role="status"></span>Mapping past Q&As…';
+      rowBtn.innerHTML = '<span class="spinner-border spinner-border-sm me-1" role="status"></span>AI verifying Q&As…';
     }
     try {
+      if (isReset) await clearDocumentMappings(doc.id);
       const res = await backfillDocumentMappings(doc, {
         searchFn: search,
-        onProgress: ({ done, total }) => {
-          if (rowBtn) rowBtn.innerHTML = `<span class="spinner-border spinner-border-sm me-1" role="status"></span>Mapping ${done}/${total}…`;
+        verifyFn: (payload) => generateJson('bookpick', payload),
+        onProgress: ({ done, total, newlyMapped }) => {
+          if (rowBtn) rowBtn.innerHTML = `<span class="spinner-border spinner-border-sm me-1" role="status"></span>Verifying ${done}/${total} (${newlyMapped} mapped)…`;
         },
       });
       if (res.newlyMapped > 0) {
-        toast(`Mapped ${res.newlyMapped} past Q&A${res.newlyMapped === 1 ? '' : 's'} across ${res.pages.length} page${res.pages.length === 1 ? '' : 's'} of ${doc.title}.`, 'success', 4500);
+        toast(`Mapped ${res.newlyMapped} verified exam Q&A${res.newlyMapped === 1 ? '' : 's'} across ${res.pages.length} page${res.pages.length === 1 ? '' : 's'} of ${doc.title}.`, 'success', 4500);
         if (res.pages.length) location.hash = `#/viewer/${id}/${res.pages[0]}`;
       } else if (res.pages.length > 0) {
-        toast(`All past Q&As are already mapped (${res.pages.length} page${res.pages.length === 1 ? '' : 's'}). Opening first mapped page…`, 'dark', 3500);
+        toast(`All exam Q&As are already mapped (${res.pages.length} page${res.pages.length === 1 ? '' : 's'}). Opening first mapped page…`, 'dark', 3500);
         location.hash = `#/viewer/${id}/${res.pages[0]}`;
       } else {
-        toast('No matching past Q&As found for this document yet.', 'dark', 3500);
+        toast('No matching exam Q&As found for this document yet.', 'dark', 3500);
       }
     } catch (err) {
       toast(err?.message || 'Could not map past Q&As.', 'danger');

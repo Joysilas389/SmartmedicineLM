@@ -1,4 +1,5 @@
-import { testedOnPage, testedPagesInDoc, computePdfRenderMetrics, backfillDocumentMappings, isFirstAidDoc, downloadDocumentFile } from './tested-notes.js';
+import { testedOnPage, testedPagesInDoc, computePdfRenderMetrics, backfillDocumentMappings, isFirstAidDoc, downloadDocumentFile, deleteTestedNote } from './tested-notes.js';
+import { generateJson } from './ai-tasks.js';
 /* Document viewer (spec §10): thumbnails, navigation, zoom, search, selectable text, page actions. */
 import { examShort } from './exams.js';
 import { enableHighlighting } from './highlights.js';
@@ -229,11 +230,11 @@ export async function openViewer(docId, page = 1, find = '') {
 function maybeAutoMapFirstAid(doc) {
   if (!doc || doc.status !== 'ready' || !isFirstAidDoc(doc) || autoMappedDocs.has(doc.id)) return;
   autoMappedDocs.add(doc.id);
-  backfillDocumentMappings(doc, { searchFn: search })
+  backfillDocumentMappings(doc, { searchFn: search, verifyFn: (payload) => generateJson('bookpick', payload) })
     .then((res) => {
       if (!res?.newlyMapped || cur.doc?.id !== doc.id) return;
       cur.mappedPages = res.pages;
-      toast(`Mapped ${res.newlyMapped} past Q&A${res.newlyMapped === 1 ? '' : 's'} onto ${doc.title} (${res.pages.length} page${res.pages.length === 1 ? '' : 's'}).`, 'success', 4500);
+      toast(`Mapped ${res.newlyMapped} verified exam Q&A${res.newlyMapped === 1 ? '' : 's'} onto ${doc.title} (${res.pages.length} page${res.pages.length === 1 ? '' : 's'}).`, 'success', 4500);
       if (cur.pdf) renderPage();
       else renderTextPage();
     })
@@ -315,6 +316,7 @@ async function showTestedNotes(sheetEl, docId, page) {
         ${n.why && !isAdd ? `<div class="tn-why"><i class="bi bi-stars"></i><span>${escapeHtml(n.why)}</span></div>` : ''}
         ${n.stem ? `<details class="tn-stem"><summary><span class="tn-stem-label">USMLE Vignette</span> <span class="tn-stem-preview">${escapeHtml(preview)}</span></summary><p class="tn-stem-full">${escapeHtml(n.stem)}</p></details>` : ''}
         <div class="tn-foot">
+          <button type="button" class="tn-del" data-hl="${escapeHtml(n.hlId)}" data-msg="${escapeHtml(n.msgId || '')}" title="Remove this mapped note" aria-label="Remove this mapped note"><i class="bi bi-trash"></i></button>
           <a class="tn-open" href="#/chat/${encodeURIComponent(n.chatId)}?msg=${encodeURIComponent(n.msgId || '')}">Open full lesson <i class="bi bi-arrow-right"></i></a>
         </div>
       </article>`;
@@ -331,6 +333,16 @@ async function showTestedNotes(sheetEl, docId, page) {
     btn.addEventListener('click', () => {
       const targetPage = Number(btn.dataset.jump);
       if (targetPage) go(targetPage);
+    })
+  );
+
+  // Remove a single mapped note cleanly
+  box.querySelectorAll('.tn-del').forEach((delBtn) =>
+    delBtn.addEventListener('click', async (e) => {
+      e.stopPropagation();
+      await deleteTestedNote(delBtn.dataset.hl, delBtn.dataset.msg);
+      if (cur.pdf) renderPage();
+      else renderTextPage();
     })
   );
 
@@ -370,7 +382,7 @@ async function showTestedNotes(sheetEl, docId, page) {
     note.addEventListener('mouseenter', () => setActiveConnector(wrap, id));
     note.addEventListener('mouseleave', () => setActiveConnector(wrap, ''));
     note.addEventListener('click', (e) => {
-      if (e.target.closest('a, summary')) return;
+      if (e.target.closest('a, summary, button')) return;
       const marks = sheetEl.querySelectorAll(`mark.hl[data-hl-id="${CSS.escape(id)}"]`);
       marks[0]?.scrollIntoView({ behavior: 'smooth', block: 'center' });
       marks.forEach((m) => m.classList.add('hl-pulse'));
@@ -382,14 +394,24 @@ async function showTestedNotes(sheetEl, docId, page) {
     });
   });
 
-  // On phones/tablets (< 1000px), show a quick floating jump pill so learners immediately see mapped vignettes
+  // On phones/tablets (< 1000px), show a quick floating jump pill ONLY while the notes box is below the fold
   if (!matchMedia('(min-width: 1000px)').matches) {
     const jump = document.createElement('button');
     jump.type = 'button';
     jump.className = 'tn-mobile-jump';
-    jump.innerHTML = `<i class="bi bi-pin-angle-fill"></i><span>${notes.length} USMLE vignette${notes.length === 1 ? '' : 's'} on this page</span><i class="bi bi-arrow-down-short"></i>`;
+    jump.innerHTML = `<i class="bi bi-pin-angle-fill"></i><span>${notes.length} USMLE note${notes.length === 1 ? '' : 's'} on this page</span><i class="bi bi-arrow-down-short"></i>`;
     jump.addEventListener('click', () => box.scrollIntoView({ behavior: 'smooth', block: 'start' }));
-    $('#stage')?.appendChild(jump);
+    const stageEl = $('#stage');
+    stageEl?.appendChild(jump);
+    if (typeof IntersectionObserver !== 'undefined') {
+      const io = new IntersectionObserver(
+        (entries) => {
+          jump.hidden = Boolean(entries[0]?.isIntersecting);
+        },
+        { root: stageEl, threshold: 0.08 }
+      );
+      io.observe(box);
+    }
   }
 
   drawLinks(wrap, sheetEl, box, pins);
