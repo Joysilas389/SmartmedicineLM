@@ -5202,6 +5202,10 @@ html.night .sp-why, [data-bs-theme="dark"] .sp-why { color: #86efac; }
 .tn-arrow-head.is-active { fill: #d97706; }
 
 .tn-mobile-jump { position: sticky; bottom: 10px; z-index: 5; margin: 10px auto 0; display: inline-flex; align-items: center; gap: 6px; padding: 8px 14px; border-radius: 999px; border: 1px solid #d8b4fe; background: #5b21b6; color: #fff; font-size: .82rem; font-weight: 700; box-shadow: 0 6px 18px rgba(45, 20, 100, .3); max-width: calc(100vw - 24px); }
+.tn-mapped-bar { display: inline-flex; align-items: center; gap: 6px; margin: 0 auto 10px; padding: 7px 14px; border-radius: 999px; border: 1px solid #e9d5ff; background: #f5f3ff; color: #5b21b6; font-size: .82rem; font-weight: 700; box-shadow: 0 3px 10px rgba(91, 33, 182, .12); max-width: calc(100% - 16px); }
+.tn-mapped-bar:hover { background: #ede9fe; }
+[data-bs-theme="dark"] .tn-mapped-bar, html.night .tn-mapped-bar { background: #2d2647; border-color: #5b21b6; color: #e9d5ff; }
+.doc-map-btn { font-weight: 600; border-radius: 999px; }
 @media (min-width: 1000px) { .tn-mobile-jump { display: none; } }
 @media (max-width: 600px) {
   .viewer-toolbar { gap: 4px; padding: 6px 8px; flex-wrap: nowrap; }

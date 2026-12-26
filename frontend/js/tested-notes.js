@@ -254,3 +254,195 @@ export function computePdfRenderMetrics({ baseWidth, baseHeight, availWidth, zoo
   const transform = [canvasWidth / (bw * scale), 0, 0, canvasHeight / (bh * scale), 0, 0];
   return { scale, outputScale, cssWidth, cssHeight, canvasWidth, canvasHeight, transform };
 }
+
+/** True when a library document is a First Aid textbook (e.g. First Aid 2027). */
+export function isFirstAidDoc(doc) {
+  return /\bfirst\s*aid\b/i.test(`${doc?.title || ''} ${doc?.fileName || ''}`);
+}
+
+/** Extracts a clean one-line correct answer from a lesson's [!ANSWER] callout or bold answer line. */
+export function extractAnswerFromLesson(text = '') {
+  const s = String(text || '');
+  const callout = s.match(/\[!ANSWER\][^\n]*\n>\s*([^\n]+)/i);
+  if (callout) return callout[1].replace(/\*\*/g, '').replace(/\s+/g, ' ').trim().slice(0, 240);
+  const bold = s.match(/\*\*\s*(?:Correct\s+)?answer[^*]*\*\*[^\n]*/i);
+  return bold ? bold[0].replace(/\*\*/g, '').replace(/\s+/g, ' ').trim().slice(0, 240) : '';
+}
+
+/** Extracts a short concept heading from an assistant lesson when conceptName was not saved. */
+export function extractConceptFromLesson(text = '', fallback = '') {
+  const cleanFallback = String(fallback || '').trim();
+  if (cleanFallback) return cleanFallback.slice(0, 140);
+  const heading = String(text || '').match(/^#{1,3}\s+([^\n]{4,120})/m);
+  return heading ? heading[1].replace(/[*_`]/g, '').trim().slice(0, 140) : '';
+}
+
+const STOP_WORDS = new Set(
+  'the and with from that this which what most likely following patient year years old man woman comes clinic office presents history shows these those there their after before into over under about would could should because given best next step first many most more less than then when where while being been have were your also only very some such each other both further explain please basics jargon knowledge topic understand'.split(' ')
+);
+
+function queryTermsFrom(concept, answer, stem) {
+  const raw = `${concept} ${answer} ${stem}`.toLowerCase().match(/[a-z][a-z0-9+-]{3,}/g) || [];
+  const seen = new Set();
+  const out = [];
+  for (const w of raw) {
+    if (STOP_WORDS.has(w) || seen.has(w)) continue;
+    seen.add(w);
+    out.push(w);
+    if (out.length >= 16) break;
+  }
+  return out;
+}
+
+/**
+ * Pure extractor: pairs every substantive past assistant lesson with the user question that asked it,
+ * sorted chronologically so backfill mapping can resume cleanly from where it stopped.
+ */
+export function extractPastQAPairs(messages = []) {
+  const byChat = new Map();
+  for (const m of messages || []) {
+    if (!m?.chatId || !m?.id) continue;
+    if (!byChat.has(m.chatId)) byChat.set(m.chatId, []);
+    byChat.get(m.chatId).push(m);
+  }
+  const pairs = [];
+  for (const [chatId, list] of byChat) {
+    list.sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
+    let lastUser = null;
+    for (const m of list) {
+      if (m.role === 'user') {
+        lastUser = m;
+        continue;
+      }
+      if (m.role !== 'assistant') continue;
+      const text = String(m.text || m.content || '').trim();
+      if (text.length < 120) continue;
+      const stem = String(m.studyFor || lastUser?.text || lastUser?.content || '').replace(/\s+/g, ' ').trim();
+      if (stem.length < 25) continue;
+      pairs.push({
+        chatId,
+        msgId: m.id,
+        stem: stem.slice(0, 1600),
+        text,
+        concept: extractConceptFromLesson(text, m.conceptName || m.concept || ''),
+        answer: extractAnswerFromLesson(text),
+        conceptPages: Array.isArray(m.conceptPages) ? m.conceptPages : [],
+        at: m.createdAt || Date.now(),
+      });
+    }
+  }
+  return pairs.sort((a, b) => (a.at || 0) - (b.at || 0));
+}
+
+/**
+ * Maps a single Q&A pair onto a specific document (e.g. First Aid 2027) using existing book quotes,
+ * saved conceptPages, or local retrieval against `doc.id`. Returns { docId, page, phrase, test } or null.
+ */
+export async function mapQAPairToDoc({ pair, doc, searchFn }) {
+  if (!pair || !doc?.id) return null;
+  const baseTest = {
+    chatId: pair.chatId,
+    msgId: pair.msgId,
+    concept: pair.concept || '',
+    answer: pair.answer || '',
+    why: '',
+    stem: pair.stem,
+    at: pair.at || Date.now(),
+  };
+
+  // 1. Direct 📖 quote in the lesson matching this book
+  const quote = bookQuotes(pair.text).find(
+    (q) => norm(q.book) === norm(doc.title) || (isFirstAidDoc(doc) && /\bfirst\s*aid\b/i.test(q.book))
+  );
+  if (quote && quote.page > 0) {
+    const pdfPage = quote.page + (Number(doc.pageOffset) || 0);
+    return { docId: doc.id, page: pdfPage, phrase: quote.phrase, test: baseTest };
+  }
+
+  // 2. Previously chosen conceptPage already pointing at this document
+  const savedPage = (pair.conceptPages || []).find((p) => p?.docId === doc.id && p?.page && (p.snippet || p.text));
+  if (savedPage) {
+    const terms = queryTermsFrom(pair.concept, pair.answer, pair.stem);
+    const phrase = savedPage.snippet || bestSentence(savedPage.text || '', terms);
+    if (phrase) {
+      return {
+        docId: doc.id,
+        page: savedPage.page,
+        phrase,
+        test: { ...baseTest, why: savedPage.why || '' },
+      };
+    }
+  }
+
+  // 3. Fast local retrieval inside `doc.id` (zero API cost)
+  if (typeof searchFn !== 'function') return null;
+  const terms = queryTermsFrom(pair.concept, pair.answer, pair.stem);
+  if (!terms.length) return null;
+  const query = [pair.concept, pair.answer, ...terms.slice(0, 10)].filter(Boolean).join(' ').slice(0, 320);
+  const hits = await searchFn(query, { docIds: [doc.id], k: 4, minCoverage: 0.18, strict: false }).catch(() => []);
+  for (const h of hits) {
+    const chunkText = h?.chunk?.text || '';
+    const page = h?.chunk?.page;
+    if (!page || !chunkText) continue;
+    const picked = topSentences(chunkText, terms, 1)[0] || bestSentence(chunkText, terms);
+    if (picked && picked.length >= 16) {
+      return { docId: doc.id, page, phrase: picked, test: baseTest };
+    }
+  }
+  return null;
+}
+
+/**
+ * Maps all unmapped past Q&As in IndexedDB onto `doc` (e.g. First Aid 2027), skipping any msgId
+ * already mapped to `doc` so it always continues cleanly from where it ended with zero duplicates.
+ */
+export async function backfillDocumentMappings(doc, { searchFn, onProgress } = {}) {
+  if (!doc?.id || doc.status !== 'ready') return { total: 0, scanned: 0, newlyMapped: 0, pages: [] };
+  const prefix = `pdf:${doc.id}:`;
+  const [existingHighlights, allMessages] = await Promise.all([
+    db.getAll('highlights').catch(() => []),
+    db.getAll('messages').catch(() => []),
+  ]);
+
+  const alreadyMapped = new Set();
+  for (const h of existingHighlights) {
+    if (!h?.target?.startsWith(prefix)) continue;
+    for (const t of h.tested || []) {
+      if (t?.msgId) alreadyMapped.add(t.msgId);
+    }
+  }
+
+  const pairs = extractPastQAPairs(allMessages);
+  const pending = pairs.filter((p) => !alreadyMapped.has(p.msgId));
+  let newlyMapped = 0;
+  let scanned = 0;
+  let lastAt = 0;
+
+  for (let i = 0; i < pending.length; i++) {
+    const pair = pending[i];
+    scanned++;
+    if ((pair.at || 0) > lastAt) lastAt = pair.at || 0;
+    const mapped = await mapQAPairToDoc({ pair, doc, searchFn });
+    if (mapped) {
+      await recordTested(mapped);
+      newlyMapped++;
+    }
+    if (typeof onProgress === 'function') {
+      onProgress({ done: scanned, total: pending.length, newlyMapped });
+    }
+    if (i % 4 === 3) await new Promise((r) => setTimeout(r, 0));
+  }
+
+  const pages = await testedPagesInDoc(doc.id);
+  await db
+    .put('meta', {
+      id: `faMap:${doc.id}`,
+      lastMappedAt: Math.max(lastAt, Date.now()),
+      mappedPages: pages.length,
+      totalMessages: pairs.length,
+      updatedAt: Date.now(),
+    })
+    .catch(() => {});
+
+  return { total: pairs.length, scanned, newlyMapped, pages };
+}

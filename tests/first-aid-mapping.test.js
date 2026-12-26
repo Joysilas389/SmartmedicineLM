@@ -1,7 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { findPhrase, topSentences, computePdfRenderMetrics } from '../frontend/js/tested-notes.js';
+import {
+  findPhrase,
+  topSentences,
+  computePdfRenderMetrics,
+  isFirstAidDoc,
+  extractPastQAPairs,
+  mapQAPairToDoc,
+} from '../frontend/js/tested-notes.js';
 
 test('findPhrase matches full First Aid sentences across PDF ligatures, Greek letters, soft hyphens, and arrows', () => {
   const pdfText =
@@ -63,10 +70,70 @@ test('computePdfRenderMetrics delivers Adobe/Foxit-grade supersampling on deskto
   assert.ok(zoomed.canvasWidth * zoomed.canvasHeight <= 16_500_000, 'backing canvas pixels must stay within mobile GPU limit');
 });
 
-test('viewer, highlights, chat, and CSS wire permanent full-sentence mapping, HD transform, and responsive pointers', () => {
+test('isFirstAidDoc and extractPastQAPairs identify First Aid 2027 and extract chronological Q&As cleanly', () => {
+  assert.equal(isFirstAidDoc({ title: 'First Aid for the USMLE Step 1 2027' }), true);
+  assert.equal(isFirstAidDoc({ title: 'Pathoma Notes' }), false);
+
+  const msgs = [
+    { id: 'u0', chatId: 'c1', role: 'user', text: 'hi', createdAt: 1 },
+    { id: 'a0', chatId: 'c1', role: 'assistant', text: 'Hello!', createdAt: 2 },
+    {
+      id: 'u1',
+      chatId: 'c1',
+      role: 'user',
+      text: 'A 24-year-old nurse receives a tuberculin PPD skin test and develops 20 mm induration after 48 hours. Which interaction drives this reaction?',
+      createdAt: 10,
+    },
+    {
+      id: 'a1',
+      chatId: 'c1',
+      role: 'assistant',
+      conceptName: 'Type IV Hypersensitivity',
+      text: '## Delayed-Type Hypersensitivity\n> [!ANSWER]\n> **D. CD28 on T lymphocytes with CD80 on epidermal dendritic cells** — signal 2 costimulation activates memory CD4+ T cells to secrete IFN-gamma and recruit macrophages over 48-72 hours.',
+      createdAt: 20,
+    },
+  ];
+  const pairs = extractPastQAPairs(msgs);
+  assert.equal(pairs.length, 1);
+  assert.equal(pairs[0].msgId, 'a1');
+  assert.equal(pairs[0].concept, 'Type IV Hypersensitivity');
+  assert.match(pairs[0].answer, /CD28 on T lymphocytes/);
+});
+
+test('mapQAPairToDoc maps a past Q&A onto First Aid 2027 using local retrieval and picks the full bullet', async () => {
+  const doc = { id: 'fa2027', title: 'First Aid for the USMLE Step 1 2027', status: 'ready', pageOffset: 24 };
+  const pair = {
+    chatId: 'c1',
+    msgId: 'a1',
+    stem: 'A 65-year-old woman with rheumatoid arthritis receives CTLA4-Ig (abatacept) blocking CD28-CD80/86 and has decreased IL-2 and CRP.',
+    text: 'CTLA4-Ig induces peripheral tolerance via T-cell anergy.',
+    concept: 'Peripheral tolerance',
+    answer: 'D. Peripheral tolerance',
+    conceptPages: [],
+    at: 100,
+  };
+  const fakeSearch = async () => [
+    {
+      chunk: {
+        docId: 'fa2027',
+        page: 142,
+        text: 'IMMUNE TOLERANCE • Central tolerance: negative selection in thymus • Peripheral tolerance: mature self-reactive T cells receive signal 1 without CD28-CD80/86 costimulation resulting in anergy (mechanism of abatacept CTLA4-Ig).',
+      },
+    },
+  ];
+  const res = await mapQAPairToDoc({ pair, doc, searchFn: fakeSearch });
+  assert.ok(res);
+  assert.equal(res.docId, 'fa2027');
+  assert.equal(res.page, 142);
+  assert.match(res.phrase, /Peripheral tolerance: mature self-reactive T cells/);
+  assert.equal(res.test.answer, 'D. Peripheral tolerance');
+});
+
+test('viewer, highlights, library, chat, and CSS wire permanent full-sentence mapping, history backfill, HD transform, and responsive pointers', () => {
   const viewerSrc = fs.readFileSync(new URL('../frontend/js/viewer.js', import.meta.url), 'utf8');
   const hlSrc = fs.readFileSync(new URL('../frontend/js/highlights.js', import.meta.url), 'utf8');
   const chatSrc = fs.readFileSync(new URL('../frontend/js/chat.js', import.meta.url), 'utf8');
+  const libSrc = fs.readFileSync(new URL('../frontend/js/library.js', import.meta.url), 'utf8');
   const cssSrc = fs.readFileSync(new URL('../frontend/css/app.css', import.meta.url), 'utf8');
 
   assert.match(viewerSrc, /computePdfRenderMetrics/);
@@ -74,9 +141,15 @@ test('viewer, highlights, chat, and CSS wire permanent full-sentence mapping, HD
   assert.match(viewerSrc, /intent:\s*'display'/);
   assert.match(viewerSrc, /tn-arrow/);
   assert.match(viewerSrc, /tn-mobile-jump/);
+  assert.match(viewerSrc, /maybeAutoMapFirstAid/);
+  assert.match(viewerSrc, /tn-mapped-bar/);
   assert.match(hlSrc, /hl-tested/);
   assert.match(hlSrc, /h\.phrase\.length \* 0\.55/);
   assert.match(chatSrc, /stem:\s*stem\.slice\(0,\s*1600\)/);
+  assert.match(chatSrc, /isFirstAidDoc/);
+  assert.match(libSrc, /backfillDocumentMappings/);
+  assert.match(libSrc, /data-doc-act="map-qa"/);
   assert.match(cssSrc, /\.textLayer mark\.hl\.hl-tested/);
   assert.match(cssSrc, /\.tn-mobile-jump/);
+  assert.match(cssSrc, /\.tn-mapped-bar/);
 });

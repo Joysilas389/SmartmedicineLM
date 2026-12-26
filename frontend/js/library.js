@@ -3,10 +3,11 @@ import { state } from './state.js';
 import { db } from './store.js';
 import { $, $$, escapeHtml, safeImageSrc, formatBytes, formatDate, toast, confirmDialog, promptDialog, uid } from './ui.js';
 import { ingestFile, validateFile } from './ingestion.js';
-import { invalidateIndex } from './retrieval.js';
+import { invalidateIndex, search } from './retrieval.js';
 import { scheduleIndexing, removeDocumentVectors } from './embeddings.js';
 import { composeAndSend, startNewChat, prefill } from './chat.js';
 import { docExamTrack, examTrackOf, currentExam, EXAM_TRACK_LABELS } from './exams.js';
+import { backfillDocumentMappings, isFirstAidDoc } from './tested-notes.js';
 
 let filter = 'all';
 const progress = new Map(); // docId -> fraction
@@ -159,6 +160,7 @@ export function renderLibrary() {
           </div>
           ${d.status === 'processing' ? `<div class="progress doc-progress" role="progressbar" aria-valuenow="${Math.round((p || 0) * 100)}" aria-valuemin="0" aria-valuemax="100"><div class="progress-bar" style="width:${Math.round((p || 0) * 100)}%"></div></div>` : ''}
           ${d.topics?.length ? `<div class="doc-topics">${d.topics.map((t) => `<span class="topic">${escapeHtml(t)}</span>`).join('')}</div>` : ''}
+          ${d.status === 'ready' && d.fileType === 'pdf' && isFirstAidDoc(d) ? `<div class="mt-2"><button class="btn btn-sm btn-outline-primary doc-map-btn" type="button" data-doc-act="map-qa"><i class="bi bi-pin-angle-fill me-1"></i>Map past Q&As to this book</button></div>` : ''}
           ${d.status === 'error' && d.error ? `<div class="small text-danger mt-1">${escapeHtml(d.error)}</div>` : ''}
         </div>
         <div class="dropdown">
@@ -166,6 +168,7 @@ export function renderLibrary() {
           <ul class="dropdown-menu dropdown-menu-end">
             <li><button class="dropdown-item" data-doc-act="open"><i class="bi bi-eye me-2"></i>Open</button></li>
             ${d.status === 'ready' ? `<li><button class="dropdown-item" data-doc-act="ask"><i class="bi bi-chat-left-text me-2"></i>${d.fileType === 'image' ? 'Explain this image' : 'Chat about this document'}</button></li>` : ''}
+            ${d.status === 'ready' && d.fileType === 'pdf' ? `<li><button class="dropdown-item" data-doc-act="map-qa"><i class="bi bi-pin-angle me-2"></i>Map past Q&As to pages</button></li>` : ''}
             <li><button class="dropdown-item" data-doc-act="rename"><i class="bi bi-pencil me-2"></i>Rename</button></li>
             <li><hr class="dropdown-divider"></li>
             <li><button class="dropdown-item text-danger" data-doc-act="delete"><i class="bi bi-trash me-2"></i>Delete</button></li>
@@ -184,7 +187,38 @@ async function onListClick(e) {
   if (!doc) return;
   const act = btn.dataset.docAct;
   if (act === 'open') location.hash = `#/viewer/${id}/1`;
-  else if (act === 'ask') {
+  else if (act === 'map-qa') {
+    const rowBtn = btn.closest('.doc-row')?.querySelector('.doc-map-btn');
+    const prevHtml = rowBtn?.innerHTML;
+    if (rowBtn) {
+      rowBtn.disabled = true;
+      rowBtn.innerHTML = '<span class="spinner-border spinner-border-sm me-1" role="status"></span>Mapping past Q&As…';
+    }
+    try {
+      const res = await backfillDocumentMappings(doc, {
+        searchFn: search,
+        onProgress: ({ done, total }) => {
+          if (rowBtn) rowBtn.innerHTML = `<span class="spinner-border spinner-border-sm me-1" role="status"></span>Mapping ${done}/${total}…`;
+        },
+      });
+      if (res.newlyMapped > 0) {
+        toast(`Mapped ${res.newlyMapped} past Q&A${res.newlyMapped === 1 ? '' : 's'} across ${res.pages.length} page${res.pages.length === 1 ? '' : 's'} of ${doc.title}.`, 'success', 4500);
+        if (res.pages.length) location.hash = `#/viewer/${id}/${res.pages[0]}`;
+      } else if (res.pages.length > 0) {
+        toast(`All past Q&As are already mapped (${res.pages.length} page${res.pages.length === 1 ? '' : 's'}). Opening first mapped page…`, 'dark', 3500);
+        location.hash = `#/viewer/${id}/${res.pages[0]}`;
+      } else {
+        toast('No matching past Q&As found for this document yet.', 'dark', 3500);
+      }
+    } catch (err) {
+      toast(err?.message || 'Could not map past Q&As.', 'danger');
+    } finally {
+      if (rowBtn) {
+        rowBtn.disabled = false;
+        rowBtn.innerHTML = prevHtml;
+      }
+    }
+  } else if (act === 'ask') {
     if (doc.fileType === 'image') {
       try {
         const { imageFromLibrary } = await import('./viewer.js');

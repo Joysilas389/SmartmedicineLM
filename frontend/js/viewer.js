@@ -1,17 +1,18 @@
-import { testedOnPage, testedPagesInDoc, computePdfRenderMetrics } from './tested-notes.js';
+import { testedOnPage, testedPagesInDoc, computePdfRenderMetrics, backfillDocumentMappings, isFirstAidDoc } from './tested-notes.js';
 /* Document viewer (spec §10): thumbnails, navigation, zoom, search, selectable text, page actions. */
 import { examShort } from './exams.js';
 import { enableHighlighting } from './highlights.js';
 import { state } from './state.js';
 import { db } from './store.js';
 import { $, $$, escapeHtml, safeImageSrc, toast, debounce, confirmDialog } from './ui.js';
-import { pageText, searchInDocument } from './retrieval.js';
+import { pageText, search, searchInDocument } from './retrieval.js';
 import { imageForModel } from './ingestion.js';
 import { composeAndSend } from './chat.js';
 import { loadPdfJs } from './lazy-lib.js';
 import { openPdfBlob } from './pdf-open.js';
 
 const cache = new Map(); // docId -> pdf proxy (keep at most 2 open)
+const autoMappedDocs = new Set(); // docs already synced this session
 const cur = { doc: null, pdf: null, page: 1, total: 1, zoom: 1, task: null, imgUrl: null, thumbObserver: null, notesObserver: null, mappedPages: [] };
 
 export function initViewer() {
@@ -176,6 +177,7 @@ export async function openViewer(docId, page = 1, find = '') {
     cur.missingOriginal = missingOriginal;
     await renderTextPage();
     showFind(find);
+    maybeAutoMapFirstAid(doc);
     return;
   }
 
@@ -190,6 +192,7 @@ export async function openViewer(docId, page = 1, find = '') {
     }
     await renderPage();
     showFind(find);
+    maybeAutoMapFirstAid(doc);
     try {
       if (matchMedia('(pointer: coarse)').matches && !localStorage.getItem('sm.viewerTip')) {
         localStorage.setItem('sm.viewerTip', '1');
@@ -199,6 +202,24 @@ export async function openViewer(docId, page = 1, find = '') {
   } catch (err) {
     stage.innerHTML = `<div class="empty-block"><i class="bi bi-exclamation-triangle"></i><p class="mb-0">${escapeHtml(err.message || 'This PDF could not be opened.')}</p></div>`;
   }
+}
+
+/**
+ * Quietly maps any unmapped past Q&As in IndexedDB onto First Aid (continuing from where previous
+ * mapping ended, never duplicating). If new mappings land, refreshes the current page or shows a jump pill.
+ */
+function maybeAutoMapFirstAid(doc) {
+  if (!doc || doc.status !== 'ready' || !isFirstAidDoc(doc) || autoMappedDocs.has(doc.id)) return;
+  autoMappedDocs.add(doc.id);
+  backfillDocumentMappings(doc, { searchFn: search })
+    .then((res) => {
+      if (!res?.newlyMapped || cur.doc?.id !== doc.id) return;
+      cur.mappedPages = res.pages;
+      toast(`Mapped ${res.newlyMapped} past Q&A${res.newlyMapped === 1 ? '' : 's'} onto ${doc.title} (${res.pages.length} page${res.pages.length === 1 ? '' : 's'}).`, 'success', 4500);
+      if (cur.pdf) renderPage();
+      else renderTextPage();
+    })
+    .catch((err) => console.warn('Auto-map skipped', err));
 }
 
 /** Opened from "Study these pages": find the passage, so its words are highlighted with their page. */
@@ -221,13 +242,28 @@ async function showTestedNotes(sheetEl, docId, page) {
   cur.notesObserver?.disconnect();
   cur.notesObserver = null;
   $('#stage')?.querySelector('.tn-mobile-jump')?.remove();
+  $('#stage')?.querySelector('.tn-mapped-bar')?.remove();
 
   const [notes, mappedPages] = await Promise.all([
     testedOnPage(docId, page).catch(() => []),
     testedPagesInDoc(docId).catch(() => []),
   ]);
   cur.mappedPages = mappedPages;
-  if (!notes.length || cur.page !== page) return;
+  if (cur.page !== page) return;
+  if (!notes.length) {
+    // Even on an unmapped page (e.g. cover/TOC), let the learner jump straight to their mapped First Aid pages.
+    if (mappedPages.length) {
+      const nextTarget = mappedPages.find((p) => p > page) || mappedPages[0];
+      const bar = document.createElement('button');
+      bar.type = 'button';
+      bar.className = 'tn-mapped-bar';
+      const printed = cur.doc?.pageOffset ? nextTarget - cur.doc.pageOffset : nextTarget;
+      bar.innerHTML = `<i class="bi bi-pin-angle-fill"></i><span>${mappedPages.length} mapped page${mappedPages.length === 1 ? '' : 's'} in this book · Jump to p. ${printed >= 1 ? printed : nextTarget}</span><i class="bi bi-arrow-right-short"></i>`;
+      bar.addEventListener('click', () => go(nextTarget));
+      $('#stage')?.prepend(bar);
+    }
+    return;
+  }
 
   const order = [...new Set(notes.map((n) => n.hlId))];
   const numOf = (id) => order.indexOf(id) + 1;
