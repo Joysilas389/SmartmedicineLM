@@ -103,7 +103,7 @@ export async function renderProgress() {
               ? groups[k]
                   .sort((a, b) => mastery(records.get(a.id)) - mastery(records.get(b.id)))
                   .slice(0, 12)
-                  .map((c) => `<a class="concept-chip st-${k}" href="#/knowledge/${c.id}">${escapeHtml(c.name)} <small>${pct(mastery(records.get(c.id)))}</small></a>`)
+                  .map((c) => `<a class="concept-chip wm-item st-${k}" href="#/knowledge/${c.id}" title="${escapeHtml(c.name)}"><span class="wm-name">${escapeHtml(c.name)}</span><small>${pct(mastery(records.get(c.id)))}</small></a>`)
                   .join('')
               : '<span class="small text-body-secondary">None yet</span>'
           }</div></div>`
