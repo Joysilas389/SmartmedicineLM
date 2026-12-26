@@ -1,4 +1,4 @@
-import { bookQuotes, bestSentence, recordTested, topSentences, readBookPick, isFirstAidDoc, preferredFirstAidDoc, isFirstAidContentPage, mapQAPairToDoc, extractAnswerFromLesson, extractConceptFromLesson, extractResponseSummary } from './tested-notes.js';
+import { bookQuotes, bestSentence, recordTested, topSentences, pageSentencesForAI, cleanSectionLabel, readBookPick, isFirstAidDoc, preferredFirstAidDoc, isFirstAidContentPage, mapQAPairToDoc, extractAnswerFromLesson, extractConceptFromLesson, extractResponseSummary } from './tested-notes.js';
 import { generateJson } from './ai-tasks.js';
 import { logMistake, noteAnswer } from './mistakes.js';
 import { isPastedVignette } from './vignette-rule.js';
@@ -1782,10 +1782,10 @@ async function conceptPagesFor(block, aiMsg, answerText = '') {
     if (seen.has(key)) continue;
     if (!isFirstAidContentPage(docOf.get(h.chunk.docId), h.chunk.page, h.chunk.text)) continue;
     seen.add(key);
-    const sentences = topSentences(h.chunk.text, terms, 4);
+    const sentences = pageSentencesForAI(h.chunk.text, terms, 6);
     if (!sentences.length) continue;
-    pages.push({ docId: h.chunk.docId, docName: titles.get(h.chunk.docId) || 'Document', page: h.chunk.page, label: printedPage(docOf.get(h.chunk.docId), h.chunk.page), section: h.chunk.section || '', sentences, concept: block.concept });
-    if (pages.length >= 4) break;
+    pages.push({ docId: h.chunk.docId, docName: titles.get(h.chunk.docId) || 'Document', page: h.chunk.page, label: printedPage(docOf.get(h.chunk.docId), h.chunk.page), section: cleanSectionLabel(h.chunk.section || ''), sentences, concept: block.concept });
+    if (pages.length >= 5) break;
   }
   if (!pages.length) return [];
   const one = (p, sentence, why = '', checked = false) => [{ ...p, snippet: sentence, why, checked }];
@@ -1793,7 +1793,8 @@ async function conceptPagesFor(block, aiMsg, answerText = '') {
   const pasted = stem.split(/\s+/).length >= 40;
   if (!pasted) return one(pages[0], pages[0].sentences[0]);
   try {
-    const reply = await generateJson('bookpick', { stem, concept: block.concept, answer, pages: pages.map((p) => ({ label: p.label, sentences: p.sentences })) });
+    const response = extractResponseSummary(answerText);
+    const reply = await generateJson('bookpick', { stem, concept: block.concept, answer, response, pages: pages.map((p) => ({ label: p.label, section: p.section, sentences: p.sentences })) });
     if (reply && reply.page == null) {
       aiMsg.bookNone = true;
       return [];

@@ -342,17 +342,24 @@ export function buildBookPickRequest(body = {}) {
   const stem = text(body.stem, 1600);
   const concept = line(body.concept, 160);
   const answer = line(body.answer, 300);
-  const pages = (Array.isArray(body.pages) ? body.pages : []).slice(0, 4).map((p) => ({
+  const response = line(body.response, 320);
+  const pages = (Array.isArray(body.pages) ? body.pages : []).slice(0, 5).map((p) => ({
     label: line(p?.label, 12),
-    sentences: (Array.isArray(p?.sentences) ? p.sentences : []).slice(0, 4).map((s) => line(s, 260)).filter(Boolean),
+    section: line(p?.section, 80),
+    sentences: (Array.isArray(p?.sentences) ? p.sentences : []).slice(0, 6).map((s) => line(s, 280)).filter(Boolean),
   })).filter((p) => p.sentences.length);
   if (!stem || !concept || !pages.length) return { error: 'Missing the question, its concept or the book pages.' };
-  const listing = pages.map((p, i) => `Page ${i} (book p. ${p.label}):\n${p.sentences.map((s, j) => `  [${i}.${j}] ${s}`).join('\n')}`).join('\n\n');
+  const listing = pages
+    .map((p, i) => `Page ${i} (book p. ${p.label}${p.section ? ` — ${p.section}` : ''}):\n${p.sentences.map((s, j) => `  [${i}.${j}] ${s}`).join('\n')}`)
+    .join('\n\n');
   return {
-    system: `You check a medical student's own textbook. Given an exam question, the concept it tested and numbered sentences from a few pages of the book, choose the ONE sentence that best explains why the correct answer is correct: the line the student should read and remember for this question. It must directly state the tested fact (not a figure label, not a loosely related fact, not a different topic). If none of the sentences does, answer none.
+    system: `You are a USMLE medical educator mapping an exam question to a student's First Aid textbook by MEDICAL CONCEPT AND MECHANISM — NEVER by superficial word matching.
+Recognize conceptual equivalence across synonyms, eponyms, abbreviations, drug targets, and pathophysiology paraphrases (e.g. "CTLA4-Ig" = abatacept / costimulation blockade / peripheral tolerance; "defective peptide loading onto MHC I" = TAP mutation / Bare lymphocyte syndrome Type I; "recombinant anti-B-cell antibody" = rituximab / anti-CD20; "2-week morbilliform drug rash" = Type IV delayed T-cell hypersensitivity).
+1. Choose the ONE sentence [page.sentence] that conceptually explains why the correct answer is right — even if worded differently from the vignette. Ignore figure labels, loosely related mentions, or different topics.
+2. If NO single sentence states the tested fact, set page=null and sentence=null, AND set topicPage to the 0-based Page index ONLY if that page covers the exact same disease, drug class, or physiologic pathway where this fact should be added as a study note (otherwise topicPage=null).
 ${JSON_ONLY}
-Shape: {"page": <0-based Page index (0..3), NOT the printed book p. number, or null>, "sentence": <0-based sentence index or null>, "why": "<under 18 words: how this line answers the question>"}`,
-    messages: [{ role: 'user', content: `Question:\n${stem}\n\nConcept tested: ${concept}${answer ? `\nCorrect answer: ${answer}` : ''}\n\n${listing}` }],
+Shape: {"page": <0-based Page index (0..4), NOT printed book p. number, or null>, "sentence": <0-based sentence index or null>, "topicPage": <0-based Page index for matching topic addendum or null>, "why": "<under 18 words: conceptual link between this line/page and the answer>"}`,
+    messages: [{ role: 'user', content: `Question:\n${stem}\n\nConcept tested: ${concept}${answer ? `\nCorrect answer: ${answer}` : ''}${response ? `\nKey mechanism: ${response}` : ''}\n\n${listing}` }],
     maxTokens: 160,
     temperature: 0,
   };
