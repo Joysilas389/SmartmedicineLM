@@ -28,15 +28,18 @@ export function normaliseAccess(v = {}, env = {}) {
 
 export async function loadAccess(db, env = process.env) {
   if (Date.now() - cache.at < TTL && cache.value) return cache.value;
-  let raw = {};
   try {
     const [row] = await db.query(`SELECT value FROM app_settings WHERE key = 'access'`);
-    raw = row?.value || {};
-  } catch {
-    /* table not ready: defaults */
+    const raw = row?.value || {};
+    cache = { at: Date.now(), value: normaliseAccess(raw, env) };
+    return cache.value;
+  } catch (err) {
+    if (cache.value) return cache.value;
+    // Only fall back to defaults if the app_settings table hasn't been created yet (PG 42P01);
+    // never cache fail-open defaults on transient DB outages.
+    if (err?.code === '42P01') return normaliseAccess({}, env);
+    throw err;
   }
-  cache = { at: Date.now(), value: normaliseAccess(raw, env) };
-  return cache.value;
 }
 
 /** Why a new sign-up is refused, or null when it may go ahead. */
@@ -60,12 +63,14 @@ export async function spendOne(db, user, env = process.env) {
   if (!user || isOwner(user, env)) return null;
   const a = await loadAccess(db, env);
   if (!a.dailyLimit) return null;
-  const [row] = await db.query(
+  const rows = await db.query(
     `INSERT INTO ai_usage (user_id, day, count) VALUES ($1, $2, 1)
-     ON CONFLICT (user_id, day) DO UPDATE SET count = ai_usage.count + 1 RETURNING count`,
-    [user.id, today()],
+     ON CONFLICT (user_id, day) DO UPDATE SET count = ai_usage.count + 1
+     WHERE ai_usage.count < $3
+     RETURNING count`,
+    [user.id, today(), a.dailyLimit],
   );
-  if (row.count <= a.dailyLimit) return null;
+  if (rows.length && rows[0].count <= a.dailyLimit) return null;
   return {
     error: `You've used today's ${a.dailyLimit} AI answers. They come back at midnight (GMT). Meanwhile your flashcards, question bank, notes and PDFs all still work.`,
     code: 'DAILY_LIMIT',
@@ -91,6 +96,13 @@ export async function hashResetCode(userId, code) {
   return [...new Uint8Array(await crypto.subtle.digest('SHA-256', data))].map((b) => b.toString(16).padStart(2, '0')).join('');
 }
 
+function safeHexEqual(a, b) {
+  if (typeof a !== 'string' || typeof b !== 'string' || a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return diff === 0;
+}
+
 /** Creates (or replaces) a one-time reset code for this email. Returns { code, expiresAt } or null. */
 export async function createReset(db, email) {
   const [user] = await db.query('SELECT id FROM users WHERE email = $1', [String(email || '').trim().toLowerCase()]);
@@ -110,12 +122,21 @@ export async function useReset(db, email, code) {
   const wrong = { error: 'That email and reset code do not match. Ask for a new code if it has expired.' };
   const [user] = await db.query('SELECT * FROM users WHERE email = $1', [String(email || '').trim().toLowerCase()]);
   if (!user) return wrong;
-  const [r] = await db.query('SELECT * FROM password_resets WHERE user_id = $1', [user.id]);
-  if (!r || new Date(r.expires_at) < new Date() || r.attempts >= RESET_ATTEMPTS) return wrong;
-  if (r.code_hash !== (await hashResetCode(user.id, code))) {
-    await db.query('UPDATE password_resets SET attempts = attempts + 1 WHERE user_id = $1', [user.id]);
-    return wrong;
-  }
-  await db.query('DELETE FROM password_resets WHERE user_id = $1', [user.id]);
+  // Atomically claim one attempt only if the reset is unexpired and under RESET_ATTEMPTS.
+  const [r] = await db.query(
+    `UPDATE password_resets SET attempts = attempts + 1
+      WHERE user_id = $1 AND expires_at > now() AND attempts < $2
+      RETURNING code_hash`,
+    [user.id, RESET_ATTEMPTS],
+  );
+  if (!r) return wrong;
+  const expected = await hashResetCode(user.id, code);
+  if (!safeHexEqual(r.code_hash, expected)) return wrong;
+  // Atomically consume the reset row so concurrent valid requests cannot both succeed.
+  const consumed = await db.query(
+    'DELETE FROM password_resets WHERE user_id = $1 AND code_hash = $2 RETURNING user_id',
+    [user.id, expected],
+  );
+  if (!consumed.length) return wrong;
   return { user };
 }

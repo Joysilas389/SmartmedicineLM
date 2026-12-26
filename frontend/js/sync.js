@@ -4,7 +4,7 @@
  */
 import { db } from './store.js';
 import { state, saveSettings } from './state.js';
-import { readStudy, writeStudy, mergeStudy, stableJson, clearStudy, deviceStudyId } from './study-sync.js';
+import { readStudy, writeStudy, mergeStudy, stableJson, addsToRemote, clearStudy, deviceStudyId } from './study-sync.js';
 
 const LOCAL_ONLY_SETTINGS = ['accessCode', 'sidebarCollapsed'];
 const BATCH_BYTES = 2_500_000;
@@ -106,9 +106,9 @@ async function applyChanges(changes) {
   let applied = 0;
   for (const c of changes) {
     if (c.store === 'study') {
-      // Each device keeps its own copy of the progress; another device's copy is merged into
-      // this one (never overwriting it), so every device ends up with everything.
-      if (c.deleted || !c.data || c.id === deviceStudyId()) continue;
+      // Each device keeps its own copy of the progress; any remote copy (including this device's
+      // earlier cloud copy after a sign-out/sign-in) is merged in without overwriting.
+      if (c.deleted || !c.data) continue;
       const mine = readStudy();
       const merged = mergeStudy(mine, c.data);
       if (stableJson(merged) !== stableJson(mergeStudy({}, mine))) {
@@ -244,12 +244,15 @@ export function startAutoSync() {
     await queueStudy();
     soon();
   });
-  // Progress made before this device first synced goes up once.
+  // Progress made before this device first synced goes up once (only if non-empty, so a fresh or
+  // signed-out device never overwrites its saved cloud copy before pulling it down).
   meta('studySent', false).then(async (sent) => {
     if (sent || !state.account?.user) return;
-    await queueStudy();
+    if (addsToRemote(readStudy(), {})) {
+      await queueStudy();
+      soon();
+    }
     await setMeta('studySent', true);
-    soon();
   });
   document.addEventListener('settings:changed', async () => {
     if (applyingRemote || !state.account?.user) return;

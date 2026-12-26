@@ -213,6 +213,7 @@ document.addEventListener('pointerdown', (e) => {
 /* ---------------- public API ---------------- */
 /** Makes `root` highlightable. `target` identifies what is being read (a message or page). */
 export async function enableHighlighting(root, target) {
+  for (const r of targets.keys()) if (!r.isConnected) targets.delete(r);
   if (!root || root.dataset.hlOn === target) return;
   root.dataset.hlOn = target;
   targets.set(root, target);
@@ -251,7 +252,14 @@ function onSelectionChange() {
   bar?.classList.remove('editing');
   if (!sel || sel.isCollapsed || !sel.rangeCount) return hideBar();
   const range = sel.getRangeAt(0);
-  const root = [...targets.keys()].find((r) => r.contains(range.commonAncestorContainer));
+  let root = null;
+  for (const r of targets.keys()) {
+    if (!r.isConnected) {
+      targets.delete(r);
+      continue;
+    }
+    if (!root && r.contains(range.commonAncestorContainer)) root = r;
+  }
   if (!root) return hideBar();
   const start = offsetOf(root, range.startContainer, range.startOffset);
   const end = offsetOf(root, range.endContainer, range.endOffset);

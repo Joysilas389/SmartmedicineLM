@@ -10,7 +10,7 @@ import { toast } from './ui.js';
 
 const THRESHOLD = 80; // px of pull before letting go refreshes
 const MAX = 120;
-const SKIP = '.diagram, .netter, svg, #pageText, .pdf-view, #whiteboardPage, .modal, .offcanvas, .gps-sheet, .explain-sheet, input, textarea, select, [contenteditable="true"], .composer, .mlab-svg, [data-no-pull]';
+const SKIP = '.diagram, .netter, svg, #pageText, #view-viewer, .pdf-page, .ex-overlay, .tutor-panel, #authScreen, #whiteboardPage, .modal, .offcanvas, .gps-sheet, .explain-sheet, input, textarea, select, [contenteditable="true"], .composer, .mlab-svg, [data-no-pull]';
 
 /** Is this element (or an ancestor up to the page) scrolled away from its top? */
 function scrolledDown(el) {

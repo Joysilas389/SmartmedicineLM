@@ -91,6 +91,8 @@ function mergeTutor(a = {}, b = {}) {
     else if ((s.startedAt || 0) > (active.startedAt || 0)) {
       hist.set(active.id, { ...active, endedAt: active.endedAt || s.startedAt }); // the newer session replaces it
       active = s;
+    } else {
+      hist.set(s.id, { ...s, endedAt: s.endedAt || active.startedAt });
     }
   }
   const history = [...hist.values()].sort((x, y) => (y.startedAt || 0) - (x.startedAt || 0)).slice(0, 30);

@@ -33,14 +33,12 @@ const MAX_BODY_BYTES = 4_000_000;
 export default async function handler(req) {
   if (req.method !== 'POST') return json({ error: 'Use POST.' }, 405);
   if (!sameOrigin(req)) return json({ error: 'Cross-site request refused.' }, 403);
-  const [auth, parsed] = await Promise.all([
-    requireUser(req),
-    readJsonBody(req, MAX_BODY_BYTES, { tooLargeMessage: 'Request is too large. Attach fewer or smaller images.' }),
-  ]);
+  const auth = await requireUser(req);
   if (auth.denied) return auth.denied;
   // The access code only protects deployments without accounts: a signed-in learner never needs it.
   const denied = auth.user ? null : checkAccess(req);
   if (denied) return denied;
+  const parsed = await readJsonBody(req, MAX_BODY_BYTES, { tooLargeMessage: 'Request is too large. Attach fewer or smaller images.' });
   if (!parsed.ok) return parsed.response;
   const body = parsed.body;
   if (!Array.isArray(body?.messages) || !body.messages.length)
@@ -61,7 +59,7 @@ export default async function handler(req) {
     return json({ error: 'messages must include at least one user message.' }, 400);
   }
 
-  const hasImages = Boolean(teaching.messages.at(-1)?.images?.length);
+  const hasImages = teaching.messages.some((m) => Boolean(m?.images?.length));
   const needsImprovements = !['continue', 'image_quiz'].includes(teaching.mode);
   const fast =
     (FAST_MODES.has(teaching.mode) || (teaching.depth === 'quick' && ['review', 'reexplain', 'standard'].includes(teaching.mode))) && !hasImages;
@@ -71,42 +69,42 @@ export default async function handler(req) {
   if (req.signal?.aborted) return new Response(null, { status: 499 });
   req.signal?.addEventListener('abort', onReqAbort, { once: true });
 
-  const spendTask = auth.user
-    ? spendOne(getDb(), auth.user)
-        .then((over) => ({ ok: true, over }))
-        .catch(() => ({ ok: false, over: null }))
-    : Promise.resolve({ ok: true, over: null });
-
-  const [improvements, provider, spendResult] = await Promise.all([
+  const [improvements, provider] = await Promise.all([
     needsImprovements ? approvedImprovements() : Promise.resolve([]),
     liveProvider(process.env, 'chat', { drawing: teaching.mode === 'booklet', fast }),
-    spendTask,
   ]);
-
-  if (!spendResult.ok) {
-    req.signal?.removeEventListener('abort', onReqAbort);
-    return json({ error: 'Usage service temporarily unavailable. Please try again in a moment.', code: 'USAGE_UNAVAILABLE' }, 503);
-  }
-  if (spendResult.over) {
-    req.signal?.removeEventListener('abort', onReqAbort);
-    return json(spendResult.over, 429);
-  }
-
-  let dynamicExtra = teaching.systemDynamic || '';
-  if (needsImprovements && improvements.length) {
-    const last = [...body.messages].reverse().find((m) => m?.role === 'user');
-    const extra = improvementsInstructions(matchImprovements(improvements, String(last?.content || '').slice(0, 4000), teaching.subjects || []));
-    if (extra) {
-      teaching.system += `\n\n${extra}`;
-      dynamicExtra = dynamicExtra ? `${dynamicExtra}\n\n${extra}` : extra;
-    }
-  }
 
   const visionCapable = Boolean(provider.hasVision ?? provider.supportsVision);
   if (hasImages && !visionCapable) {
     if (provider.id !== 'demo') {
       req.signal?.removeEventListener('abort', onReqAbort);
       return json({ error: `The configured model (${provider.model}) cannot read images. Use a vision-capable model.` }, 400);
+    }
+  }
+
+  if (auth.user) {
+    let over = null;
+    try {
+      over = await spendOne(getDb(), auth.user);
+    } catch {
+      req.signal?.removeEventListener('abort', onReqAbort);
+      return json({ error: 'Usage service temporarily unavailable. Please try again in a moment.', code: 'USAGE_UNAVAILABLE' }, 503);
+    }
+    if (over) {
+      req.signal?.removeEventListener('abort', onReqAbort);
+      return json(over, 429);
+    }
+  }
+
+  let improvementsExtra = '';
+  let dynamicExtra = teaching.systemDynamic || '';
+  if (needsImprovements && improvements.length) {
+    const last = [...body.messages].reverse().find((m) => m?.role === 'user');
+    const extra = improvementsInstructions(matchImprovements(improvements, String(last?.content || '').slice(0, 4000), teaching.subjects || []));
+    if (extra) {
+      improvementsExtra = extra;
+      teaching.system += `\n\n${extra}`;
+      dynamicExtra = dynamicExtra ? `${dynamicExtra}\n\n${extra}` : extra;
     }
   }
 
@@ -129,14 +127,16 @@ export default async function handler(req) {
       signal: ac.signal,
       meta: { mode: teaching.mode, depth: teaching.depth, sourceCount: teaching.sources.length },
     });
-    if (wantWeb && provider.supportsWeb) headers['x-web-search'] = '1';
+    const usedWeb = provider.usedWeb !== undefined ? Boolean(provider.usedWeb) : Boolean(wantWeb && provider.supportsWeb);
+    if (usedWeb) headers['x-web-search'] = '1';
     const outStream = streamWithContinuation({
       initialStream: stream,
       provider,
       originalBody: body,
       teaching,
+      improvementsExtra,
       signal: ac.signal,
-      retryWithoutWeb: wantWeb,
+      retryWithoutWeb: usedWeb,
       onCleanup: () => req.signal?.removeEventListener('abort', onReqAbort),
       onCancel: () => ac.abort(),
     });

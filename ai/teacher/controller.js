@@ -50,7 +50,6 @@ export function detectIntent(text = '', hasImages = false) {
   if (isPastedVignette(t)) return 'vignette';
   if (/absolute zero|from zero|from scratch|know nothing|from the (very )?(beginning|start)|first principles|\bteach me\b/.test(t)) return 'learn';
   if (/\b\d+[- ]?min(ute)?s?\b|\bquick (review|recap|summary)\b|\brecap\b|\breview\b|\brevise\b|\bsummar(y|ise|ize)\b|\bhigh[- ]yield (points|facts)\b/.test(t)) return 'review';
-  if (isPastedVignette(t)) return 'vignette';
   if (hasImages) return 'image';
   // "I don't understand" must never get the same explanation again (master spec §46).
   if (

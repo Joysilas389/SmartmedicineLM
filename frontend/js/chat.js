@@ -191,13 +191,13 @@ export function initChat() {
   // Enhance visual redraws a plate in place; keep the new drawing in the saved message.
   els.thread.addEventListener('illust:replaced', async (e) => {
     const id = e.target.closest('.msg')?.dataset.id;
-    const chat = currentChat();
-    const msg = chat?.messages?.find((m) => m.id === id);
-    if (!msg || !e.detail?.old) return;
+    if (!id || !e.detail?.old) return;
+    const msg = await db.get('messages', id);
+    if (!msg) return;
     const next = replaceFencedBlock(msg.content, e.detail.old, e.detail.code);
     if (next === msg.content) return;
     msg.content = next;
-    await db.put('chats', chat);
+    await db.put('messages', msg);
   });
 
   // sidebar list + quick-view bar
@@ -935,7 +935,7 @@ async function runAssistant(chat, userMsg, images, pinned) {
   const needRetrieval = s.knowledgeMode !== 'general' && scope.length > 0 && !pastedQuestion;
   // An independent second opinion runs alongside the lesson (no extra wait): it sees only the
   // question, so if it picks a different option, one of the two is wrong and the app says so.
-  if (pastedQuestion && !images.length) pendingChecks.set(aiMsg.id, generateJson('answercheck', { question: userMsg.content }).catch(() => null));
+  if (pastedQuestion && !images.length) pendingChecks.set(aiMsg.id, generateJson('answercheck', { question: userMsg.content, exam: s.exam || 'step1' }).catch(() => null));
 
   const retrievalTask = needRetrieval
     ? raceTimeout(
@@ -1767,7 +1767,8 @@ async function applyAnswerCheck(node, aiMsg, text) {
   const box = node.querySelector('.msg-verify');
   if (box && mine) box.innerHTML = '<div class="verify-tag verify-wait" data-no-highlight><span class="spinner-border spinner-border-sm"></span> Double-checking the answer…</div>';
   const res = await pending;
-  const theirs = String(res?.letter || '').trim().toUpperCase().slice(0, 1);
+  const letterMatch = String(res?.letter || '').trim().toUpperCase().match(/^(?:(?:OPTION|ANSWER)\s*[:.)]?\s*)?\(?([A-H])\)?(?:[\s.)]|$)/);
+  const theirs = letterMatch ? letterMatch[1] : '';
   if (!mine || !/^[A-H]$/.test(theirs)) {
     if (box) box.innerHTML = '';
     return;
@@ -1872,7 +1873,7 @@ function renderSources(el, m) {
 }
 
 async function onThreadClick(e) {
-  const cite = e.target.closest('.cite');
+  const cite = e.target.closest('button.cite[data-tag]');
   if (cite) {
     const msgEl = cite.closest('.msg');
     const msg = await db.get('messages', msgEl.dataset.id);
