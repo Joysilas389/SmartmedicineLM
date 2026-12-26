@@ -1,4 +1,4 @@
-import { bookQuotes, bestSentence, recordTested, topSentences, readBookPick, isFirstAidDoc, mapQAPairToDoc, extractAnswerFromLesson, extractConceptFromLesson, extractResponseSummary } from './tested-notes.js';
+import { bookQuotes, bestSentence, recordTested, topSentences, readBookPick, isFirstAidDoc, preferredFirstAidDoc, mapQAPairToDoc, extractAnswerFromLesson, extractConceptFromLesson, extractResponseSummary } from './tested-notes.js';
 import { generateJson } from './ai-tasks.js';
 import { logMistake, noteAnswer } from './mistakes.js';
 import { isPastedVignette } from './vignette-rule.js';
@@ -1738,7 +1738,7 @@ async function linkToBook(aiMsg, text, chat) {
 
   // Guarantee incremental continuation onto First Aid (e.g. First Aid 2027) for every new question —
   // highlighting verbatim matches, or adding an "Added to First Aid" note to the matching topic page if not in First Aid.
-  const faDoc = state.documents.find((d) => d.status === 'ready' && isFirstAidDoc(d));
+  const faDoc = preferredFirstAidDoc(state.documents);
   if (faDoc && !marks.some((m) => m.docId === faDoc.id)) {
     const mapped = await mapQAPairToDoc({
       pair: { chatId: chat.id, msgId: aiMsg.id, stem: test.stem, text, concept, answer, response, conceptPages: aiMsg.conceptPages || [], at: test.at },
@@ -1762,9 +1762,16 @@ async function conceptPagesFor(block, aiMsg, answerText = '') {
   const links = (Array.isArray(block.relations) ? block.relations : []).map((r) => (Array.isArray(r) ? r[1] : '')).filter(Boolean).slice(0, 3);
   const query = [block.concept, ...links].join(' ').slice(0, 300);
   const terms = [block.concept, answer, ...links].join(' ').split(/[^\p{L}\p{N}+-]+/u);
+  const topFa = preferredFirstAidDoc(readyDocs);
   const faIds = new Set(readyDocs.filter(isFirstAidDoc).map((d) => d.id));
   const rawHits = await search(query, { docIds: ids, k: 8 });
-  const hits = faIds.size ? [...rawHits.filter((h) => faIds.has(h.chunk.docId)), ...rawHits.filter((h) => !faIds.has(h.chunk.docId))] : rawHits;
+  const hits = topFa
+    ? [
+        ...rawHits.filter((h) => h.chunk.docId === topFa.id),
+        ...rawHits.filter((h) => h.chunk.docId !== topFa.id && faIds.has(h.chunk.docId)),
+        ...rawHits.filter((h) => !faIds.has(h.chunk.docId)),
+      ]
+    : rawHits;
   const titles = new Map(state.documents.map((d) => [d.id, d.title]));
   const docOf = new Map(state.documents.map((d) => [d.id, d]));
   const seen = new Set();

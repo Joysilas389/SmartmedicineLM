@@ -6,6 +6,7 @@ import {
   topSentences,
   computePdfRenderMetrics,
   isFirstAidDoc,
+  preferredFirstAidDoc,
   extractPastQAPairs,
   mapQAPairToDoc,
   extractResponseSummary,
@@ -173,6 +174,17 @@ test('sanitizePdfText and wrapPdfLines produce WinAnsi-safe wrapped lines for an
   const lines = wrapPdfLines('This is a long USMLE margin explanation that should wrap neatly into multiple short lines inside the side panel.', 30, 3);
   assert.equal(lines.length, 3);
   assert.ok(lines.every((l) => l.length <= 30));
+});
+
+test('isFirstAidDoc and preferredFirstAidDoc match underscore First Aid 2027 titles and prefer 2027 over 2026', () => {
+  const fa2027 = { id: 'd27', status: 'ready', title: 'First_Aid_for_the_USMLE_Step_1_2027,_37th_Edition_9781264970261' };
+  const fa2026 = { id: 'd26', status: 'ready', title: 'USMLE First Aid Step 1 2026' };
+  assert.equal(isFirstAidDoc(fa2027), true);
+  assert.equal(isFirstAidDoc(fa2026), true);
+  assert.equal(isFirstAidDoc({ title: 'Pathoma Notes' }), false);
+  assert.equal(preferredFirstAidDoc([fa2026, fa2027])?.id, 'd27');
+  const testedSrc = fs.readFileSync(new URL('../frontend/js/tested-notes.js', import.meta.url), 'utf8');
+  assert.equal(/\bdb\.getAll\s*\(/.test(testedSrc), false, 'tested-notes.js must use db.all(), never db.getAll()');
 });
 
 test('viewer, highlights, library, chat, lazy-lib, index.html, and CSS wire addenda and book downloads', () => {
