@@ -228,8 +228,11 @@ body.sidebar-collapsed .side-copy { display: none; }
    Chat
    ========================================================================== */
 .view-chat { position: relative; }
-.thread { flex: 1; overflow-y: auto; overscroll-behavior: contain; padding: 8px 16px 24px; scroll-behavior: smooth; }
-.thread > * { max-width: 780px; margin-left: auto; margin-right: auto; }
+.thread { flex: 1; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; padding: 8px 16px 24px; scroll-behavior: smooth; }
+/* The conversation never moves sideways: anything wide (a drawing, a table, a long link) scrolls inside its own box. */
+.thread > * { max-width: min(780px, 100%); min-width: 0; margin-left: auto; margin-right: auto; }
+.thread .msg, .thread .msg-ai, .thread .prose { min-width: 0; max-width: 100%; }
+.thread .prose img, .thread .prose svg, .thread .prose video, .thread .prose iframe { max-width: 100%; }
 
 .empty-state { padding: clamp(24px, 9vh, 90px) 4px 16px; }
 .empty-title { font-family: var(--sm-font-read); font-weight: 600; font-size: clamp(1.6rem, 4.2vw, 2.3rem); letter-spacing: -.015em; line-height: 1.2; margin-bottom: 10px; }

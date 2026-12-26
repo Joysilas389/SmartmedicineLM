@@ -40,3 +40,12 @@ test('a pasted question is recognised like the server does (age + question or op
   assert.equal(isPastedQuestion(kidney), true);
   assert.equal(isPastedQuestion('Teach me nephrotic syndrome from absolute zero please, step by step, with every word explained simply for a beginner who never studied it.'), false);
 });
+
+test('the conversation never scrolls sideways', async () => {
+  const fs = await import('node:fs');
+  const css = fs.readFileSync(new URL('../frontend/css/app.css', import.meta.url), 'utf8');
+  assert.match(css, /\.thread \{[^}]*overflow-x: hidden/);
+  assert.match(css, /\.thread > \* \{ max-width: min\(780px, 100%\); min-width: 0;/);
+  const js = fs.readFileSync(new URL('../frontend/js/chat.js', import.meta.url), 'utf8');
+  assert.match(js, /if \(els\.thread\.scrollLeft\) els\.thread\.scrollLeft = 0;/);
+});

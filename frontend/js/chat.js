@@ -91,6 +91,8 @@ export function initChat() {
     mic: $('#micBtn'),
     drop: $('#dropOverlay'),
   });
+  // Keep the conversation from sliding sideways (a scrollIntoView or a stray wide element can nudge it).
+  els.thread?.addEventListener('scroll', () => { if (els.thread.scrollLeft) els.thread.scrollLeft = 0; }, { passive: true });
 
   els.form.addEventListener('submit', (e) => {
     e.preventDefault();
