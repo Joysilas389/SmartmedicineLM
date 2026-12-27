@@ -162,20 +162,20 @@ export function mountScene3D(container, rawSpec, opts = {}) {
           </div>
         </div>
 
-        ${hasCurve ? `
         <div class="s3d-side">
+          ${hasCurve ? `
           <div class="s3d-trace-box">
             <div class="s3d-trace-head">
               <span>${escapeHtml(spec.curve.label)}</span>
               <strong data-s3d-curve-val></strong>
             </div>
             <canvas class="s3d-trace" data-s3d-trace></canvas>
-          </div>
+          </div>` : ''}
           <div class="s3d-states-box">
-            <div class="s3d-states-title">Live Structure States</div>
+            <div class="s3d-states-title">3D Key &amp; Live States <small>(tap to highlight)</small></div>
             <div class="s3d-states-list" data-s3d-states></div>
           </div>
-        </div>` : ''}
+        </div>
       </div>
 
       <div class="s3d-phases" role="tablist" aria-label="Mechanism phases" data-s3d-phases>
@@ -391,6 +391,7 @@ export function mountScene3D(container, rawSpec, opts = {}) {
   let lastPhaseIdx = -1;
   let lastStatesHtml = '';
   let lastTraceT = -1;
+  let focusedIdx = -1;
   function syncUI() {
     const { idx, phase, open, inactivated } = phaseBlend(t);
     els.time.textContent = `Step ${idx + 1}/${spec.phases.length}`;
@@ -412,12 +413,13 @@ export function mountScene3D(container, rawSpec, opts = {}) {
     }
     if (els.states) {
       const nextStatesHtml = spec.structures
-        .map((s) => {
+        .map((s, si) => {
           const inact = inactivated[s.id] > 0.5;
           const act = open[s.id] > 0.5;
-          const stateText = inact ? 'BLOCKED / INACTIVE' : act ? 'ACTIVE / OPEN' : 'RESTING / CLOSED';
+          const stateText = inact ? 'BLOCKED' : act ? 'ACTIVE' : 'RESTING';
           const cls = inact ? 'is-blocked' : act ? 'is-active' : '';
-          return `<div class="s3d-state-row"><span>${escapeHtml(s.label)}</span><strong class="${cls}">${stateText}</strong></div>`;
+          const focused = focusedIdx === si ? ' is-focused' : '';
+          return `<button type="button" class="s3d-state-row${focused}" data-s3d-focus="${si}"><span class="s3d-pin-num" style="background:${escapeHtml(s.color)}">${si + 1}</span><span class="s3d-state-name">${escapeHtml(s.label)}</span><strong class="${cls}">${stateText}</strong></button>`;
         })
         .join('');
       if (nextStatesHtml !== lastStatesHtml) {
@@ -428,12 +430,22 @@ export function mountScene3D(container, rawSpec, opts = {}) {
   }
 
   // ---- Wire UI buttons ----
+  els.states?.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-s3d-focus]');
+    if (!b) return;
+    const idx = Number(b.dataset.s3dFocus);
+    focusedIdx = focusedIdx === idx ? -1 : idx;
+    lastStatesHtml = '';
+    syncUI();
+  });
   els.play.addEventListener('click', () => {
     playing = !playing;
     els.play.textContent = playing ? 'Pause' : 'Play';
   });
   els.reset.addEventListener('click', () => {
-    camYaw = -0.34; camPitch = 0.24; camDist = 6.2; velYaw = 0; velPitch = 0;
+    camYaw = -0.34; camPitch = 0.24; camDist = 6.2; velYaw = 0; velPitch = 0; focusedIdx = -1;
+    lastStatesHtml = '';
+    syncUI();
   });
   els.speed.addEventListener('change', () => { speed = Number(els.speed.value) || 1; });
   els.scrubber.addEventListener('input', () => {
@@ -456,47 +468,106 @@ export function mountScene3D(container, rawSpec, opts = {}) {
   root.querySelector('[data-s3d-regen]')?.addEventListener('click', () => opts.onRegenerate?.());
   root.querySelector('[data-s3d-close]')?.addEventListener('click', () => opts.onClose?.());
 
-  // ---- Structure geometry renderers ----
-  function drawStructure(s, openAmt, inactAmt, nowSec) {
-    const rgb = s.rgb;
+  // ---- Distinct 3D Biomedical Structure Renderers ----
+  function drawStructure(s, si, openAmt, inactAmt, nowSec) {
+    const isFocused = focusedIdx === si;
+    const boost = isFocused ? 0.22 + 0.12 * Math.sin(nowSec * 4) : 0;
+    const rgb = [
+      Math.min(1, s.rgb[0] + boost),
+      Math.min(1, s.rgb[1] + boost),
+      Math.min(1, s.rgb[2] + boost),
+    ];
+
     if (s.kind === 'channel' || s.kind === 'pump' || s.kind === 'gate') {
-      const staves = 8;
+      const staves = s.kind === 'channel' ? 12 : 8;
       const rad = 0.20 + openAmt * 0.14;
-      const pulse = s.kind === 'pump' ? 0.04 * Math.sin(nowSec * 2.2) : 0;
+      const pulse = s.kind === 'pump' ? 0.045 * Math.sin(nowSec * 2.4) : 0;
       for (let i = 0; i < staves; i++) {
         const a = (i / staves) * Math.PI * 2;
-        drawObj(cylBuf, s.x + Math.cos(a) * (rad + pulse), s.y, s.z + Math.sin(a) * (rad + pulse), 0.08, 1.0, 0.08, rgb);
+        drawObj(cylBuf, s.x + Math.cos(a) * (rad + pulse), s.y, s.z + Math.sin(a) * (rad + pulse), 0.068, 1.02, 0.068, rgb);
       }
-    } else if (s.kind === 'receptor' || s.kind === 'antibody') {
+      // Subtle top & bottom pore rim collar for clear 3D hollow lumen readability
+      for (let i = 0; i < 10; i++) {
+        const a = (i / 10) * Math.PI * 2;
+        drawObj(sphereBuf, s.x + Math.cos(a) * (rad + 0.04), s.y + 0.48, s.z + Math.sin(a) * (rad + 0.04), 0.062, 0.062, 0.062, rgb);
+        drawObj(sphereBuf, s.x + Math.cos(a) * (rad + 0.04), s.y - 0.48, s.z + Math.sin(a) * (rad + 0.04), 0.062, 0.062, 0.062, rgb);
+      }
+    } else if (s.kind === 'antibody') {
+      // True 3D Y-shaped IgG: Fc stem + two angled Fab arms + golden CDR antigen-binding tips
       const dir = s.y >= 0 ? -1 : 1;
-      const spread = 0.14 + openAmt * 0.10;
-      drawObj(cylBuf, s.x, s.y, s.z, 0.08, 0.42, 0.08, rgb);
-      drawObj(sphereBuf, s.x - spread, s.y + dir * 0.24, s.z, 0.11, 0.11, 0.11, rgb);
-      drawObj(sphereBuf, s.x + spread, s.y + dir * 0.24, s.z, 0.11, 0.11, 0.11, rgb);
+      const spread = 0.22 + openAmt * 0.10;
+      drawObj(cylBuf, s.x, s.y - dir * 0.12, s.z, 0.075, 0.42, 0.075, rgb);
+      for (const side of [-1, 1]) {
+        drawObj(sphereBuf, s.x + side * spread * 0.55, s.y + dir * 0.16, s.z, 0.09, 0.11, 0.09, rgb);
+        drawObj(sphereBuf, s.x + side * spread, s.y + dir * 0.34, s.z, 0.10, 0.10, 0.10, rgb);
+        drawObj(sphereBuf, s.x + side * (spread + 0.04), s.y + dir * 0.43, s.z, 0.065, 0.065, 0.065, [0.96, 0.78, 0.18]);
+      }
+    } else if (s.kind === 'receptor') {
+      // Transmembrane stalk + flared extracellular docking cup + intracellular signaling tail
+      const dir = s.y >= 0 ? -1 : 1;
+      const spread = 0.16 + openAmt * 0.11;
+      drawObj(cylBuf, s.x, s.y, s.z, 0.08, 0.46, 0.08, rgb);
+      for (let i = 0; i < 6; i++) {
+        const a = (i / 6) * Math.PI * 2;
+        drawObj(sphereBuf, s.x + Math.cos(a) * spread, s.y + dir * 0.24, s.z + Math.sin(a) * spread, 0.075, 0.075, 0.075, rgb);
+      }
+      drawObj(sphereBuf, s.x, s.y - dir * 0.28, s.z, 0.11, 0.09, 0.11, rgb);
+    } else if (s.kind === 'enzyme') {
+      // Sculpted bi-lobed catalytic domain with glowing active-site cleft
+      const sc = 0.23 + openAmt * 0.06;
+      drawObj(sphereBuf, s.x - sc * 0.55, s.y + 0.06, s.z, sc * 0.85, sc * 0.78, sc * 0.82, rgb);
+      drawObj(sphereBuf, s.x + sc * 0.55, s.y - 0.05, s.z + 0.05, sc * 0.78, sc * 0.82, sc * 0.78, rgb);
+      drawObj(sphereBuf, s.x, s.y + 0.22, s.z + 0.12, 0.085, 0.085, 0.085, [0.98, 0.82, 0.25]);
+    } else if (s.kind === 'cell') {
+      // 3D cell body with dark inner nucleus & surface receptor buds
+      const sc = 0.30 + openAmt * 0.05;
+      drawObj(sphereBuf, s.x, s.y, s.z, sc, sc * 0.88, sc, rgb);
+      drawObj(sphereBuf, s.x, s.y + 0.04, s.z + sc * 0.55, sc * 0.48, sc * 0.45, sc * 0.48, [rgb[0] * 0.45, rgb[1] * 0.45, Math.min(1, rgb[2] * 0.65 + 0.2)]);
+    } else if (s.kind === 'plaque') {
+      // Asymmetric subintimal lipid-core dome + pale fibrous cap
+      const sc = 0.32 + openAmt * 0.08;
+      drawObj(sphereBuf, s.x, s.y, s.z, sc * 1.35, sc * 0.58, sc * 0.9, rgb);
+      drawObj(sphereBuf, s.x, s.y + sc * 0.34, s.z, sc * 1.15, sc * 0.24, sc * 0.82, [0.88, 0.86, 0.82]);
     } else if (s.kind === 'helix') {
-      for (let i = 0; i < 12; i++) {
-        const u = (i / 11 - 0.5) * 2.2;
-        const ang = u * 2.8 + nowSec * (0.4 + openAmt * 0.8);
-        const r = 0.28;
-        drawObj(sphereBuf, s.x + Math.cos(ang) * r, s.y + u * 0.7, s.z + Math.sin(ang) * r, 0.08, 0.08, 0.08, rgb);
-        drawObj(sphereBuf, s.x - Math.cos(ang) * r, s.y + u * 0.7, s.z - Math.sin(ang) * r, 0.08, 0.08, 0.08, [0.06, 0.72, 0.86]);
-        drawObj(cylBuf, s.x, s.y + u * 0.7, s.z, 0.03, 0.03, 0.45, [0.85, 0.85, 0.90]);
+      for (let i = 0; i < 14; i++) {
+        const u = (i / 13 - 0.5) * 2.1;
+        const ang = u * 3.0 + nowSec * (0.4 + openAmt * 0.8);
+        const r = 0.26;
+        drawObj(sphereBuf, s.x + Math.cos(ang) * r, s.y + u * 0.65, s.z + Math.sin(ang) * r, 0.075, 0.075, 0.075, rgb);
+        drawObj(sphereBuf, s.x - Math.cos(ang) * r, s.y + u * 0.65, s.z - Math.sin(ang) * r, 0.075, 0.075, 0.075, [0.06, 0.72, 0.86]);
+        drawObj(cylBuf, s.x, s.y + u * 0.65, s.z, 0.028, 0.028, 0.44, [0.85, 0.85, 0.90]);
       }
     } else {
-      // enzyme / cell / plaque / blocker
-      const sc = 0.26 + openAmt * 0.07;
-      drawObj(sphereBuf, s.x, s.y, s.z, sc, sc * 0.85, sc, rgb);
-      drawObj(sphereBuf, s.x + sc * 0.65, s.y + 0.08, s.z + 0.06, sc * 0.55, sc * 0.55, sc * 0.55, rgb);
+      // blocker: faceted crystalline cluster
+      const sc = 0.22 + openAmt * 0.06;
+      drawObj(sphereBuf, s.x, s.y, s.z, sc, sc, sc, rgb);
+      drawObj(sphereBuf, s.x + 0.16, s.y + 0.12, s.z + 0.08, sc * 0.62, sc * 0.62, sc * 0.62, rgb);
+      drawObj(sphereBuf, s.x - 0.14, s.y - 0.10, s.z - 0.06, sc * 0.58, sc * 0.58, sc * 0.58, rgb);
     }
 
-    // Animated red inactivation h-gate / drug blocker plug
-    if (s.hasInactivationGate || inactAmt > 0.05) {
+    // Focus highlight ring when user taps a structure in the Key
+    if (isFocused) {
+      const haloR = 0.44 + 0.04 * Math.sin(nowSec * 5);
+      for (let i = 0; i < 12; i++) {
+        const a = (i / 12) * Math.PI * 2 + nowSec;
+        drawObj(sphereBuf, s.x + Math.cos(a) * haloR, s.y, s.z + Math.sin(a) * haloR, 0.04, 0.04, 0.04, [1.0, 0.96, 0.55]);
+      }
+    }
+
+    // Ball-and-chain inactivation h-gate ONLY on ion channels that have one; otherwise a clean 3D red inhibition ring when blocked
+    const red = [0.94, 0.24, 0.28];
+    if (s.hasInactivationGate && s.kind === 'channel') {
       const swing = (1 - inactAmt) * 1.15;
       const bx = s.x + Math.sin(swing) * 0.40;
       const by = s.y - 0.56 - (1 - Math.cos(swing)) * 0.20;
-      const red = [0.94, 0.24, 0.28];
-      drawObj(sphereBuf, bx, by, s.z + 0.08, 0.14, 0.14, 0.14, red);
+      drawObj(sphereBuf, bx, by, s.z + 0.08, 0.135, 0.135, 0.135, red);
       drawObj(cylBuf, (s.x + 0.26 + bx) * 0.5, (s.y - 0.50 + by) * 0.5, s.z + 0.04, 0.032, 0.30, 0.032, red);
+    } else if (inactAmt > 0.15) {
+      const collarR = 0.36;
+      for (let i = 0; i < 10; i++) {
+        const a = (i / 10) * Math.PI * 2;
+        drawObj(sphereBuf, s.x + Math.cos(a) * collarR, s.y, s.z + Math.sin(a) * collarR, 0.055 * inactAmt, 0.055 * inactAmt, 0.055 * inactAmt, red);
+      }
     }
   }
 
@@ -511,7 +582,7 @@ export function mountScene3D(container, rawSpec, opts = {}) {
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     const rect = glCanvas.getBoundingClientRect();
     const w = Math.max(260, Math.floor(rect.width));
-    const h = Math.max(240, Math.floor(rect.height));
+    const h = Math.max(260, Math.floor(rect.height));
     if (glCanvas.width !== w * dpr || glCanvas.height !== h * dpr) {
       glCanvas.width = w * dpr;
       glCanvas.height = h * dpr;
@@ -520,10 +591,13 @@ export function mountScene3D(container, rawSpec, opts = {}) {
     }
 
     const dark = isDarkTheme();
-    const clearRgb = dark ? [0.07, 0.09, 0.15] : [0.95, 0.97, 1.0];
+    const clearRgb = dark ? [0.06, 0.08, 0.14] : [0.95, 0.97, 1.0];
     const { phase, open, inactivated } = phaseBlend(t);
     const nowSec = performance.now() * 0.002;
-    const vp = mat4Mul(mat4Perspective(0.75, w / h, 0.1, 40), mat4View(camYaw, camPitch, camDist));
+    // Auto-fit camera distance on narrow portrait phones so outer structures NEVER crop off-screen
+    const aspect = w / h;
+    const effectiveDist = camDist * (aspect < 1.25 ? Math.min(1.55, 1.25 / Math.max(0.72, aspect)) : 1);
+    const vp = mat4Mul(mat4Perspective(0.75, aspect, 0.1, 45), mat4View(camYaw, camPitch, effectiveDist));
 
     if (gl) {
       gl.viewport(0, 0, w * dpr, h * dpr);
@@ -531,35 +605,47 @@ export function mountScene3D(container, rawSpec, opts = {}) {
       gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
       gl.uniformMatrix4fv(uLoc.uVP, false, vp);
 
-      // 1. Layout background scaffold
+      // 1. Distinct 3D Layout Scaffolds
       const lh = dark ? [0.42, 0.50, 0.64] : [0.55, 0.62, 0.72];
       const lt = dark ? [0.28, 0.34, 0.46] : [0.72, 0.77, 0.84];
-      if (spec.layout === 'membrane' || spec.layout === 'synapse') {
-        const halfH = spec.layout === 'synapse' ? 0.18 : 0.34;
+      if (spec.layout === 'membrane') {
         for (const l of lipids) {
           const wv = Math.sin(nowSec + l.phase) * 0.025;
-          drawObj(sphereBuf, l.x, l.yOff + halfH + wv, l.z, 0.07, 0.07, 0.07, lh);
-          drawObj(sphereBuf, l.x, l.yOff - halfH + wv, l.z, 0.07, 0.07, 0.07, lh);
-          drawObj(cylBuf, l.x, l.yOff + wv, l.z, 0.024, halfH * 1.85, 0.024, lt);
+          drawObj(sphereBuf, l.x, 0.34 + wv, l.z, 0.068, 0.068, 0.068, lh);
+          drawObj(sphereBuf, l.x, -0.34 + wv, l.z, 0.068, 0.068, 0.068, lh);
+          drawObj(cylBuf, l.x, wv, l.z, 0.022, 0.62, 0.022, lt);
+        }
+      } else if (spec.layout === 'synapse') {
+        for (const l of lipids) {
+          const wv = Math.sin(nowSec + l.phase) * 0.02;
+          const curveY = l.yOff > 0 ? l.yOff + l.x * l.x * 0.04 : l.yOff - l.x * l.x * 0.03;
+          drawObj(sphereBuf, l.x, curveY + 0.14 + wv, l.z, 0.062, 0.062, 0.062, l.yOff > 0 ? [0.36, 0.56, 0.76] : [0.54, 0.44, 0.78]);
+          drawObj(sphereBuf, l.x, curveY - 0.14 + wv, l.z, 0.062, 0.062, 0.062, l.yOff > 0 ? [0.36, 0.56, 0.76] : [0.54, 0.44, 0.78]);
+          drawObj(cylBuf, l.x, curveY + wv, l.z, 0.02, 0.24, 0.02, lt);
         }
       } else if (spec.layout === 'vessel') {
-        for (let gx = -2.6; gx <= 2.61; gx += 0.52) {
-          for (let i = 0; i < 10; i++) {
-            const a = (i / 10) * Math.PI * 2;
-            drawObj(sphereBuf, gx, Math.cos(a) * 1.15, Math.sin(a) * 1.05, 0.075, 0.075, 0.075, [0.76, 0.34, 0.38]);
+        for (let gx = -2.6; gx <= 2.61; gx += 0.48) {
+          for (let i = 0; i < 12; i++) {
+            const a = (i / 12) * Math.PI * 2;
+            drawObj(sphereBuf, gx, Math.cos(a) * 1.18, Math.sin(a) * 1.05, 0.072, 0.072, 0.072, [0.76, 0.30, 0.35]);
           }
         }
       } else if (spec.layout === 'organelle') {
-        for (let i = 0; i < 20; i++) {
-          const a = (i / 20) * Math.PI * 2;
-          drawObj(sphereBuf, Math.cos(a) * 2.35, Math.sin(a) * 1.15, -0.5, 0.08, 0.08, 0.08, lh);
+        for (let i = 0; i < 24; i++) {
+          const a = (i / 24) * Math.PI * 2;
+          drawObj(sphereBuf, Math.cos(a) * 2.45, Math.sin(a) * 1.25, -0.45, 0.08, 0.08, 0.08, lh);
+          drawObj(sphereBuf, Math.cos(a) * 1.95, Math.sin(a) * 0.92, -0.35, 0.055, 0.055, 0.055, lt);
+        }
+      } else if (spec.layout === 'molecular') {
+        // Subtle 3D reference stage ring underneath floating molecular complexes
+        for (let i = 0; i < 24; i++) {
+          const a = (i / 24) * Math.PI * 2;
+          drawObj(sphereBuf, Math.cos(a) * 2.25, -1.25, Math.sin(a) * 0.95, 0.045, 0.025, 0.045, lt);
         }
       }
 
       // 2. Biomedical 3D structures
-      for (const s of spec.structures) {
-        drawStructure(s, open[s.id], inactivated[s.id], nowSec);
-      }
+      spec.structures.forEach((s, si) => drawStructure(s, si, open[s.id], inactivated[s.id], nowSec));
     }
 
     // 3. Update 3D particle kinematics (shared by WebGL and Canvas-2D fallback)
@@ -602,17 +688,18 @@ export function mountScene3D(container, rawSpec, opts = {}) {
       }
       if (gl) {
         const sz = pt.spec.size;
-        drawObj(sphereBuf, pt.x, pt.y, pt.z, sz, sz, sz, pt.spec.rgb);
+        // Flattened biconcave disc shape for RBCs in vessel layout
+        const isRbc = spec.layout === 'vessel' && /rbc|blood/i.test(pt.spec.label);
+        drawObj(sphereBuf, pt.x, pt.y, pt.z, sz * (isRbc ? 1.35 : 1), sz * (isRbc ? 0.55 : 1), sz * (isRbc ? 1.35 : 1), pt.spec.rgb);
       }
     }
 
-    // 4. Crisp 2D HUD overlay labels (and full 3D-projected fallback if WebGL is unavailable)
+    // 4. Crisp 2D HUD overlay (zero-overlap numbered pins on narrow screens, de-overlapped callouts on desktop)
     hctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     hctx.clearRect(0, 0, w, h);
     if (!gl) {
       hctx.fillStyle = dark ? '#111827' : '#f1f5f9';
       hctx.fillRect(0, 0, w, h);
-      // Fallback membrane/vessel bar + 3D-projected structures & particles
       hctx.strokeStyle = dark ? '#334155' : '#cbd5e1';
       hctx.lineWidth = 3;
       const mL = projectTo2D(-2.5, 0, 0, vp, w, h);
@@ -627,12 +714,6 @@ export function mountScene3D(container, rawSpec, opts = {}) {
         hctx.beginPath();
         hctx.arc(pt.sx, pt.sy, 14 + open[s.id] * 8, 0, Math.PI * 2);
         hctx.fill();
-        if (inactivated[s.id] > 0.5) {
-          hctx.fillStyle = '#ef4444';
-          hctx.beginPath();
-          hctx.arc(pt.sx, pt.sy + 14, 7, 0, Math.PI * 2);
-          hctx.fill();
-        }
       }
       for (const pt of particlePool) {
         const p2 = projectTo2D(pt.x, pt.y, pt.z, vp, w, h);
@@ -642,22 +723,90 @@ export function mountScene3D(container, rawSpec, opts = {}) {
         hctx.fill();
       }
     }
+
+    // Compartment banners (top & bottom, safely clipped inside canvas)
     hctx.font = '600 11px system-ui, -apple-system, sans-serif';
     hctx.fillStyle = dark ? '#94a3b8' : '#475569';
     hctx.textAlign = 'left';
-    hctx.fillText(spec.compartments.top, 10, 18);
-    hctx.fillText(spec.compartments.bottom, 10, h - 8);
+    hctx.fillText(spec.compartments.top, 10, 18, w - 20);
+    hctx.fillText(spec.compartments.bottom, 10, h - 8, w - 20);
 
-    hctx.textAlign = 'center';
-    hctx.font = '600 12px system-ui, -apple-system, sans-serif';
-    for (const s of spec.structures) {
-      const ly = s.y >= 0 ? s.y + 0.78 : s.y - 0.74;
-      const pt = projectTo2D(s.x, ly, s.z, vp, w, h);
-      const tw = hctx.measureText(s.label).width + 10;
-      hctx.fillStyle = dark ? 'rgba(15,23,42,0.72)' : 'rgba(255,255,255,0.82)';
-      hctx.fillRect(pt.sx - tw / 2, pt.sy - 11, tw, 16);
-      hctx.fillStyle = dark ? '#f8fafc' : '#0f172a';
-      hctx.fillText(s.label, pt.sx, pt.sy + 1);
+    // Zero-overlap callout solver
+    const compactPins = w < 540;
+    const callouts = spec.structures.map((s, si) => {
+      const anchor = projectTo2D(s.x, s.y, s.z, vp, w, h);
+      const targetY = s.y >= 0 ? s.y + 0.88 : s.y - 0.84;
+      const tip = projectTo2D(s.x, targetY, s.z, vp, w, h);
+      const label = compactPins ? String(si + 1) : `${si + 1}. ${s.label}`;
+      hctx.font = compactPins ? '700 12px system-ui, sans-serif' : '600 11.5px system-ui, sans-serif';
+      const boxW = compactPins ? 24 : Math.min(w * 0.44, hctx.measureText(label).width + 14);
+      const boxH = compactPins ? 24 : 20;
+      return {
+        si, s, label, anchor, boxW, boxH,
+        x: Math.max(8 + boxW / 2, Math.min(w - 8 - boxW / 2, tip.sx)),
+        y: Math.max(30 + boxH / 2, Math.min(h - 28 - boxH / 2, tip.sy)),
+      };
+    });
+
+    // Iterative collision-avoidance pass so NO two pins or labels ever overlap!
+    for (let pass = 0; pass < 6; pass++) {
+      for (let i = 0; i < callouts.length; i++) {
+        for (let j = i + 1; j < callouts.length; j++) {
+          const a = callouts[i], b = callouts[j];
+          const minDx = (a.boxW + b.boxW) * 0.5 + 6;
+          const minDy = (a.boxH + b.boxH) * 0.5 + 4;
+          const dx = b.x - a.x, dy = b.y - a.y;
+          if (Math.abs(dx) < minDx && Math.abs(dy) < minDy) {
+            if (compactPins) {
+              const push = (minDx - Math.abs(dx)) * 0.52 * (dx >= 0 ? 1 : -1);
+              a.x = Math.max(18, Math.min(w - 18, a.x - push));
+              b.x = Math.max(18, Math.min(w - 18, b.x + push));
+            } else {
+              const pushY = (minDy - Math.abs(dy)) * 0.55;
+              a.y = Math.max(34, Math.min(h - 32, a.y - pushY));
+              b.y = Math.max(34, Math.min(h - 32, b.y + pushY));
+            }
+          }
+        }
+      }
+    }
+
+    for (const c of callouts) {
+      const isFocused = focusedIdx === c.si;
+      // Thin leader line connecting callout pin to exact 3D structure center
+      hctx.strokeStyle = isFocused ? '#facc15' : (dark ? 'rgba(226,232,240,0.45)' : 'rgba(15,23,42,0.35)');
+      hctx.lineWidth = isFocused ? 2 : 1.1;
+      hctx.beginPath();
+      hctx.moveTo(c.anchor.sx, c.anchor.sy);
+      hctx.lineTo(c.x, c.y);
+      hctx.stroke();
+
+      if (compactPins) {
+        hctx.fillStyle = c.s.color;
+        hctx.beginPath();
+        hctx.arc(c.x, c.y, isFocused ? 13 : 11, 0, Math.PI * 2);
+        hctx.fill();
+        hctx.strokeStyle = isFocused ? '#facc15' : (dark ? '#0f172a' : '#ffffff');
+        hctx.lineWidth = 2;
+        hctx.stroke();
+        hctx.fillStyle = '#ffffff';
+        hctx.font = '700 12px system-ui, sans-serif';
+        hctx.textAlign = 'center';
+        hctx.fillText(c.label, c.x, c.y + 4);
+      } else {
+        hctx.fillStyle = dark ? 'rgba(15,23,42,0.88)' : 'rgba(255,255,255,0.92)';
+        hctx.strokeStyle = isFocused ? '#facc15' : c.s.color;
+        hctx.lineWidth = isFocused ? 2 : 1.25;
+        hctx.beginPath();
+        hctx.roundRect?.(c.x - c.boxW / 2, c.y - c.boxH / 2, c.boxW, c.boxH, 6);
+        if (!hctx.roundRect) hctx.rect(c.x - c.boxW / 2, c.y - c.boxH / 2, c.boxW, c.boxH);
+        hctx.fill();
+        hctx.stroke();
+        hctx.fillStyle = dark ? '#f8fafc' : '#0f172a';
+        hctx.font = '600 11.5px system-ui, sans-serif';
+        hctx.textAlign = 'center';
+        hctx.fillText(c.label, c.x, c.y + 4, c.boxW - 8);
+      }
     }
   }
 
@@ -675,12 +824,18 @@ export function mountScene3D(container, rawSpec, opts = {}) {
     const dark = isDarkTheme();
     tctx.clearRect(0, 0, w, h);
 
-    const padL = 38, padR = 10, padT = 12, padB = 18;
+    tctx.font = '10px ui-monospace, monospace';
+    // Dynamically fit left margin to the widest reference label so words like "Threshold" NEVER clip!
+    let maxRefW = 28;
+    for (const r of spec.curve.refs || []) {
+      maxRefW = Math.max(maxRefW, tctx.measureText(String(r.label || '')).width);
+    }
+    const padL = Math.min(Math.floor(w * 0.34), Math.ceil(maxRefW) + 12);
+    const padR = 10, padT = 12, padB = 18;
     const plotW = w - padL - padR, plotH = h - padT - padB;
     const { min, max } = spec.curve;
     const yOf = (v) => padT + ((max - v) / (max - min)) * plotH;
 
-    tctx.font = '10px ui-monospace, monospace';
     tctx.textAlign = 'right';
     for (const r of spec.curve.refs || []) {
       const y = yOf(r.y);
@@ -692,7 +847,7 @@ export function mountScene3D(container, rawSpec, opts = {}) {
       tctx.lineTo(w - padR, y);
       tctx.stroke();
       tctx.fillStyle = r.accent ? '#f59e0b' : (dark ? '#94a3b8' : '#64748b');
-      tctx.fillText(r.label, padL - 4, y + 3.5);
+      tctx.fillText(r.label, padL - 5, y + 3.5, padL - 8);
     }
     tctx.setLineDash([]);
 

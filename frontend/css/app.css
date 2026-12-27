@@ -5464,14 +5464,16 @@ body.chat-focus .thread { padding-bottom: 80px; }
    ========================================================================== */
 .msg-scene3d:empty { display: none; }
 .msg-scene3d { margin: 10px 0 6px; min-width: 0; max-width: 100%; }
-.mlab-3d-studio { margin: 12px 0 16px; padding: 14px; border-radius: 16px; border: 1px solid var(--sm-rule); background: var(--sm-panel); min-width: 0; max-width: 100%; }
-.mlab-3d-stage:not(:empty) { margin-top: 12px; }
+.mlab-3d-studio { margin: 12px 0 16px; padding: 10px; border-radius: 16px; border: 1px solid var(--sm-rule); background: var(--sm-panel); min-width: 0; max-width: 100%; }
+@media (min-width: 640px) { .mlab-3d-studio { padding: 14px; } }
+.mlab-3d-stage:not(:empty) { margin-top: 10px; }
 .s3d-saved-pill { display: inline-flex; align-items: center; gap: 7px; padding: 7px 12px; border-radius: 99px; border: 1px solid var(--sm-rule); background: var(--sm-hema-soft); color: var(--sm-ink); font-size: .84rem; max-width: 100%; text-align: left; }
 .s3d-saved-pill:hover { border-color: var(--sm-hema); }
 .s3d-loading, .s3d-error { padding: 11px 14px; border-radius: 12px; font-size: .88rem; border: 1px solid var(--sm-rule); background: var(--sm-panel); display: flex; align-items: center; gap: 6px; }
 .s3d-error { color: var(--sm-red); border-color: rgba(220, 38, 38, .35); }
-.s3d-card { border: 1px solid var(--sm-rule); border-radius: 16px; background: var(--sm-paper); padding: 12px; display: flex; flex-direction: column; gap: 10px; min-width: 0; max-width: 100%; overflow: hidden; }
-.s3d-card.is-fullscreen { position: fixed; inset: 10px; z-index: 1090; max-width: none; overflow-y: auto; box-shadow: 0 24px 60px rgba(0, 0, 0, .45); }
+.s3d-card { border: 1px solid var(--sm-rule); border-radius: 14px; background: var(--sm-paper); padding: 8px; display: flex; flex-direction: column; gap: 10px; min-width: 0; max-width: 100%; overflow: hidden; }
+@media (min-width: 640px) { .s3d-card { padding: 12px; border-radius: 16px; } }
+.s3d-card.is-fullscreen { position: fixed; inset: 8px; z-index: 1090; max-width: none; overflow-y: auto; box-shadow: 0 24px 60px rgba(0, 0, 0, .55); padding: 12px; }
 .s3d-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding-bottom: 8px; border-bottom: 1px solid var(--sm-rule); min-width: 0; }
 .s3d-head-main { min-width: 0; flex: 1 1 180px; }
 .s3d-eyebrow { display: inline-flex; align-items: center; gap: 5px; font-size: .74rem; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--sm-hema); }
@@ -5482,15 +5484,16 @@ body.chat-focus .thread { padding-bottom: 80px; }
 .s3d-icon-btn { border: 1px solid var(--sm-rule); background: var(--sm-panel); color: var(--sm-ink); border-radius: 8px; width: 30px; height: 30px; display: inline-flex; align-items: center; justify-content: center; font-size: .82rem; }
 .s3d-icon-btn:hover { border-color: var(--sm-hema); color: var(--sm-hema); }
 .s3d-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; min-width: 0; }
-@media (min-width: 820px) { .s3d-grid.has-curve { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); } }
+@media (min-width: 820px) { .s3d-grid { grid-template-columns: minmax(0, 2.2fr) minmax(0, 1fr); } }
 .s3d-stage-wrap { border: 1px solid var(--sm-rule); border-radius: 12px; overflow: hidden; background: var(--sm-panel); display: flex; flex-direction: column; min-width: 0; }
 .s3d-legend { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; padding: 7px 10px; border-bottom: 1px solid var(--sm-rule); font-size: .76rem; }
 .s3d-leg-list { display: flex; flex-wrap: wrap; gap: 10px; }
 .s3d-leg-item { display: inline-flex; align-items: center; gap: 5px; color: var(--sm-ink); }
 .s3d-dot { width: 9px; height: 9px; border-radius: 50%; flex-shrink: 0; }
 .s3d-hint { color: var(--sm-muted); font-size: .74rem; }
-.s3d-viewport { position: relative; width: 100%; height: 310px; touch-action: none; user-select: none; }
-.s3d-card.is-fullscreen .s3d-viewport { height: 420px; }
+.s3d-viewport { position: relative; width: 100%; height: 380px; touch-action: none; user-select: none; }
+@media (min-width: 720px) { .s3d-viewport { height: 430px; } }
+.s3d-card.is-fullscreen .s3d-viewport { height: 62vh; min-height: 380px; }
 .s3d-gl, .s3d-hud { width: 100%; height: 100%; display: block; }
 .s3d-gl { cursor: grab; }
 .s3d-gl:active { cursor: grabbing; }
@@ -5509,10 +5512,14 @@ body.chat-focus .thread { padding-bottom: 80px; }
 .s3d-trace-head { display: flex; align-items: center; justify-content: space-between; font-size: .78rem; font-weight: 600; margin-bottom: 6px; }
 .s3d-trace { width: 100%; height: 150px; display: block; }
 .s3d-states-title { font-size: .78rem; font-weight: 700; margin-bottom: 6px; color: var(--sm-ink); }
-.s3d-states-list { display: flex; flex-direction: column; gap: 5px; font-size: .76rem; }
-.s3d-state-row { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
-.s3d-state-row span { color: var(--sm-muted); min-width: 0; overflow-wrap: anywhere; }
-.s3d-state-row strong { font-family: ui-monospace, monospace; font-size: .72rem; white-space: nowrap; }
+.s3d-states-title small { font-weight: 400; color: var(--sm-muted); }
+.s3d-states-list { display: flex; flex-direction: column; gap: 4px; font-size: .76rem; }
+.s3d-state-row { display: flex; align-items: center; justify-content: space-between; gap: 7px; width: 100%; text-align: left; border: 1px solid transparent; background: transparent; padding: 5px 6px; border-radius: 8px; color: var(--sm-ink); cursor: pointer; }
+.s3d-state-row:hover { background: var(--sm-hema-soft); }
+.s3d-state-row.is-focused { border-color: #eab308; background: rgba(234, 179, 8, .12); }
+.s3d-pin-num { width: 20px; height: 20px; border-radius: 50%; color: #fff; font-size: .72rem; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; }
+.s3d-state-name { flex: 1; color: var(--sm-ink); min-width: 0; overflow-wrap: anywhere; }
+.s3d-state-row strong { font-family: ui-monospace, monospace; font-size: .7rem; white-space: nowrap; flex-shrink: 0; }
 .s3d-state-row strong.is-active { color: #16a34a; }
 .s3d-state-row strong.is-blocked { color: #dc2626; }
 .s3d-phases { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 2px; }
