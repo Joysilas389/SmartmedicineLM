@@ -157,8 +157,8 @@ test('mountScene3D initializes WebGL meshes, populates teaching cards, and rende
   const origMO = globalThis.MutationObserver;
   const origRAF = globalThis.requestAnimationFrame;
   const origCAF = globalThis.cancelAnimationFrame;
-  globalThis.document = { hidden: false, documentElement: { getAttribute: () => 'dark' }, addEventListener() {}, removeEventListener() {} };
-  globalThis.window = { devicePixelRatio: 2 };
+  globalThis.document = { hidden: false, documentElement: { getAttribute: () => 'dark' }, body: { classList: { toggle() {}, remove() {} } }, addEventListener() {}, removeEventListener() {} };
+  globalThis.window = { devicePixelRatio: 2, addEventListener() {}, removeEventListener() {} };
   globalThis.MutationObserver = class { observe() {} disconnect() {} };
   globalThis.requestAnimationFrame = (cb) => { rafCb = cb; return 1; };
   globalThis.cancelAnimationFrame = () => {};
@@ -181,5 +181,77 @@ test('mountScene3D initializes WebGL meshes, populates teaching cards, and rende
     globalThis.cancelAnimationFrame = origCAF;
   }
 });
+
+test('mountScene3D falls back cleanly to Canvas-2D when WebGL program linking fails', async () => {
+  const { mountScene3D } = await import('../frontend/js/webgl3d.js');
+  let rectCalls = 0;
+  const mock2d = {
+    setTransform() {}, clearRect() {}, fillRect() { rectCalls += 1; }, beginPath() {}, moveTo() {}, lineTo() {},
+    stroke() {}, arc() {}, fill() {}, fillText() {}, setLineDash() {}, rect() {}, ellipse() {},
+    measureText: (s) => ({ width: String(s || '').length * 6 }),
+  };
+  const brokenGl = {
+    VERTEX_SHADER: 1, FRAGMENT_SHADER: 2, LINK_STATUS: 35714,
+    createShader: () => ({}), shaderSource() {}, compileShader() {},
+    createProgram: () => ({}), attachShader() {}, linkProgram() {},
+    getProgramParameter: () => false,
+  };
+  const nodes = new Map();
+  const makeNode = (sel = '') => {
+    if (nodes.has(sel)) return nodes.get(sel);
+    const n = {
+      innerHTML: '', textContent: '', value: '1', hidden: false, width: 340, height: 310,
+      classList: { toggle() {}, add() {}, remove() {}, contains: () => false },
+      addEventListener() {}, removeEventListener() {},
+      getBoundingClientRect: () => ({ width: 340, height: 310 }),
+      getContext: (kind) => (kind === 'webgl' ? brokenGl : mock2d),
+      querySelector: (s) => makeNode(s),
+      querySelectorAll: () => [],
+    };
+    if (sel) nodes.set(sel, n);
+    return n;
+  };
+  let rafCb = null;
+  const origDoc = globalThis.document;
+  const origWin = globalThis.window;
+  const origMO = globalThis.MutationObserver;
+  const origRAF = globalThis.requestAnimationFrame;
+  const origCAF = globalThis.cancelAnimationFrame;
+  globalThis.document = { hidden: false, documentElement: { getAttribute: () => 'light' }, body: { classList: { toggle() {}, remove() {} } }, addEventListener() {}, removeEventListener() {} };
+  globalThis.window = { devicePixelRatio: 1, addEventListener() {}, removeEventListener() {} };
+  globalThis.MutationObserver = class { observe() {} disconnect() {} };
+  globalThis.requestAnimationFrame = (cb) => { rafCb = cb; return 1; };
+  globalThis.cancelAnimationFrame = () => {};
+  try {
+    const inst = mountScene3D(makeNode('host'), CURATED_3D_PRESETS[0]);
+    rafCb(performance.now() + 16);
+    assert.ok(rectCalls > 0, 'Canvas-2D fallback should render when shader link fails');
+    inst.destroy();
+  } finally {
+    globalThis.document = origDoc;
+    globalThis.window = origWin;
+    globalThis.MutationObserver = origMO;
+    globalThis.requestAnimationFrame = origRAF;
+    globalThis.cancelAnimationFrame = origCAF;
+  }
+});
+
+test('webgl3d, motion-lab, chat, and CSS include self-diagnosis hardening', () => {
+  const glJs = fs.readFileSync(new URL('../frontend/js/webgl3d.js', import.meta.url), 'utf8');
+  const mlabJs = fs.readFileSync(new URL('../frontend/js/motion-lab.js', import.meta.url), 'utf8');
+  const chatJs = fs.readFileSync(new URL('../frontend/js/chat.js', import.meta.url), 'utf8');
+  const css = fs.readFileSync(new URL('../frontend/css/app.css', import.meta.url), 'utf8');
+  assert.match(glJs, /max\(abs\(uScale\), vec3\(0\.001\)\)/);
+  assert.match(glJs, /webglcontextlost/);
+  assert.match(glJs, /activePointers/);
+  assert.match(glJs, /data-s3d-zoom-in/);
+  assert.match(glJs, /Escape/);
+  assert.match(glJs, /cw <= 0\.05/);
+  assert.match(mlabJs, /let generating3d = false/);
+  assert.match(chatJs, /generatingScenes3D/);
+  assert.match(css, /\.mlab-3d-studio \.mlab-gen-chips/);
+  assert.match(css, /body\.s3d-fs-open/);
+});
+
 
 

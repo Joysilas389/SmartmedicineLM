@@ -46,8 +46,8 @@ function projectTo2D(x, y, z, vp, w, h) {
   const cx = vp[0] * x + vp[4] * y + vp[8] * z + vp[12];
   const cy = vp[1] * x + vp[5] * y + vp[9] * z + vp[13];
   const cw = vp[3] * x + vp[7] * y + vp[11] * z + vp[15];
-  if (Math.abs(cw) < 1e-4) return { sx: -999, sy: -999 };
-  return { sx: (cx / cw * 0.5 + 0.5) * w, sy: (-cy / cw * 0.5 + 0.5) * h };
+  if (cw <= 0.05) return { sx: -999, sy: -999, visible: false };
+  return { sx: (cx / cw * 0.5 + 0.5) * w, sy: (-cy / cw * 0.5 + 0.5) * h, visible: true };
 }
 
 function makeMesh(gl, pos, norm, idx) {
@@ -137,7 +137,7 @@ export function mountScene3D(container, rawSpec, opts = {}) {
         <div class="s3d-stage-wrap">
           <div class="s3d-legend">
             <div class="s3d-leg-list">${legendHtml}</div>
-            <span class="s3d-hint">Drag to spin · Scroll to zoom</span>
+            <span class="s3d-hint">Drag to spin · Pinch/scroll to zoom</span>
           </div>
           <div class="s3d-viewport">
             <canvas class="s3d-gl" data-s3d-gl></canvas>
@@ -147,6 +147,10 @@ export function mountScene3D(container, rawSpec, opts = {}) {
             <div class="s3d-ctrl-row">
               <button type="button" class="s3d-btn-primary" data-s3d-play>Pause</button>
               <button type="button" class="s3d-btn" data-s3d-reset>Reset 3D View</button>
+              <span class="s3d-zoom-grp" role="group" aria-label="Zoom 3D view">
+                <button type="button" class="s3d-icon-btn" data-s3d-zoom-in title="Zoom in" aria-label="Zoom in"><i class="bi bi-plus-lg"></i></button>
+                <button type="button" class="s3d-icon-btn" data-s3d-zoom-out title="Zoom out" aria-label="Zoom out"><i class="bi bi-dash-lg"></i></button>
+              </span>
               <label class="s3d-speed">Speed
                 <select data-s3d-speed aria-label="Animation speed">
                   <option value="0.4">0.4×</option>
@@ -220,8 +224,8 @@ export function mountScene3D(container, rawSpec, opts = {}) {
     phases: root.querySelector('[data-s3d-phases]'),
   };
 
-  // ---- WebGL setup ----
-  const gl = glCanvas.getContext('webgl', { antialias: true, alpha: false });
+  // ---- WebGL setup (with NaN-safe normals, link verification, and context-lost fallback) ----
+  let gl = glCanvas.getContext('webgl', { antialias: true, alpha: false });
   let prog = null, sphereBuf = null, cylBuf = null, uLoc = null, boundMesh = null;
 
   if (gl) {
@@ -233,7 +237,8 @@ export function mountScene3D(container, rawSpec, opts = {}) {
       void main() {
         vec3 p = aPos * uScale + uPos;
         gl_Position = uVP * vec4(p, 1.0);
-        vNorm = normalize(aNorm / uScale);
+        vec3 safeScale = max(abs(uScale), vec3(0.001));
+        vNorm = normalize(aNorm / safeScale);
       }`;
     const fs = `
       precision mediump float;
@@ -257,18 +262,26 @@ export function mountScene3D(container, rawSpec, opts = {}) {
     gl.attachShader(prog, compile(gl.VERTEX_SHADER, vs));
     gl.attachShader(prog, compile(gl.FRAGMENT_SHADER, fs));
     gl.linkProgram(prog);
-    gl.useProgram(prog);
-    gl.enable(gl.DEPTH_TEST);
-    sphereBuf = buildSphere(gl, 10, 14);
-    cylBuf = buildCylinder(gl, 12);
-    uLoc = {
-      aPos: gl.getAttribLocation(prog, 'aPos'),
-      aNorm: gl.getAttribLocation(prog, 'aNorm'),
-      uVP: gl.getUniformLocation(prog, 'uVP'),
-      uPos: gl.getUniformLocation(prog, 'uPos'),
-      uScale: gl.getUniformLocation(prog, 'uScale'),
-      uColor: gl.getUniformLocation(prog, 'uColor'),
-    };
+    const linked = typeof gl.getProgramParameter === 'function'
+      ? gl.getProgramParameter(prog, gl.LINK_STATUS) !== false
+      : true;
+    if (!linked) {
+      // Fallback cleanly to Canvas-2D projected renderer rather than showing a black box
+      gl = null;
+    } else {
+      gl.useProgram(prog);
+      gl.enable(gl.DEPTH_TEST);
+      sphereBuf = buildSphere(gl, 10, 14);
+      cylBuf = buildCylinder(gl, 12);
+      uLoc = {
+        aPos: gl.getAttribLocation(prog, 'aPos'),
+        aNorm: gl.getAttribLocation(prog, 'aNorm'),
+        uVP: gl.getUniformLocation(prog, 'uVP'),
+        uPos: gl.getUniformLocation(prog, 'uPos'),
+        uScale: gl.getUniformLocation(prog, 'uScale'),
+        uColor: gl.getUniformLocation(prog, 'uColor'),
+      };
+    }
   }
 
   function bindMesh(m) {
@@ -332,20 +345,43 @@ export function mountScene3D(container, rawSpec, opts = {}) {
     }
   }
 
-  // ---- Camera & interaction state ----
+  // ---- Camera & interaction state (drag + two-finger pinch-to-zoom + wheel) ----
   let camYaw = -0.34, camPitch = 0.24, camDist = 6.2;
   let velYaw = 0, velPitch = 0;
   let dragging = false, lastX = 0, lastY = 0;
+  const activePointers = new Map();
+  let lastPinchDist = 0;
 
+  const pinchDist = () => {
+    if (activePointers.size < 2) return 0;
+    const pts = [...activePointers.values()];
+    return Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+  };
   const onDown = (e) => {
-    dragging = true;
+    activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
     velYaw = 0;
     velPitch = 0;
-    lastX = e.clientX;
-    lastY = e.clientY;
+    if (activePointers.size === 1) {
+      dragging = true;
+      lastX = e.clientX;
+      lastY = e.clientY;
+    } else if (activePointers.size === 2) {
+      dragging = false;
+      lastPinchDist = pinchDist();
+    }
     glCanvas.setPointerCapture?.(e.pointerId);
   };
   const onMove = (e) => {
+    if (!activePointers.has(e.pointerId)) return;
+    activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (activePointers.size >= 2) {
+      const d = pinchDist();
+      if (lastPinchDist > 0 && d > 0) {
+        camDist = Math.max(3.4, Math.min(10.5, camDist - (d - lastPinchDist) * 0.02));
+      }
+      lastPinchDist = d;
+      return;
+    }
     if (!dragging) return;
     const dx = e.clientX - lastX, dy = e.clientY - lastY;
     velYaw = dx * 0.014;
@@ -355,10 +391,26 @@ export function mountScene3D(container, rawSpec, opts = {}) {
     lastX = e.clientX;
     lastY = e.clientY;
   };
-  const onUp = () => { dragging = false; };
+  const onUp = (e) => {
+    activePointers.delete(e.pointerId);
+    if (activePointers.size < 2) lastPinchDist = 0;
+    if (activePointers.size === 1) {
+      const [rem] = activePointers.values();
+      dragging = true;
+      lastX = rem.x;
+      lastY = rem.y;
+    } else {
+      dragging = false;
+    }
+  };
   const onWheel = (e) => {
     e.preventDefault();
-    camDist = Math.max(3.6, Math.min(10.5, camDist + e.deltaY * 0.004));
+    camDist = Math.max(3.4, Math.min(10.5, camDist + e.deltaY * 0.004));
+  };
+  const onContextLost = (e) => {
+    e.preventDefault?.();
+    gl = null;
+    boundMesh = null;
   };
 
   glCanvas.addEventListener('pointerdown', onDown);
@@ -366,6 +418,7 @@ export function mountScene3D(container, rawSpec, opts = {}) {
   glCanvas.addEventListener('pointerup', onUp);
   glCanvas.addEventListener('pointercancel', onUp);
   glCanvas.addEventListener('wheel', onWheel, { passive: false });
+  glCanvas.addEventListener('webglcontextlost', onContextLost);
 
   // ---- Playback state ----
   let t = 0.02, playing = true, speed = 1, lastTs = performance.now(), visible = true, destroyed = false, rafId = 0;
@@ -447,6 +500,12 @@ export function mountScene3D(container, rawSpec, opts = {}) {
     lastStatesHtml = '';
     syncUI();
   });
+  root.querySelector('[data-s3d-zoom-in]')?.addEventListener('click', () => {
+    camDist = Math.max(3.4, camDist - 0.8);
+  });
+  root.querySelector('[data-s3d-zoom-out]')?.addEventListener('click', () => {
+    camDist = Math.min(10.5, camDist + 0.8);
+  });
   els.speed.addEventListener('change', () => { speed = Number(els.speed.value) || 1; });
   els.scrubber.addEventListener('input', () => {
     t = Number(els.scrubber.value) / 1000;
@@ -462,9 +521,29 @@ export function mountScene3D(container, rawSpec, opts = {}) {
     els.scrubber.value = Math.round(t * 1000);
     syncUI();
   });
+  const setFullscreen = (on) => {
+    root.classList.toggle('is-fullscreen', on);
+    document.body?.classList?.toggle('s3d-fs-open', on);
+    lastTraceT = -1;
+    renderFrame(0);
+    drawTrace();
+  };
   root.querySelector('[data-s3d-fs]')?.addEventListener('click', () => {
-    root.classList.toggle('is-fullscreen');
+    setFullscreen(!root.classList.contains('is-fullscreen'));
   });
+  const onKeyDown = (e) => {
+    if (e.key === 'Escape' && root.classList.contains('is-fullscreen')) {
+      setFullscreen(false);
+    }
+  };
+  const onResize = () => {
+    if (destroyed || !visible) return;
+    lastTraceT = -1;
+    renderFrame(0);
+    drawTrace();
+  };
+  document.addEventListener('keydown', onKeyDown);
+  window.addEventListener?.('resize', onResize);
   root.querySelector('[data-s3d-regen]')?.addEventListener('click', () => opts.onRegenerate?.());
   root.querySelector('[data-s3d-close]')?.addEventListener('click', () => opts.onClose?.());
 
@@ -673,6 +752,14 @@ export function mountScene3D(container, rawSpec, opts = {}) {
           pt.x = 2.4 - pt.p * (2.45 - target.x);
           pt.y = target.y + Math.sin(pt.p * 6 + pt.idx) * 0.14;
           pt.z = target.z + Math.cos(pt.p * 6 + pt.idx) * 0.14;
+        } else if (fl.dir === 'dock') {
+          // Converge smoothly from exterior onto the target binding pocket
+          const approach = Math.min(1, pt.p * 1.35);
+          const ang = pt.idx * 1.7 + nowSec * 0.6;
+          const r = (1 - approach) * 1.25 + 0.14;
+          pt.x = target.x + Math.cos(ang) * r;
+          pt.y = target.y + (1 - approach) * 0.85 + Math.sin(pt.p * Math.PI * 2) * 0.06;
+          pt.z = target.z + Math.sin(ang) * r * 0.7;
         } else {
           const ang = pt.p * Math.PI * 2 + pt.idx;
           pt.x = target.x + Math.cos(ang) * 0.42;
@@ -698,25 +785,69 @@ export function mountScene3D(container, rawSpec, opts = {}) {
     hctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     hctx.clearRect(0, 0, w, h);
     if (!gl) {
-      hctx.fillStyle = dark ? '#111827' : '#f1f5f9';
+      hctx.fillStyle = dark ? '#0f172a' : '#f1f5f9';
       hctx.fillRect(0, 0, w, h);
-      hctx.strokeStyle = dark ? '#334155' : '#cbd5e1';
+      hctx.strokeStyle = dark ? '#475569' : '#94a3b8';
       hctx.lineWidth = 3;
-      const mL = projectTo2D(-2.5, 0, 0, vp, w, h);
-      const mR = projectTo2D(2.5, 0, 0, vp, w, h);
-      hctx.beginPath();
-      hctx.moveTo(mL.sx, mL.sy);
-      hctx.lineTo(mR.sx, mR.sy);
-      hctx.stroke();
+      const drawBand = (yOff) => {
+        const mL = projectTo2D(-2.5, yOff, 0, vp, w, h);
+        const mR = projectTo2D(2.5, yOff, 0, vp, w, h);
+        if (!mL.visible || !mR.visible) return;
+        hctx.beginPath();
+        hctx.moveTo(mL.sx, mL.sy);
+        hctx.lineTo(mR.sx, mR.sy);
+        hctx.stroke();
+      };
+      if (spec.layout === 'synapse') {
+        drawBand(0.85);
+        drawBand(-0.85);
+      } else if (spec.layout === 'vessel') {
+        hctx.strokeStyle = '#c2414c';
+        drawBand(1.1);
+        drawBand(-1.1);
+      } else if (spec.layout === 'organelle') {
+        const c = projectTo2D(0, 0, 0, vp, w, h);
+        if (c.visible) {
+          hctx.beginPath();
+          hctx.ellipse?.(c.sx, c.sy, w * 0.36, h * 0.28, 0, 0, Math.PI * 2);
+          hctx.stroke();
+        }
+      } else if (spec.layout === 'membrane') {
+        drawBand(0.18);
+        drawBand(-0.18);
+      }
       for (const s of spec.structures) {
         const pt = projectTo2D(s.x, s.y, s.z, vp, w, h);
+        if (!pt.visible) continue;
+        const r = 13 + open[s.id] * 7;
         hctx.fillStyle = s.color;
-        hctx.beginPath();
-        hctx.arc(pt.sx, pt.sy, 14 + open[s.id] * 8, 0, Math.PI * 2);
-        hctx.fill();
+        if (s.kind === 'channel' || s.kind === 'pump' || s.kind === 'gate') {
+          hctx.fillRect(pt.sx - r * 0.75, pt.sy - r * 1.1, r * 1.5, r * 2.2);
+          hctx.fillStyle = dark ? '#0f172a' : '#f1f5f9';
+          hctx.fillRect(pt.sx - r * (0.2 + open[s.id] * 0.25), pt.sy - r * 1.15, r * (0.4 + open[s.id] * 0.5), r * 2.3);
+        } else if (s.kind === 'antibody') {
+          hctx.strokeStyle = s.color;
+          hctx.lineWidth = 4;
+          hctx.beginPath();
+          hctx.moveTo(pt.sx, pt.sy + r);
+          hctx.lineTo(pt.sx, pt.sy);
+          hctx.lineTo(pt.sx - r * 0.85, pt.sy - r * 0.9);
+          hctx.moveTo(pt.sx, pt.sy);
+          hctx.lineTo(pt.sx + r * 0.85, pt.sy - r * 0.9);
+          hctx.stroke();
+        } else if (s.kind === 'plaque') {
+          hctx.beginPath();
+          hctx.ellipse?.(pt.sx, pt.sy, r * 1.4, r * 0.75, 0, 0, Math.PI * 2);
+          hctx.fill();
+        } else {
+          hctx.beginPath();
+          hctx.arc(pt.sx, pt.sy, r, 0, Math.PI * 2);
+          hctx.fill();
+        }
       }
       for (const pt of particlePool) {
         const p2 = projectTo2D(pt.x, pt.y, pt.z, vp, w, h);
+        if (!p2.visible) continue;
         hctx.fillStyle = pt.spec.color;
         hctx.beginPath();
         hctx.arc(p2.sx, p2.sy, 5, 0, Math.PI * 2);
@@ -731,22 +862,25 @@ export function mountScene3D(container, rawSpec, opts = {}) {
     hctx.fillText(spec.compartments.top, 10, 18, w - 20);
     hctx.fillText(spec.compartments.bottom, 10, h - 8, w - 20);
 
-    // Zero-overlap callout solver
+    // Zero-overlap callout solver (only for structures in front of camera)
     const compactPins = w < 540;
     const callouts = spec.structures.map((s, si) => {
       const anchor = projectTo2D(s.x, s.y, s.z, vp, w, h);
+      if (!anchor.visible) return null;
       const targetY = s.y >= 0 ? s.y + 0.88 : s.y - 0.84;
       const tip = projectTo2D(s.x, targetY, s.z, vp, w, h);
       const label = compactPins ? String(si + 1) : `${si + 1}. ${s.label}`;
       hctx.font = compactPins ? '700 12px system-ui, sans-serif' : '600 11.5px system-ui, sans-serif';
       const boxW = compactPins ? 24 : Math.min(w * 0.44, hctx.measureText(label).width + 14);
       const boxH = compactPins ? 24 : 20;
+      const tx = tip.visible ? tip.sx : anchor.sx;
+      const ty = tip.visible ? tip.sy : anchor.sy - 24;
       return {
         si, s, label, anchor, boxW, boxH,
-        x: Math.max(8 + boxW / 2, Math.min(w - 8 - boxW / 2, tip.sx)),
-        y: Math.max(30 + boxH / 2, Math.min(h - 28 - boxH / 2, tip.sy)),
+        x: Math.max(8 + boxW / 2, Math.min(w - 8 - boxW / 2, tx)),
+        y: Math.max(30 + boxH / 2, Math.min(h - 28 - boxH / 2, ty)),
       };
-    });
+    }).filter(Boolean);
 
     // Iterative collision-avoidance pass so NO two pins or labels ever overlap!
     for (let pass = 0; pass < 6; pass++) {
@@ -937,12 +1071,16 @@ export function mountScene3D(container, rawSpec, opts = {}) {
       stopLoop();
       io?.disconnect();
       mo.disconnect();
+      document.body?.classList?.remove('s3d-fs-open');
       document.removeEventListener('visibilitychange', onVis);
+      document.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener?.('resize', onResize);
       glCanvas.removeEventListener('pointerdown', onDown);
       glCanvas.removeEventListener('pointermove', onMove);
       glCanvas.removeEventListener('pointerup', onUp);
       glCanvas.removeEventListener('pointercancel', onUp);
       glCanvas.removeEventListener('wheel', onWheel);
+      glCanvas.removeEventListener('webglcontextlost', onContextLost);
       gl?.getExtension?.('WEBGL_lose_context')?.loseContext?.();
     },
   };
