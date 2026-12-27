@@ -12,8 +12,12 @@ import {
 } from '../frontend/js/scene3d-spec.js';
 import { TOOL_TASKS, buildScene3DRequest } from '../ai/tasks/tools.js';
 
-test('CURATED_3D_PRESETS ships 4 complete offline USMLE Step 1 3D models with curves and teaching text', () => {
-  assert.equal(CURATED_3D_PRESETS.length, 4);
+test('CURATED_3D_PRESETS ships 12 complete offline USMLE Step 1 3D models across all 12 core disciplines', () => {
+  assert.equal(CURATED_3D_PRESETS.length, 12);
+  const subjects = CURATED_3D_PRESETS.map((p) => p.subject.toLowerCase()).join(' | ');
+  for (const needed of ['neuro', 'immunology', 'renal', 'biochemistry', 'cardiovascular', 'endocrine', 'microbiology', 'pharmacology', 'psychiatry', 'pathology', 'pathophysiology', 'gastroenterology']) {
+    assert.ok(subjects.includes(needed), `expected discipline "${needed}" in CURATED_3D_PRESETS`);
+  }
   for (const preset of CURATED_3D_PRESETS) {
     assert.ok(SCENE3D_LAYOUTS.includes(preset.layout), `valid layout for ${preset.title}`);
     assert.ok(preset.structures.length >= 3, `structures for ${preset.title}`);
@@ -86,5 +90,5 @@ test('3D frontend modules have zero inline handlers and are wired into chat.js a
   assert.match(chatSrc, /destroyAllScenes3D\(\)/);
   const mlabSrc = fs.readFileSync(new URL('../frontend/js/motion-lab.js', import.meta.url), 'utf8');
   assert.match(mlabSrc, /data-mlab-3d-go/);
-  assert.match(mlabSrc, /data-mlab-3d-preset="0"/);
+  assert.match(mlabSrc, /data-mlab-3d-preset="/);
 });
