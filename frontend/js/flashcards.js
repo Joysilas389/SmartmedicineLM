@@ -630,7 +630,7 @@ async function renderReview() {
                 <div class="anki-study-ans-head"><i class="bi bi-info-circle-fill me-1"></i>Answer &amp; Explanation</div>
                 <div class="anki-study-ans-body">${formatCardFace(clean.a)}</div>
                 <div class="mt-3 pt-2 border-top d-flex justify-content-between align-items-center flex-wrap gap-2">
-                  <button type="button" class="btn btn-sm btn-outline-primary" id="explainReviewCard"><i class="bi bi-stars me-1"></i>Teach me this card from zero in Chat</button>
+                  <button type="button" class="btn btn-sm btn-outline-primary" id="explainReviewCard"><i class="bi bi-stars me-1"></i>Teach me this card in Chat</button>
                 </div>
               </div>`
             : ''
