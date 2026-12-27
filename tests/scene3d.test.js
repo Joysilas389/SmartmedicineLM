@@ -92,3 +92,28 @@ test('3D frontend modules have zero inline handlers and are wired into chat.js a
   assert.match(mlabSrc, /data-mlab-3d-go/);
   assert.match(mlabSrc, /data-mlab-3d-preset="/);
 });
+
+test('normalizeScene3D resolves natural LLM synonyms (capillary, purple/red, efflux/influx) and de-overlaps colliding structures', () => {
+  const spec = normalizeScene3D({
+    title: 'Glomerular Filtration & Nephrotic Syndrome',
+    subject: 'Renal',
+    layout: 'capillary',
+    structures: [
+      { id: 'pod', label: 'Podocytes', kind: 'gate', x: 0, y: 0, color: 'purple' },
+      { id: 'gbm', label: 'GBM Charge', kind: 'channel', x: 0, y: 0, color: 'red' },
+    ],
+    particles: [{ id: 'alb', label: 'Albumin', color: 'yellow', home: 'top' }],
+    phases: [
+      { name: 'Normal', explain: 'Albumin repelled.', flows: [{ particle: 'alb', through: 'gbm', dir: 'efflux', rate: 1.2 }] },
+      { name: 'Nephrotic', explain: 'Effacement leaks albumin.', flows: [{ particle: 'alb', through: 'gbm', dir: 'influx', rate: 1.5 }] },
+    ],
+  });
+  assert.equal(spec.layout, 'vessel');
+  assert.equal(spec.structures[0].color, '#8b5cf6');
+  assert.equal(spec.structures[1].color, '#ef4444');
+  assert.equal(spec.particles[0].color, '#eab308');
+  assert.ok(Math.abs(spec.structures[0].x - spec.structures[1].x) >= 1.0, 'colliding structures must be auto-separated');
+  assert.equal(spec.phases[0].flows[0].dir, 'up');
+  assert.equal(spec.phases[1].flows[0].dir, 'down');
+});
+

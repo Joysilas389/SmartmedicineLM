@@ -560,53 +560,88 @@ export function mountScene3D(container, rawSpec, opts = {}) {
       for (const s of spec.structures) {
         drawStructure(s, open[s.id], inactivated[s.id], nowSec);
       }
+    }
 
-      // 3. Animated 3D particle streams
-      const flowByParticle = new Map();
-      for (const fl of phase.flows) flowByParticle.set(fl.particle, fl);
+    // 3. Update 3D particle kinematics (shared by WebGL and Canvas-2D fallback)
+    const flowByParticle = new Map();
+    for (const fl of phase.flows) flowByParticle.set(fl.particle, fl);
 
-      for (const pt of particlePool) {
-        const fl = flowByParticle.get(pt.spec.id);
-        const target = fl ? structById.get(fl.through) : null;
-        if (fl && target && fl.rate > 0.05 && pt.idx % 2 === 0) {
-          pt.p = (pt.p + dt * 0.95 * speed * fl.rate) % 1;
-          if (fl.dir === 'down') {
-            pt.x = target.x + Math.sin(pt.p * 7 + pt.idx) * 0.07;
-            pt.z = target.z + Math.cos(pt.p * 7 + pt.idx) * 0.07;
-            pt.y = 1.55 - pt.p * 3.1;
-          } else if (fl.dir === 'up') {
-            pt.x = target.x + Math.sin(pt.p * 7 + pt.idx) * 0.07;
-            pt.z = target.z + Math.cos(pt.p * 7 + pt.idx) * 0.07;
-            pt.y = -1.55 + pt.p * 3.1;
-          } else if (fl.dir === 'right') {
-            pt.x = -2.4 + pt.p * (target.x + 2.45);
-            pt.y = target.y + Math.sin(pt.p * 6 + pt.idx) * 0.14;
-            pt.z = target.z + Math.cos(pt.p * 6 + pt.idx) * 0.14;
-          } else if (fl.dir === 'left') {
-            pt.x = 2.4 - pt.p * (2.45 - target.x);
-            pt.y = target.y + Math.sin(pt.p * 6 + pt.idx) * 0.14;
-            pt.z = target.z + Math.cos(pt.p * 6 + pt.idx) * 0.14;
-          } else {
-            const ang = pt.p * Math.PI * 2 + pt.idx;
-            pt.x = target.x + Math.cos(ang) * 0.42;
-            pt.y = target.y + Math.sin(ang) * 0.28;
-            pt.z = target.z + Math.sin(ang) * 0.36;
-          }
+    for (const pt of particlePool) {
+      const fl = flowByParticle.get(pt.spec.id);
+      const target = fl ? structById.get(fl.through) : null;
+      if (fl && target && fl.rate > 0.05 && pt.idx % 2 === 0) {
+        pt.p = (pt.p + dt * 0.95 * speed * fl.rate) % 1;
+        if (fl.dir === 'down') {
+          pt.x = target.x + Math.sin(pt.p * 7 + pt.idx) * 0.07;
+          pt.z = target.z + Math.cos(pt.p * 7 + pt.idx) * 0.07;
+          pt.y = 1.55 - pt.p * 3.1;
+        } else if (fl.dir === 'up') {
+          pt.x = target.x + Math.sin(pt.p * 7 + pt.idx) * 0.07;
+          pt.z = target.z + Math.cos(pt.p * 7 + pt.idx) * 0.07;
+          pt.y = -1.55 + pt.p * 3.1;
+        } else if (fl.dir === 'right') {
+          pt.x = -2.4 + pt.p * (target.x + 2.45);
+          pt.y = target.y + Math.sin(pt.p * 6 + pt.idx) * 0.14;
+          pt.z = target.z + Math.cos(pt.p * 6 + pt.idx) * 0.14;
+        } else if (fl.dir === 'left') {
+          pt.x = 2.4 - pt.p * (2.45 - target.x);
+          pt.y = target.y + Math.sin(pt.p * 6 + pt.idx) * 0.14;
+          pt.z = target.z + Math.cos(pt.p * 6 + pt.idx) * 0.14;
         } else {
-          const restY = pt.spec.home === 'top' ? 1.2 : pt.spec.home === 'bottom' ? -1.2 : 0;
-          pt.y += (restY + Math.sin(nowSec + pt.idx) * 0.30 - pt.y) * Math.min(1, dt * 2.5);
-          pt.x += Math.cos(nowSec * 0.65 + pt.idx) * dt * 0.22;
-          if (pt.x < -2.6) pt.x = 2.6;
-          if (pt.x > 2.6) pt.x = -2.6;
+          const ang = pt.p * Math.PI * 2 + pt.idx;
+          pt.x = target.x + Math.cos(ang) * 0.42;
+          pt.y = target.y + Math.sin(ang) * 0.28;
+          pt.z = target.z + Math.sin(ang) * 0.36;
         }
+      } else {
+        const restY = pt.spec.home === 'top' ? 1.2 : pt.spec.home === 'bottom' ? -1.2 : 0;
+        pt.y += (restY + Math.sin(nowSec + pt.idx) * 0.30 - pt.y) * Math.min(1, dt * 2.5);
+        pt.x += Math.cos(nowSec * 0.65 + pt.idx) * dt * 0.22;
+        if (pt.x < -2.6) pt.x = 2.6;
+        if (pt.x > 2.6) pt.x = -2.6;
+      }
+      if (gl) {
         const sz = pt.spec.size;
         drawObj(sphereBuf, pt.x, pt.y, pt.z, sz, sz, sz, pt.spec.rgb);
       }
     }
 
-    // 4. Crisp 2D HUD overlay labels
+    // 4. Crisp 2D HUD overlay labels (and full 3D-projected fallback if WebGL is unavailable)
     hctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     hctx.clearRect(0, 0, w, h);
+    if (!gl) {
+      hctx.fillStyle = dark ? '#111827' : '#f1f5f9';
+      hctx.fillRect(0, 0, w, h);
+      // Fallback membrane/vessel bar + 3D-projected structures & particles
+      hctx.strokeStyle = dark ? '#334155' : '#cbd5e1';
+      hctx.lineWidth = 3;
+      const mL = projectTo2D(-2.5, 0, 0, vp, w, h);
+      const mR = projectTo2D(2.5, 0, 0, vp, w, h);
+      hctx.beginPath();
+      hctx.moveTo(mL.sx, mL.sy);
+      hctx.lineTo(mR.sx, mR.sy);
+      hctx.stroke();
+      for (const s of spec.structures) {
+        const pt = projectTo2D(s.x, s.y, s.z, vp, w, h);
+        hctx.fillStyle = s.color;
+        hctx.beginPath();
+        hctx.arc(pt.sx, pt.sy, 14 + open[s.id] * 8, 0, Math.PI * 2);
+        hctx.fill();
+        if (inactivated[s.id] > 0.5) {
+          hctx.fillStyle = '#ef4444';
+          hctx.beginPath();
+          hctx.arc(pt.sx, pt.sy + 14, 7, 0, Math.PI * 2);
+          hctx.fill();
+        }
+      }
+      for (const pt of particlePool) {
+        const p2 = projectTo2D(pt.x, pt.y, pt.z, vp, w, h);
+        hctx.fillStyle = pt.spec.color;
+        hctx.beginPath();
+        hctx.arc(p2.sx, p2.sy, 5, 0, Math.PI * 2);
+        hctx.fill();
+      }
+    }
     hctx.font = '600 11px system-ui, -apple-system, sans-serif';
     hctx.fillStyle = dark ? '#94a3b8' : '#475569';
     hctx.textAlign = 'left';
