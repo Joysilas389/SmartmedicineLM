@@ -27,6 +27,41 @@ let ankiOpen = false;
 let ankiParsed = null;
 let reviewKeyHandler = null;
 const expandedDecks = new Set();
+const RESUME_KEY = 'sm_anki_resume_v1';
+
+function readResumeMap() {
+  try {
+    return JSON.parse(localStorage.getItem(RESUME_KEY) || '{}') || {};
+  } catch {
+    return {};
+  }
+}
+
+function saveResumeCard(deckKey, cardId) {
+  if (!deckKey) return;
+  try {
+    const map = readResumeMap();
+    if (cardId) map[deckKey] = cardId;
+    else delete map[deckKey];
+    localStorage.setItem(RESUME_KEY, JSON.stringify(map));
+  } catch {
+    // ignore storage quota / private mode
+  }
+}
+
+/** Rotates `pool` so the learner resumes on the exact card they were last solving in `deckKey`. */
+function buildResumedQueue(pool, deckKey, limit = 50) {
+  if (!pool.length) return [];
+  const lastId = deckKey ? readResumeMap()[deckKey] : null;
+  if (lastId) {
+    const idx = pool.findIndex((c) => c.id === lastId);
+    if (idx > 0) {
+      const rotated = pool.slice(idx).concat(pool.slice(0, idx));
+      return rotated.slice(0, limit);
+    }
+  }
+  return pool.slice(0, limit);
+}
 
 function detachReviewKeys() {
   if (reviewKeyHandler) {
@@ -333,7 +368,8 @@ export async function renderFlashcards() {
     renderReview();
   });
   $('#startReview')?.addEventListener('click', () => {
-    session = { queue: interleave(due).slice(0, 50), shown: false, done: 0, deck: 'All Decks', deckKey: null };
+    const deckKey = '__all__';
+    session = { queue: buildResumedQueue(interleave(due), deckKey, 50), history: [], shown: false, done: 0, deck: 'All Decks', deckKey };
     renderReview();
   });
 
@@ -348,14 +384,14 @@ export async function renderFlashcards() {
     }),
   );
 
-  // Tap any deck row -> immediately launch focused Study / Solve view!
+  // Tap any deck row -> immediately launch focused Study / Solve view, resuming right where you left off!
   page.querySelectorAll('[data-tree-study]').forEach((btn) =>
     btn.addEventListener('click', () => {
       const node = findTreeNode(tree, btn.dataset.treeStudy);
       if (!node || !node.cards.length) return;
       const dueInNode = node.cards.filter((c) => c.due <= Date.now());
       const pool = dueInNode.length ? dueInNode : node.cards;
-      session = { queue: pool.slice(0, 50), shown: false, done: 0, deck: node.name, deckKey: node.key };
+      session = { queue: buildResumedQueue(pool, node.key, 50), history: [], shown: false, done: 0, deck: node.name, deckKey: node.key };
       renderReview();
     }),
   );
@@ -453,7 +489,9 @@ function renderBrowseView(page, allCards, tree) {
   });
   $('#browseSolveBtn')?.addEventListener('click', () => {
     const duePool = shown.filter((c) => c.due <= Date.now());
-    session = { queue: (duePool.length ? duePool : shown).slice(0, 50), shown: false, done: 0, deck: node ? node.name : 'Search Results', deckKey: browseNodeKey };
+    const pool = duePool.length ? duePool : shown;
+    const deckKey = browseNodeKey || '__search__';
+    session = { queue: buildResumedQueue(pool, deckKey, 50), history: [], shown: false, done: 0, deck: node ? node.name : 'Search Results', deckKey };
     renderReview();
   });
   $('#shareDeck')?.addEventListener('click', () => shareItems('cards', node ? node.fullPath : 'SmartMedicineLM flashcards', shown.slice(0, 200)));
@@ -601,6 +639,7 @@ async function renderReview() {
   detachReviewKeys();
   const card = session.queue[0];
   if (!card) {
+    saveResumeCard(session.deckKey, null);
     const n = session.done;
     const fading = session.fading;
     session = null;
@@ -618,6 +657,10 @@ async function renderReview() {
     return;
   }
 
+  // Remember exact card so going back and returning resumes right here!
+  saveResumeCard(session.deckKey, card.id);
+  if (!Array.isArray(session.history)) session.history = [];
+
   const now = Date.now();
   let qNew = 0, qLearn = 0, qRev = 0;
   for (const item of session.queue) {
@@ -628,6 +671,8 @@ async function renderReview() {
   }
 
   const clean = displayQA(card);
+  const canPrev = session.history.length > 0;
+  const canNext = session.queue.length > 1;
   page.innerHTML = `
     <div class="anki-study-shell">
       <div class="anki-study-top">
@@ -641,12 +686,18 @@ async function renderReview() {
           </div>
         </div>
         <div class="d-flex gap-1">
-          ${session.deckKey ? `<button class="anki-icon-btn" id="reviewBrowseBtn" type="button" title="Browse &amp; read cards in this deck" aria-label="Browse cards in this deck"><i class="bi bi-card-list"></i></button>` : ''}
+          ${session.deckKey && !session.deckKey.startsWith('__') ? `<button class="anki-icon-btn" id="reviewBrowseBtn" type="button" title="Browse &amp; read cards in this deck" aria-label="Browse cards in this deck"><i class="bi bi-card-list"></i></button>` : ''}
           <button class="anki-icon-btn ${state.settings.readAloud ? 'active' : ''}" id="readAloud" type="button" aria-pressed="${Boolean(state.settings.readAloud)}" title="Read cards aloud" aria-label="Read cards aloud"><i class="bi bi-volume-up"></i></button>
         </div>
       </div>
 
-      <div class="anki-study-card">
+      <div class="anki-study-nav">
+        <button type="button" class="anki-nav-btn" id="prevCardBtn" ${canPrev ? '' : 'disabled'}><i class="bi bi-chevron-left"></i>Prev</button>
+        <span>Swipe card left for next</span>
+        <button type="button" class="anki-nav-btn" id="nextCardBtn" ${canNext ? '' : 'disabled'}>Next<i class="bi bi-chevron-right"></i></button>
+      </div>
+
+      <div class="anki-study-card" id="ankiStudyCard">
         <div class="anki-study-card-head">
           <span class="anki-study-pill">${card.source === 'anki' ? 'ANKI' : 'CARD'}</span>
           ${card.topic ? `<span class="anki-study-topic">${escapeHtml(card.topic)}</span>` : ''}
@@ -676,14 +727,71 @@ async function renderReview() {
       </div>
     </div>`;
 
+  const goNextCard = () => {
+    if (!session || session.queue.length <= 1) return;
+    const skipped = session.queue.shift();
+    session.history.push(skipped);
+    session.queue.push(skipped);
+    session.shown = false;
+    renderReview();
+  };
+  const goPrevCard = () => {
+    if (!session || !session.history.length) return;
+    const prev = session.history.pop();
+    const backIdx = session.queue.lastIndexOf(prev);
+    if (backIdx >= 0) session.queue.splice(backIdx, 1);
+    session.queue.unshift(prev);
+    session.shown = false;
+    renderReview();
+  };
+
+  $('#nextCardBtn')?.addEventListener('click', goNextCard);
+  $('#prevCardBtn')?.addEventListener('click', goPrevCard);
+
+  // Horizontal touch swipe on the study card (left -> Next, right -> Prev), preserving vertical scroll
+  const cardEl = $('#ankiStudyCard');
+  if (cardEl) {
+    let sx = 0, sy = 0, swiping = false;
+    cardEl.addEventListener('touchstart', (e) => {
+      if (e.touches.length !== 1) return;
+      sx = e.touches[0].clientX;
+      sy = e.touches[0].clientY;
+      swiping = true;
+    }, { passive: true });
+    cardEl.addEventListener('touchmove', (e) => {
+      if (!swiping || e.touches.length !== 1) return;
+      const dx = e.touches[0].clientX - sx;
+      const dy = e.touches[0].clientY - sy;
+      if (Math.abs(dx) > 18 && Math.abs(dx) > Math.abs(dy) * 1.35) {
+        const clamped = Math.max(-72, Math.min(72, dx * 0.45));
+        cardEl.style.transform = `translateX(${clamped}px)`;
+      }
+    }, { passive: true });
+    cardEl.addEventListener('touchend', (e) => {
+      if (!swiping) return;
+      swiping = false;
+      cardEl.style.transform = '';
+      const tEnd = e.changedTouches?.[0];
+      if (!tEnd) return;
+      const dx = tEnd.clientX - sx;
+      const dy = tEnd.clientY - sy;
+      if (Math.abs(dx) > 52 && Math.abs(dx) > Math.abs(dy) * 1.4) {
+        if (dx < 0 && canNext) goNextCard();
+        else if (dx > 0 && canPrev) goPrevCard();
+      }
+    }, { passive: true });
+  }
+
   $('#endReview').addEventListener('click', () => {
     if ('speechSynthesis' in window) speechSynthesis.cancel();
+    saveResumeCard(session?.deckKey, card.id);
     detachReviewKeys();
     session = null;
     renderFlashcards();
   });
   $('#reviewBrowseBtn')?.addEventListener('click', () => {
     if ('speechSynthesis' in window) speechSynthesis.cancel();
+    saveResumeCard(session?.deckKey, card.id);
     detachReviewKeys();
     browseNodeKey = session.deckKey;
     browseTitle = session.deck || 'Deck';
@@ -727,7 +835,13 @@ async function renderReview() {
   );
   reviewKeyHandler = (e) => {
     if (!session || e.target?.matches?.('input, textarea, select')) return;
-    if (!session.shown && (e.code === 'Space' || e.key === 'Enter')) {
+    if (e.key === 'ArrowRight' && canNext) {
+      e.preventDefault();
+      goNextCard();
+    } else if (e.key === 'ArrowLeft' && canPrev) {
+      e.preventDefault();
+      goPrevCard();
+    } else if (!session.shown && (e.code === 'Space' || e.key === 'Enter')) {
       e.preventDefault();
       $('#showAnswer')?.click();
     } else if (session.shown && ['1', '2', '3', '4'].includes(e.key)) {

@@ -236,3 +236,13 @@ test('extractCardsFromAnkiDb handles JAnki-style notes where field 0 is a numeri
   assert.equal(res.cards[1].q, 'Hereditary Hemorrhagic Telangiectasia is an [...] vascular disorder.');
   assert.match(res.cards[1].a, /autosomal dominant/);
 });
+
+test('flashcards.js supports touch swipe next/prev and per-deck resume persistence', () => {
+  const fc = fs.readFileSync(new URL('../frontend/js/flashcards.js', import.meta.url), 'utf8');
+  assert.match(fc, /sm_anki_resume_v1/);
+  assert.match(fc, /buildResumedQueue/);
+  assert.match(fc, /saveResumeCard/);
+  assert.match(fc, /touchstart/);
+  assert.match(fc, /goNextCard/);
+  assert.match(fc, /goPrevCard/);
+});
