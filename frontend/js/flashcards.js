@@ -148,15 +148,59 @@ function findTreeNode(nodes, target) {
   return null;
 }
 
-/** Opens SmartMedicineLM Chat to teach this exact flashcard from first principles. */
+/** Opens SmartMedicineLM Chat to teach this exact flashcard from first principles, with a 1-tap Back to Card bar. */
 async function explainCardInChat(card) {
   if (!card) return;
+  const returnToCard = {
+    deckKey: session?.deckKey || null,
+    deck: session?.deck || card.deck || 'Flashcards',
+    cardId: card.id,
+  };
+  if (session?.deckKey) saveResumeCard(session.deckKey, card.id);
   detachReviewKeys();
   session = null;
   const { q, a } = displayQA(card);
   const { composeAndSend } = await import('./chat.js');
   const prompt = `Explain this flashcard from absolute zero so I truly understand the mechanism and high-yield exam tie-in:\n\nQuestion: ${q}\nAnswer: ${a}${card.deck ? `\nDeck: ${card.deck}` : ''}`;
-  composeAndSend(prompt, { newChat: true });
+  composeAndSend(prompt, { newChat: true, returnToCard });
+}
+
+/** Returns directly from Chat to the exact flashcard the learner was studying. */
+export async function resumeFromChat({ deckKey = null, deck = null, cardId = null } = {}) {
+  location.hash = '#/flashcards';
+  await new Promise((r) => setTimeout(r, 0));
+  const cards = (await db.all('flashcards')).sort((a, b) => a.due - b.due);
+  await classifyMissing(cards);
+  const now = Date.now();
+  const tree = buildDeckTree(cards, now);
+  const node = deckKey && !deckKey.startsWith('__') ? findTreeNode(tree, deckKey) : null;
+  let pool = node ? node.cards : cards;
+  const duePool = pool.filter((c) => c.due <= now);
+  // Ensure the exact card we came from is always at the front even if already scheduled
+  let basePool = duePool.length ? duePool : pool;
+  if (cardId) {
+    saveResumeCard(deckKey || '__all__', cardId);
+    if (!basePool.some((c) => c.id === cardId)) {
+      const exact = cards.find((c) => c.id === cardId);
+      if (exact) basePool = [exact, ...basePool];
+    }
+  }
+  const queue = buildResumedQueue(basePool, deckKey || '__all__');
+  if (queue.length) {
+    const doneBefore = duePool.length ? pool.length - duePool.length : 0;
+    session = {
+      queue,
+      history: [],
+      shown: true,
+      done: 0,
+      deckTotal: pool.length,
+      doneBefore,
+      deck: node ? node.name : (deck || 'Flashcards'),
+      deckKey: node ? node.key : (deckKey || '__all__'),
+    };
+    return renderReview();
+  }
+  await renderFlashcards();
 }
 
 /**
