@@ -5543,5 +5543,37 @@ body.s3d-fs-open { overflow: hidden; }
 [data-bs-theme="dark"] .s3d-state-row strong.is-blocked { color: #f87171; }
 [data-bs-theme="dark"] .s3d-hy-eyebrow { color: #fbbf24; }
 
+/* ==========================================================================
+   Anki (.apkg) Fast Importer, Reader & Cloze Styling (.anki-*)
+   ========================================================================== */
+.anki-panel { border: 1px solid var(--sm-rule); border-radius: 16px; background: var(--sm-panel); padding: 14px; margin-bottom: 14px; display: flex; flex-direction: column; gap: 10px; }
+.anki-panel-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+.anki-panel-title { font-size: 1rem; font-weight: 700; margin: 0 0 2px; color: var(--sm-ink); }
+.anki-panel-sub { margin: 0; font-size: .82rem; color: var(--sm-muted); }
+.anki-drop { border: 2px dashed var(--sm-rule); border-radius: 12px; padding: 18px 14px; text-align: center; background: var(--sm-paper); display: flex; flex-direction: column; align-items: center; gap: 6px; transition: border-color .15s, background .15s; }
+.anki-drop.is-over { border-color: var(--sm-hema); background: var(--sm-hema-soft); }
+.anki-drop-ico { font-size: 1.6rem; color: var(--sm-hema); }
+.anki-status { display: flex; align-items: center; gap: 6px; padding: 8px 12px; border-radius: 10px; border: 1px solid var(--sm-rule); background: var(--sm-paper); font-size: .84rem; color: var(--sm-ink); }
+.anki-status.is-error { color: var(--sm-red); border-color: rgba(220, 38, 38, .35); }
+.anki-preview { border: 1px solid var(--sm-rule); border-radius: 12px; background: var(--sm-paper); padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; }
+.anki-preview-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; font-size: .84rem; }
+.anki-subdeck-list { max-height: 220px; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; border-top: 1px solid var(--sm-rule); border-bottom: 1px solid var(--sm-rule); padding: 6px 0; }
+.anki-subdeck-item { display: flex; align-items: center; gap: 8px; padding: 4px 6px; border-radius: 8px; cursor: pointer; font-size: .82rem; }
+.anki-subdeck-item:hover { background: var(--sm-hema-soft); }
+.anki-subdeck-name { flex: 1; min-width: 0; overflow-wrap: anywhere; color: var(--sm-ink); }
+.anki-subdeck-count { font-family: ui-monospace, monospace; font-size: .75rem; color: var(--sm-muted); padding: 1px 7px; border-radius: 99px; border: 1px solid var(--sm-rule); }
+.anki-preview-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.anki-search { max-width: 260px; margin-left: auto; }
+.anki-badge { display: inline-block; font-size: .68rem; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; padding: 1px 6px; border-radius: 6px; background: var(--sm-hema-soft); color: var(--sm-hema); vertical-align: middle; }
+.anki-cloze-blank { display: inline-block; padding: 0 6px; border-radius: 6px; font-weight: 700; background: var(--sm-hema-soft); color: var(--sm-hema); border: 1px solid var(--sm-hema); }
+.card-row { cursor: pointer; }
+.card-row.is-open { background: var(--sm-panel); }
+.card-q-text { overflow-wrap: anywhere; }
+.card-read-drawer { margin-top: 8px; padding-top: 8px; border-top: 1px dashed var(--sm-rule); }
+.card-read-ans { font-size: .88rem; line-height: 1.5; color: var(--sm-ink); overflow-wrap: anywhere; }
+.card-tags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
+.card-tag { font-size: .72rem; color: var(--sm-muted); background: var(--sm-paper); border: 1px solid var(--sm-rule); border-radius: 99px; padding: 1px 7px; }
+[data-bs-theme="dark"] .anki-cloze-blank { background: rgba(139, 92, 246, .22); color: #c4b5fd; border-color: #8b5cf6; }
+
 
 

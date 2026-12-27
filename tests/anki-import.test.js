@@ -1,0 +1,169 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import zlib from 'node:zlib';
+import {
+  readZipDirectory,
+  extractZipEntry,
+  cleanAnkiHtml,
+  renderClozeCard,
+  parseAnkiTextExport,
+  extractCardsFromAnkiDb,
+} from '../frontend/js/anki-import.js';
+import { groupCards } from '../frontend/js/card-taxonomy.js';
+
+/** Builds a minimal valid ZIP buffer in memory (supports STORE=0 and DEFLATE=8). */
+function buildTestZip(files) {
+  const locals = [];
+  const centrals = [];
+  let offset = 0;
+
+  for (const { name, data, compress = false } of files) {
+    const nameBuf = Buffer.from(name, 'utf8');
+    const raw = Buffer.isBuffer(data) ? data : Buffer.from(data, 'utf8');
+    const comp = compress ? zlib.deflateRawSync(raw) : raw;
+    const method = compress ? 8 : 0;
+
+    const lfh = Buffer.alloc(30);
+    lfh.writeUInt32LE(0x04034b50, 0);
+    lfh.writeUInt16LE(20, 4);
+    lfh.writeUInt16LE(method, 8);
+    lfh.writeUInt32LE(comp.length, 18);
+    lfh.writeUInt32LE(raw.length, 22);
+    lfh.writeUInt16LE(nameBuf.length, 26);
+
+    const cd = Buffer.alloc(46);
+    cd.writeUInt32LE(0x02014b50, 0);
+    cd.writeUInt16LE(20, 4);
+    cd.writeUInt16LE(20, 6);
+    cd.writeUInt16LE(method, 10);
+    cd.writeUInt32LE(comp.length, 20);
+    cd.writeUInt32LE(raw.length, 24);
+    cd.writeUInt16LE(nameBuf.length, 28);
+    cd.writeUInt32LE(offset, 42);
+
+    locals.push(lfh, nameBuf, comp);
+    centrals.push(cd, nameBuf);
+    offset += lfh.length + nameBuf.length + comp.length;
+  }
+
+  const cdBuf = Buffer.concat(centrals);
+  const eocd = Buffer.alloc(22);
+  eocd.writeUInt32LE(0x06054b50, 0);
+  eocd.writeUInt16LE(files.length, 8);
+  eocd.writeUInt16LE(files.length, 10);
+  eocd.writeUInt32LE(cdBuf.length, 12);
+  eocd.writeUInt32LE(offset, 16);
+
+  return Buffer.concat([...locals, cdBuf, eocd]);
+}
+
+test('readZipDirectory and extractZipEntry read both STORE and DEFLATE entries rapidly', async () => {
+  const zip = buildTestZip([
+    { name: 'collection.anki21', data: 'SQLite format 3\0test-payload', compress: true },
+    { name: 'media', data: '{"0":"heart.png"}', compress: false },
+  ]);
+  const entries = readZipDirectory(zip);
+  assert.equal(entries.size, 2);
+  assert.ok(entries.has('collection.anki21'));
+  const rawDb = await extractZipEntry(zip, entries.get('collection.anki21'));
+  assert.equal(Buffer.from(rawDb).toString('utf8'), 'SQLite format 3\0test-payload');
+  const media = await extractZipEntry(zip, entries.get('media'));
+  assert.equal(Buffer.from(media).toString('utf8'), '{"0":"heart.png"}');
+});
+
+test('cleanAnkiHtml strips styling/sound tags and decodes medical HTML entities cleanly', () => {
+  const html = '<style>.x{color:red}</style><div>Furosemide inhibits <b>NKCC2</b> &rarr; &uarr; Ca<sup>2+</sup> excretion<br><i>Loops lose calcium</i> [sound:audio.mp3]</div>';
+  const clean = cleanAnkiHtml(html);
+  assert.match(clean, /Furosemide inhibits NKCC2 → ↑ Ca2\+ excretion/);
+  assert.match(clean, /Loops lose calcium/);
+  assert.doesNotMatch(clean, /style|sound:|<b>/);
+});
+
+test('renderClozeCard accurately blanks only the active cloze ordinal and preserves hints & extra', () => {
+  const note = '{{c1::Digoxin::cardiac glycoside}} inhibits {{c2::Na+/K+-ATPase}} in myocytes.';
+  const c1 = renderClozeCard(note, 0, 'Increases intracellular Ca2+ via NCX.');
+  assert.equal(c1.q, '[cardiac glycoside] inhibits Na+/K+-ATPase in myocytes.');
+  assert.match(c1.a, /Digoxin/);
+  assert.match(c1.a, /Increases intracellular Ca2\+/);
+
+  const c2 = renderClozeCard(note, 1, '');
+  assert.equal(c2.q, 'Digoxin inhibits [...] in myocytes.');
+  assert.equal(c2.a, 'Na+/K+-ATPase');
+});
+
+test('extractCardsFromAnkiDb extracts Cloze, Basic, subdecks, tags, and scheduling from Anki SQLite', () => {
+  const mockDb = {
+    exec(sql) {
+      if (sql.includes('FROM col')) {
+        return [{ values: [[JSON.stringify({ 10: { name: 'AnKing::Cardiology' }, 20: { name: 'AnKing::Renal' } }), '{}']] }];
+      }
+      if (sql.includes('FROM notes')) {
+        return [{
+          values: [
+            [1, '{{c1::Abatacept}} blocks CD28–CD80/86 costimulation\x1fInduces peripheral tolerance (anergy)', 'immuno pharm'],
+            [2, 'What is the triad of nephrotic syndrome?\x1fProteinuria >3.5 g/d, hypoalbuminemia, edema', 'renal'],
+          ],
+        }];
+      }
+      if (sql.includes('FROM cards')) {
+        return [{
+          values: [
+            [1, 10, 0, 14, 5, 1],
+            [2, 20, 0, 0, 0, 0],
+          ],
+        }];
+      }
+      return [];
+    },
+  };
+  const res = extractCardsFromAnkiDb(mockDb, 'Fallback');
+  assert.equal(res.cards.length, 2);
+  assert.equal(res.decks.length, 2);
+  assert.equal(res.cards[0].deck, 'AnKing::Cardiology');
+  assert.equal(res.cards[0].type, 'cloze');
+  assert.equal(res.cards[0].q, '[...] blocks CD28–CD80/86 costimulation');
+  assert.match(res.cards[0].a, /Abatacept/);
+  assert.equal(res.cards[0].ankiIvl, 14);
+  assert.equal(res.cards[1].deck, 'AnKing::Renal');
+  assert.equal(res.cards[1].type, 'basic');
+});
+
+test('parseAnkiTextExport handles #deck headers, tab-separated Basic and Cloze cards', () => {
+  const txt = [
+    '#separator:tab',
+    '#deck:USMLE Rapid Review',
+    '{{c1::Auer rods}} are seen in which leukemia?\tAcute promyelocytic leukemia (APL, t(15;17))\theme_onc',
+    'What is the antidote for heparin?\tProtamine sulfate\tpharm',
+  ].join('\n');
+  const res = parseAnkiTextExport(txt, 'sample.txt');
+  assert.equal(res.cards.length, 2);
+  assert.equal(res.decks[0].name, 'USMLE Rapid Review');
+  assert.equal(res.cards[0].q, '[...] are seen in which leukemia?');
+  assert.equal(res.cards[1].a, 'Protamine sulfate');
+});
+
+test('groupCards places imported Anki decks under out.anki without disturbing basic/clinical', () => {
+  const g = groupCards([
+    { id: '1', deck: 'AnKing::Cardiology', category: 'anki', source: 'anki', due: 0 },
+    { id: '2', deck: 'Pharmacology', category: 'basic', due: 0 },
+  ], 100);
+  assert.equal(g.anki.length, 1);
+  assert.equal(g.anki[0].deck, 'AnKing::Cardiology');
+  assert.equal(g.basic.length, 1);
+});
+
+test('Flashcards UI, lazy-lib, and CSS cleanly wire Anki .apkg import, Read & Solve modes', () => {
+  const fc = fs.readFileSync(new URL('../frontend/js/flashcards.js', import.meta.url), 'utf8');
+  const ll = fs.readFileSync(new URL('../frontend/js/lazy-lib.js', import.meta.url), 'utf8');
+  const css = fs.readFileSync(new URL('../frontend/css/app.css', import.meta.url), 'utf8');
+  assert.match(fc, /Import Anki \(\.apkg\)/);
+  assert.match(fc, /import\('\.\/anki-import\.js'\)/);
+  assert.match(fc, /explainReviewCard/);
+  assert.match(fc, /anki-cloze-blank/);
+  assert.doesNotMatch(fc, /\sonclick=|\soninput=|\sonkeydown=/);
+  assert.match(ll, /export async function loadSqlJs/);
+  assert.match(ll, /export async function loadFzstd/);
+  assert.match(css, /\.anki-panel/);
+  assert.match(css, /\.anki-cloze-blank/);
+});
