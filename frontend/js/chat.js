@@ -769,12 +769,36 @@ export function updateTopbar() {
   }
 }
 
+function renderCardReturnBar(returnToCard = null) {
+  const bar = document.getElementById('cardReturnBar');
+  if (!bar) return;
+  if (!returnToCard) {
+    bar.hidden = true;
+    bar.innerHTML = '';
+    return;
+  }
+  bar.hidden = false;
+  bar.innerHTML = `
+    <span class="card-return-label"><i class="bi bi-stack me-1"></i>Studying: <strong>${escapeHtml(returnToCard.deck || 'Flashcards')}</strong></span>
+    <div class="d-flex align-items-center gap-1">
+      <button type="button" class="btn btn-sm btn-primary" id="backToCardBtn"><i class="bi bi-arrow-left me-1"></i>Back to card</button>
+      <button type="button" class="btn btn-icon btn-sm" id="dismissCardReturnBtn" aria-label="Dismiss return bar"><i class="bi bi-x-lg"></i></button>
+    </div>`;
+  bar.querySelector('#backToCardBtn')?.addEventListener('click', async () => {
+    renderCardReturnBar(null);
+    const { resumeFromChat } = await import('./flashcards.js');
+    resumeFromChat(returnToCard);
+  });
+  bar.querySelector('#dismissCardReturnBtn')?.addEventListener('click', () => renderCardReturnBar(null));
+}
+
 /** Used by Learn, the viewer and the library to start a prompt programmatically. */
-export async function composeAndSend(text, { pinned = null, images = [], newChat = true, docIds = null, imageTask = null, imageKind = null, explainBack = false, booklet = null, bookletTurn = null, webMode = null } = {}) {
+export async function composeAndSend(text, { pinned = null, images = [], newChat = true, docIds = null, imageTask = null, imageKind = null, explainBack = false, booklet = null, bookletTurn = null, webMode = null, returnToCard = null } = {}) {
   if (!newChat && state.currentChatId) location.hash = `#/chat/${state.currentChatId}`;
   else location.hash = '#/chat';
   await new Promise((r) => setTimeout(r, 0));
   if (newChat) startNewChat({ focus: false });
+  renderCardReturnBar(returnToCard);
   composer.newBooklet = booklet;
   composer.bookletTurn = bookletTurn;
   if (docIds) state.pendingScope = docIds;
