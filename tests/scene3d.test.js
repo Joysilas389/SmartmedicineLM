@@ -117,3 +117,69 @@ test('normalizeScene3D resolves natural LLM synonyms (capillary, purple/red, eff
   assert.equal(spec.phases[1].flows[0].dir, 'down');
 });
 
+test('mountScene3D initializes WebGL meshes, populates teaching cards, and renders a frame cleanly', async () => {
+  const { mountScene3D } = await import('../frontend/js/webgl3d.js');
+  let drawCalls = 0;
+  const mockGl = {
+    VERTEX_SHADER: 1, FRAGMENT_SHADER: 2, DEPTH_TEST: 3, ARRAY_BUFFER: 4, ELEMENT_ARRAY_BUFFER: 5,
+    STATIC_DRAW: 6, FLOAT: 7, TRIANGLES: 8, UNSIGNED_SHORT: 9, COLOR_BUFFER_BIT: 10, DEPTH_BUFFER_BIT: 11,
+    createShader: () => ({}), shaderSource() {}, compileShader() {}, createProgram: () => ({}),
+    attachShader() {}, linkProgram() {}, useProgram() {}, enable() {},
+    createBuffer: () => ({}), bindBuffer() {}, bufferData() {},
+    getAttribLocation: () => 0, getUniformLocation: () => ({}),
+    enableVertexAttribArray() {}, vertexAttribPointer() {},
+    viewport() {}, clearColor() {}, clear() {}, uniformMatrix4fv() {}, uniform3f() {},
+    drawElements() { drawCalls += 1; },
+    getExtension: () => ({ loseContext() {} }),
+  };
+  const mock2d = {
+    setTransform() {}, clearRect() {}, fillRect() {}, beginPath() {}, moveTo() {}, lineTo() {},
+    stroke() {}, arc() {}, fill() {}, setLineDash() {}, fillText() {}, measureText: () => ({ width: 50 }),
+  };
+  const nodes = new Map();
+  const makeNode = (sel = '') => {
+    if (nodes.has(sel)) return nodes.get(sel);
+    const n = {
+      innerHTML: '', textContent: '', value: '1', hidden: false, width: 340, height: 310,
+      classList: { toggle() {}, add() {}, remove() {} },
+      addEventListener() {}, removeEventListener() {},
+      getBoundingClientRect: () => ({ width: 340, height: 310 }),
+      getContext: (kind) => (kind === 'webgl' ? mockGl : mock2d),
+      querySelector: (s) => makeNode(s),
+      querySelectorAll: () => [],
+    };
+    if (sel) nodes.set(sel, n);
+    return n;
+  };
+  let rafCb = null;
+  const origDoc = globalThis.document;
+  const origWin = globalThis.window;
+  const origMO = globalThis.MutationObserver;
+  const origRAF = globalThis.requestAnimationFrame;
+  const origCAF = globalThis.cancelAnimationFrame;
+  globalThis.document = { hidden: false, documentElement: { getAttribute: () => 'dark' }, addEventListener() {}, removeEventListener() {} };
+  globalThis.window = { devicePixelRatio: 2 };
+  globalThis.MutationObserver = class { observe() {} disconnect() {} };
+  globalThis.requestAnimationFrame = (cb) => { rafCb = cb; return 1; };
+  globalThis.cancelAnimationFrame = () => {};
+  try {
+    const host = makeNode('host');
+    const inst = mountScene3D(host, CURATED_3D_PRESETS[0]);
+    assert.ok(inst.spec);
+    assert.ok(nodes.get('[data-s3d-title]').textContent.includes('Resting Membrane Potential'));
+    assert.ok(nodes.get('[data-s3d-explain]').textContent.length > 40);
+    assert.ok(nodes.get('[data-s3d-states]').innerHTML.includes('Voltage-gated'));
+    assert.equal(typeof rafCb, 'function');
+    rafCb(performance.now() + 16);
+    assert.ok(drawCalls > 20, `expected >20 WebGL drawElements calls, got ${drawCalls}`);
+    inst.destroy();
+  } finally {
+    globalThis.document = origDoc;
+    globalThis.window = origWin;
+    globalThis.MutationObserver = origMO;
+    globalThis.requestAnimationFrame = origRAF;
+    globalThis.cancelAnimationFrame = origCAF;
+  }
+});
+
+
