@@ -673,6 +673,11 @@ async function renderReview() {
   const clean = displayQA(card);
   const canPrev = session.history.length > 0;
   const canNext = session.queue.length > 1;
+  const deriveOn = Boolean(state.settings.deriveWhy);
+  const hasWhy = Boolean(card.why);
+  const editingWhy = session.editingWhyId === card.id;
+  const showDerivePrompt = !session.shown && (deriveOn || Boolean(card.whyCheck));
+
   page.innerHTML = `
     <div class="anki-study-shell">
       <div class="anki-study-top">
@@ -686,6 +691,7 @@ async function renderReview() {
           </div>
         </div>
         <div class="d-flex gap-1">
+          <button class="anki-icon-btn anki-derive-toggle ${deriveOn ? 'active' : ''}" id="deriveModeBtn" type="button" aria-pressed="${deriveOn}" title="Derive WHY mode: test understanding before flipping" aria-label="Toggle Derive WHY mode"><i class="bi bi-lightbulb"></i></button>
           ${session.deckKey && !session.deckKey.startsWith('__') ? `<button class="anki-icon-btn" id="reviewBrowseBtn" type="button" title="Browse &amp; read cards in this deck" aria-label="Browse cards in this deck"><i class="bi bi-card-list"></i></button>` : ''}
           <button class="anki-icon-btn ${state.settings.readAloud ? 'active' : ''}" id="readAloud" type="button" aria-pressed="${Boolean(state.settings.readAloud)}" title="Read cards aloud" aria-label="Read cards aloud"><i class="bi bi-volume-up"></i></button>
         </div>
@@ -704,12 +710,45 @@ async function renderReview() {
         </div>
         <div class="anki-study-q">${formatCardFace(clean.q)}</div>
         ${
+          showDerivePrompt
+            ? `<div class="anki-derive-prompt"><i class="bi bi-lightbulb-fill me-1"></i><strong>Derive WHY first:</strong> ${escapeHtml(card.whyCheck || 'Before flipping, explain WHY this happens from first principles so you can derive it even if memory slips.')}</div>`
+            : ''
+        }
+        ${
           session.shown
             ? `<div class="anki-study-ans-box">
                 <div class="anki-study-ans-head"><i class="bi bi-info-circle-fill me-1"></i>Answer &amp; Explanation</div>
                 <div class="anki-study-ans-body">${formatCardFace(clean.a)}</div>
-                <div class="mt-3 pt-2 border-top d-flex justify-content-between align-items-center flex-wrap gap-2">
-                  <button type="button" class="btn btn-sm btn-outline-primary" id="explainReviewCard"><i class="bi bi-stars me-1"></i>Teach me this card in Chat</button>
+                ${
+                  hasWhy && !editingWhy
+                    ? `<div class="anki-why-box">
+                        <div class="anki-why-head">
+                          <span><i class="bi bi-lightbulb-fill me-1"></i>WHY — First-Principles Derivation</span>
+                          <button type="button" class="btn btn-sm btn-link p-0 text-decoration-none" id="editWhyBtn">Edit</button>
+                        </div>
+                        ${card.whyChain ? `<div class="anki-why-chain">${escapeHtml(card.whyChain)}</div>` : ''}
+                        <div class="anki-why-body">${escapeHtml(card.why)}</div>
+                      </div>`
+                    : ''
+                }
+                ${
+                  editingWhy
+                    ? `<div class="anki-why-edit">
+                        <label class="small fw-semibold" for="whyInput">Your first-principles WHY (saved permanently on this card):</label>
+                        <textarea class="form-control form-control-sm" id="whyInput" rows="3" placeholder="Explain in 1–2 sentences WHY this answer is true so you can always derive it…">${escapeHtml(card.why || '')}</textarea>
+                        <div class="d-flex gap-2">
+                          <button type="button" class="btn btn-sm btn-primary" id="saveWhyBtn">Save WHY</button>
+                          <button type="button" class="btn btn-sm btn-light" id="cancelWhyBtn">Cancel</button>
+                        </div>
+                      </div>`
+                    : ''
+                }
+                <div class="mt-3 pt-2 border-top d-flex flex-column gap-2">
+                  ${!hasWhy && (card.lapses || 0) >= 1 ? `<div class="anki-why-nudge"><i class="bi bi-exclamation-circle me-1"></i>Missed before — lock in the WHY so you can derive it instead of rote-memorizing.</div>` : ''}
+                  <div class="anki-why-actions">
+                    ${!hasWhy && !editingWhy ? `<button type="button" class="btn btn-sm btn-outline-warning" id="buildWhyBtn"><i class="bi bi-lightbulb me-1"></i>Lock in WHY (AI)</button><button type="button" class="btn btn-sm btn-light" id="editWhyBtn"><i class="bi bi-pencil me-1"></i>Write my WHY</button>` : ''}
+                    <button type="button" class="btn btn-sm btn-outline-primary" id="explainReviewCard"><i class="bi bi-stars me-1"></i>Teach me this card in Chat</button>
+                  </div>
                 </div>
               </div>`
             : ''
@@ -733,6 +772,7 @@ async function renderReview() {
     session.history.push(skipped);
     session.queue.push(skipped);
     session.shown = false;
+    session.editingWhyId = null;
     renderReview();
   };
   const goPrevCard = () => {
@@ -742,11 +782,56 @@ async function renderReview() {
     if (backIdx >= 0) session.queue.splice(backIdx, 1);
     session.queue.unshift(prev);
     session.shown = false;
+    session.editingWhyId = null;
     renderReview();
   };
 
   $('#nextCardBtn')?.addEventListener('click', goNextCard);
   $('#prevCardBtn')?.addEventListener('click', goPrevCard);
+  $('#deriveModeBtn')?.addEventListener('click', () => {
+    saveSettings({ deriveWhy: !state.settings.deriveWhy });
+    toast(state.settings.deriveWhy ? 'Derive WHY mode ON — explain the mechanism before flipping.' : 'Derive WHY mode OFF.', 'info', 2200);
+    renderReview();
+  });
+  $('#editWhyBtn')?.addEventListener('click', () => {
+    session.editingWhyId = card.id;
+    renderReview();
+    $('#whyInput')?.focus();
+  });
+  $('#cancelWhyBtn')?.addEventListener('click', () => {
+    session.editingWhyId = null;
+    renderReview();
+  });
+  $('#saveWhyBtn')?.addEventListener('click', async () => {
+    const val = String($('#whyInput')?.value || '').trim();
+    card.why = val;
+    if (!val) { card.whyChain = ''; card.whyCheck = ''; }
+    await db.put('flashcards', card);
+    session.editingWhyId = null;
+    toast(val ? 'Understanding WHY saved to this card!' : 'WHY cleared.', 'success', 2000);
+    renderReview();
+  });
+  $('#buildWhyBtn')?.addEventListener('click', async (e) => {
+    const btn = e.currentTarget;
+    if (btn.disabled) return;
+    btn.disabled = true;
+    btn.innerHTML = `<span class="spinner-border spinner-border-sm me-1" role="status" aria-hidden="true"></span>Building WHY…`;
+    try {
+      const { generateJson } = await import('./ai-tasks.js');
+      const res = await generateJson('cardwhy', { q: clean.q, a: clean.a, deck: card.deck || '', exam: state.settings.exam || 'step1' });
+      if (!res?.why) throw new Error('Could not generate a WHY anchor right now.');
+      card.why = String(res.why).trim();
+      card.whyChain = String(res.chain || '').trim();
+      card.whyCheck = String(res.check || '').trim();
+      await db.put('flashcards', card);
+      toast('Understanding WHY locked onto this card!', 'success', 2200);
+      renderReview();
+    } catch (err) {
+      btn.disabled = false;
+      btn.innerHTML = `<i class="bi bi-lightbulb me-1"></i>Lock in WHY (AI)`;
+      toast(err?.message || 'Could not build WHY anchor.', 'warning', 2600);
+    }
+  });
 
   // Horizontal touch swipe on the study card (left -> Next, right -> Prev), preserving vertical scroll
   const cardEl = $('#ankiStudyCard');

@@ -246,3 +246,17 @@ test('flashcards.js supports touch swipe next/prev and per-deck resume persisten
   assert.match(fc, /goNextCard/);
   assert.match(fc, /goPrevCard/);
 });
+
+test('TOOL_TASKS.cardwhy builds a low-token first-principles WHY anchor request and UI wires Spaced Understanding', async () => {
+  const { TOOL_TASKS, buildCardWhyRequest } = await import('../ai/tasks/tools.js');
+  assert.equal(TOOL_TASKS.cardwhy, buildCardWhyRequest);
+  assert.ok(buildCardWhyRequest({}).error);
+  const req = buildCardWhyRequest({ q: 'Goodpasture is type [...] hypersensitivity', a: 'Type II', deck: 'Immunology' });
+  assert.ok(req.maxTokens <= 400);
+  assert.match(req.system, /first principles/i);
+  assert.match(req.messages[0].content, /Goodpasture/);
+  const fc = fs.readFileSync(new URL('../frontend/js/flashcards.js', import.meta.url), 'utf8');
+  assert.match(fc, /buildWhyBtn/);
+  assert.match(fc, /deriveModeBtn/);
+  assert.match(fc, /WHY — First-Principles Derivation/);
+});
