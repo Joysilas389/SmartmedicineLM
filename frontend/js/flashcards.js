@@ -50,17 +50,17 @@ function saveResumeCard(deckKey, cardId) {
 }
 
 /** Rotates `pool` so the learner resumes on the exact card they were last solving in `deckKey`. */
-function buildResumedQueue(pool, deckKey, limit = 50) {
+function buildResumedQueue(pool, deckKey, limit = Infinity) {
   if (!pool.length) return [];
   const lastId = deckKey ? readResumeMap()[deckKey] : null;
   if (lastId) {
     const idx = pool.findIndex((c) => c.id === lastId);
     if (idx > 0) {
       const rotated = pool.slice(idx).concat(pool.slice(0, idx));
-      return rotated.slice(0, limit);
+      return Number.isFinite(limit) ? rotated.slice(0, limit) : rotated;
     }
   }
-  return pool.slice(0, limit);
+  return Number.isFinite(limit) ? pool.slice(0, limit) : pool.slice();
 }
 
 function detachReviewKeys() {
@@ -369,7 +369,7 @@ export async function renderFlashcards() {
   });
   $('#startReview')?.addEventListener('click', () => {
     const deckKey = '__all__';
-    session = { queue: buildResumedQueue(interleave(due), deckKey, 50), history: [], shown: false, done: 0, deck: 'All Decks', deckKey };
+    session = { queue: buildResumedQueue(interleave(due), deckKey), history: [], shown: false, done: 0, deckTotal: cards.length, doneBefore: cards.length - due.length, deck: 'All Decks', deckKey };
     renderReview();
   });
 
@@ -391,7 +391,8 @@ export async function renderFlashcards() {
       if (!node || !node.cards.length) return;
       const dueInNode = node.cards.filter((c) => c.due <= Date.now());
       const pool = dueInNode.length ? dueInNode : node.cards;
-      session = { queue: buildResumedQueue(pool, node.key, 50), history: [], shown: false, done: 0, deck: node.name, deckKey: node.key };
+      const doneBefore = dueInNode.length ? node.cards.length - dueInNode.length : 0;
+      session = { queue: buildResumedQueue(pool, node.key), history: [], shown: false, done: 0, deckTotal: node.cards.length, doneBefore, deck: node.name, deckKey: node.key };
       renderReview();
     }),
   );
@@ -491,7 +492,8 @@ function renderBrowseView(page, allCards, tree) {
     const duePool = shown.filter((c) => c.due <= Date.now());
     const pool = duePool.length ? duePool : shown;
     const deckKey = browseNodeKey || '__search__';
-    session = { queue: buildResumedQueue(pool, deckKey, 50), history: [], shown: false, done: 0, deck: node ? node.name : 'Search Results', deckKey };
+    const doneBefore = duePool.length ? shown.length - duePool.length : 0;
+    session = { queue: buildResumedQueue(pool, deckKey), history: [], shown: false, done: 0, deckTotal: shown.length, doneBefore, deck: node ? node.name : 'Search Results', deckKey };
     renderReview();
   });
   $('#shareDeck')?.addEventListener('click', () => shareItems('cards', node ? node.fullPath : 'SmartMedicineLM flashcards', shown.slice(0, 200)));
@@ -677,6 +679,9 @@ async function renderReview() {
   const hasWhy = Boolean(card.why);
   const editingWhy = session.editingWhyId === card.id;
   const showDerivePrompt = !session.shown && (deriveOn || Boolean(card.whyCheck));
+  const totalDeck = Math.max(session.deckTotal || 0, (session.doneBefore || 0) + session.done + session.queue.length);
+  const totalDone = Math.min(totalDeck, (session.doneBefore || 0) + session.done);
+  const pctDone = totalDeck ? Math.round((totalDone / totalDeck) * 100) : 0;
 
   page.innerHTML = `
     <div class="anki-study-shell">
@@ -684,10 +689,11 @@ async function renderReview() {
         <button class="anki-icon-btn" id="endReview" type="button" title="Back to Decks" aria-label="Back to Decks"><i class="bi bi-arrow-left"></i></button>
         <div class="anki-study-title-wrap">
           <div class="anki-study-title">${escapeHtml(session.deck || card.deck || 'Review')}</div>
-          <div class="anki-counts anki-counts-sm" aria-label="Remaining cards in session">
-            <span class="ac-new">${qNew}</span>
-            <span class="ac-learn">${qLearn}</span>
-            <span class="ac-rev">${qRev}</span>
+          <div class="anki-counts anki-counts-sm" aria-label="Remaining cards in deck">
+            <span class="ac-new" title="New cards not yet graded">${qNew} new</span>
+            <span class="ac-learn" title="Missed cards coming back soon">${qLearn} learn</span>
+            <span class="ac-rev" title="Due review cards">${qRev} due</span>
+            <span class="anki-prog-pill" title="Cards completed in this deck">${totalDone}/${totalDeck} done</span>
           </div>
         </div>
         <div class="d-flex gap-1">
@@ -695,6 +701,9 @@ async function renderReview() {
           ${session.deckKey && !session.deckKey.startsWith('__') ? `<button class="anki-icon-btn" id="reviewBrowseBtn" type="button" title="Browse &amp; read cards in this deck" aria-label="Browse cards in this deck"><i class="bi bi-card-list"></i></button>` : ''}
           <button class="anki-icon-btn ${state.settings.readAloud ? 'active' : ''}" id="readAloud" type="button" aria-pressed="${Boolean(state.settings.readAloud)}" title="Read cards aloud" aria-label="Read cards aloud"><i class="bi bi-volume-up"></i></button>
         </div>
+      </div>
+      <div class="anki-prog-track" role="progressbar" aria-valuenow="${pctDone}" aria-valuemin="0" aria-valuemax="100" aria-label="Deck completion progress">
+        <div class="anki-prog-fill" style="width:${pctDone}%"></div>
       </div>
 
       <div class="anki-study-nav">
