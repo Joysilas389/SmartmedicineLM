@@ -5649,6 +5649,11 @@ body.s3d-fs-open { overflow: hidden; }
 [data-bs-theme="dark"] .anki-grade-btn.is-good { color: #4ade80; }
 [data-bs-theme="dark"] .anki-grade-btn.is-easy { color: #60a5fa; }
 .anki-grade-btn:hover { background: var(--sm-panel); }
+.anki-study-card { transition: transform .16s ease-out; touch-action: pan-y; }
+.anki-study-nav { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: .78rem; color: var(--sm-muted); padding: 0 2px; }
+.anki-nav-btn { border: 1px solid var(--sm-rule); background: var(--sm-panel); color: var(--sm-ink); border-radius: 99px; padding: 3px 10px; font-size: .78rem; font-weight: 600; display: inline-flex; align-items: center; gap: 4px; }
+.anki-nav-btn:disabled { opacity: .4; cursor: default; }
+.anki-nav-btn:not(:disabled):hover { border-color: var(--sm-hema); color: var(--sm-hema); }
 
 
 
