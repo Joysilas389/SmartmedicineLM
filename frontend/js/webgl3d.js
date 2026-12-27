@@ -259,8 +259,8 @@ export function mountScene3D(container, rawSpec, opts = {}) {
     gl.linkProgram(prog);
     gl.useProgram(prog);
     gl.enable(gl.DEPTH_TEST);
-    sphereBuf = buildSphere(10, 14);
-    cylBuf = buildCylinder(12);
+    sphereBuf = buildSphere(gl, 10, 14);
+    cylBuf = buildCylinder(gl, 12);
     uLoc = {
       aPos: gl.getAttribLocation(prog, 'aPos'),
       aNorm: gl.getAttribLocation(prog, 'aNorm'),
