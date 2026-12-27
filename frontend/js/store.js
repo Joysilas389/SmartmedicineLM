@@ -163,6 +163,7 @@ export const db = {
   put: (store, value) => write(store, [value]),
   putMany: (store, values) => (values.length ? write(store, values) : Promise.resolve()),
   del: (store, key) => remove(store, [key]),
+  delMany: (store, keys) => (keys.length ? remove(store, keys) : Promise.resolve()),
   async delByIndex(store, index, value) {
     const keys = await db.keysByIndex(store, index, value);
     if (keys.length) await remove(store, keys);

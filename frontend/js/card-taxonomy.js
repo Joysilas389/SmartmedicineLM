@@ -11,6 +11,7 @@ import { USMLE_SUBJECTS } from './subjects.js';
 export const CATEGORIES = {
   basic: { label: 'Foundational & basic science', icon: 'bi-diagram-2' },
   clinical: { label: 'Clinical specialties', icon: 'bi-hospital' },
+  anki: { label: 'Imported Anki decks', icon: 'bi-box-arrow-in-down' },
 };
 
 /** Deck order within each category. */
@@ -123,22 +124,32 @@ export function classifyCard(card, concept = null) {
   return clinical ? { deck: 'General clinical', category: 'clinical' } : { deck: 'General principles', category: 'basic' };
 }
 
-/** Groups cards into { basic: [{deck, cards, due}], clinical: [...] }, decks in fixed order. */
+/** Groups cards into { basic: [{deck, cards, due}], clinical: [...], anki: [...] }, decks in fixed order. */
 export function groupCards(cards, now = Date.now()) {
   const byDeck = new Map();
   for (const c of cards) {
     const deck = normaliseDeck(c.deck || 'General principles', c);
-    const entry = byDeck.get(deck) || { deck, category: c.category || deckCategory(deck), cards: [], due: 0 };
+    const cat = c.category || (c.source === 'anki' ? 'anki' : deckCategory(deck));
+    const key = `${cat}::${deck}`;
+    const entry = byDeck.get(key) || { deck, category: cat, cards: [], due: 0 };
     entry.cards.push(c);
     if ((c.due || 0) <= now) entry.due++;
-    byDeck.set(deck, entry);
+    byDeck.set(key, entry);
   }
-  const order = (cat) => DECKS[cat].concat([...byDeck.keys()].filter((d) => !DECKS[cat].includes(d) && deckCategory(d) === cat));
-  const out = { basic: [], clinical: [] };
-  for (const cat of ['basic', 'clinical'])
-    for (const deck of order(cat)) {
-      const e = byDeck.get(deck);
-      if (e && e.category === cat) out[cat].push(e);
+  const out = { basic: [], clinical: [], anki: [] };
+  for (const cat of ['basic', 'clinical']) {
+    const seen = new Set();
+    for (const deck of DECKS[cat]) {
+      const e = byDeck.get(`${cat}::${deck}`);
+      if (e) { out[cat].push(e); seen.add(deck); }
     }
+    for (const e of byDeck.values()) {
+      if (e.category === cat && !seen.has(e.deck)) out[cat].push(e);
+    }
+  }
+  for (const e of byDeck.values()) {
+    if (e.category === 'anki') out.anki.push(e);
+  }
+  out.anki.sort((a, b) => a.deck.localeCompare(b.deck));
   return out;
 }
