@@ -464,5 +464,30 @@ Shape:
   };
 }
 
-export const TOOL_TASKS = { scene3d: buildScene3DRequest, examq: buildExamQuestionRequest, answercheck: buildAnswerCheckRequest, bookpick: buildBookPickRequest, pairs: buildPairsRequest, sim: buildSimRequest, dialogue: buildDialogueRequest, ecg: buildEcgRequest, physio: buildPhysioRequest, calc: buildCalcRequest, mech: buildMechRequest, diagnostics: buildDiagnosticsRequest, detective: buildDetectiveRequest, visual: buildVisualRequest };
+/* ------------------------------------------------------------------ flashcard first-principles WHY anchor */
+export function buildCardWhyRequest(body = {}) {
+  const q = text(body.q, 1000);
+  const a = text(body.a, 1000);
+  if (!q || !a) return { error: 'Need both card question and answer to build a WHY anchor.' };
+  const deck = line(body.deck, 140);
+  const exam = examOf(body.exam);
+  const maxTokens = 320;
+  return {
+    system: `You are SmartMedicineLM's first-principles tutor for ${EXAMS[exam].label}.
+Memorizing an isolated flashcard fails on exam day if the learner forgets the underlying understanding. Your job is to give the learner the exact causal derivation ("WHY") so they can re-derive the answer from first principles whenever memory fades.
+${ACCURACY}
+Rules:
+- "why": 2 crisp plain-English sentences explaining the physical/biologic mechanism BEFORE/WITH medical terms, so the student can derive the answer logically instead of rote-memorizing.
+- "chain": 1 short causal chain arrow line (under 14 words), e.g., "Anti-GBM IgG → Type IV collagen in alveoli + glomeruli → Type II cytotoxicity".
+- "check": 1 short active-recall "Why?" prompt (under 14 words) the learner can ask themselves before flipping this card next time.
+${jsonBudgetGuide(maxTokens, 'keep all 3 fields crisp and under ~75 words total')}
+${JSON_ONLY}
+Shape: {"why":"...","chain":"...","check":"..."}`,
+    messages: [{ role: 'user', content: `${deck ? `Deck: ${deck}\n` : ''}Question: ${q}\nAnswer: ${a}` }],
+    maxTokens,
+    temperature: 0.25,
+  };
+}
+
+export const TOOL_TASKS = { cardwhy: buildCardWhyRequest, scene3d: buildScene3DRequest, examq: buildExamQuestionRequest, answercheck: buildAnswerCheckRequest, bookpick: buildBookPickRequest, pairs: buildPairsRequest, sim: buildSimRequest, dialogue: buildDialogueRequest, ecg: buildEcgRequest, physio: buildPhysioRequest, calc: buildCalcRequest, mech: buildMechRequest, diagnostics: buildDiagnosticsRequest, detective: buildDetectiveRequest, visual: buildVisualRequest };
 

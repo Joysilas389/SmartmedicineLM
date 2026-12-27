@@ -5655,5 +5655,23 @@ body.s3d-fs-open { overflow: hidden; }
 .anki-nav-btn:disabled { opacity: .4; cursor: default; }
 .anki-nav-btn:not(:disabled):hover { border-color: var(--sm-hema); color: var(--sm-hema); }
 
+/* Spaced Understanding (First-Principles WHY Anchor & Derive Mode) */
+.anki-derive-prompt { border-left: 3px solid #f59e0b; background: rgba(245, 158, 11, .09); border-radius: 0 10px 10px 0; padding: 8px 11px; font-size: .84rem; color: var(--sm-ink); line-height: 1.45; }
+.anki-derive-prompt strong { color: #b45309; }
+[data-bs-theme="dark"] .anki-derive-prompt { background: rgba(245, 158, 11, .12); }
+[data-bs-theme="dark"] .anki-derive-prompt strong { color: #fbbf24; }
+.anki-why-box { margin-top: 12px; border: 1px solid rgba(245, 158, 11, .35); border-radius: 12px; background: rgba(245, 158, 11, .06); padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; }
+[data-bs-theme="dark"] .anki-why-box { background: rgba(245, 158, 11, .09); border-color: rgba(251, 191, 36, .35); }
+.anki-why-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: .78rem; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: #b45309; }
+[data-bs-theme="dark"] .anki-why-head { color: #fbbf24; }
+.anki-why-chain { font-size: .82rem; font-weight: 600; color: var(--sm-ink); padding: 5px 9px; border-radius: 8px; background: var(--sm-paper); border: 1px solid var(--sm-rule); overflow-wrap: anywhere; }
+.anki-why-body { font-size: .88rem; line-height: 1.5; color: var(--sm-ink); overflow-wrap: anywhere; }
+.anki-why-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.anki-why-nudge { font-size: .78rem; color: #b45309; font-weight: 600; }
+[data-bs-theme="dark"] .anki-why-nudge { color: #fbbf24; }
+.anki-why-edit { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; }
+.anki-derive-toggle.active { border-color: #f59e0b; color: #b45309; background: rgba(245, 158, 11, .14); }
+[data-bs-theme="dark"] .anki-derive-toggle.active { color: #fbbf24; background: rgba(251, 191, 36, .16); }
+
 
 
