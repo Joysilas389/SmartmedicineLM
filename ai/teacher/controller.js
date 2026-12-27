@@ -203,11 +203,11 @@ Answer directly and mechanistically (include a \`\`\`chain block for causal path
 }
 
 function sourceInstructions(knowledgeMode, sources, policy, web = false) {
-  if (!sources.length && web) return 'KNOWLEDGE: Use WEB EVIDENCE below. Never say the learner\'s library lacks this topic or invent citations.';
+  if (!sources.length && web) return 'KNOWLEDGE: Use WEB EVIDENCE below. Answer the learner\'s exact question directly; never say their library lacks it or invent citations.';
   if (!sources.length) {
     if (knowledgeMode === 'general')
-      return 'KNOWLEDGE: General medical knowledge (the learner turned library retrieval off). Do not invent citations or page numbers.';
-    return 'KNOWLEDGE: Answer from general medical knowledge. Never say the learner\'s library lacks this topic or invent citations.';
+      return 'KNOWLEDGE: General medical knowledge. Answer the learner\'s exact question directly; do not invent citations or page numbers.';
+    return 'KNOWLEDGE: Answer the learner\'s exact question directly from medical knowledge; never say their library lacks it or invent citations.';
   }
   const citeRule = policy.source_citation
     ? 'Cite the passages you use with their tags, e.g. [S1] or [S2, S4], placed right after the claim they support. Only cite tags that exist below. Never invent sources, documents or page numbers.\nLink the lesson to the learner\'s own book: for the 1–3 decisive facts, add a line quoting the book\'s exact words (a short phrase of at most 20 words copied verbatim from the passage, never reworded) with its book and page, in this form: > 📖 **Your book, <book name> p. <page>:** "<exact phrase>" [S#]. Use only the book name and page given with that passage.'
@@ -215,7 +215,7 @@ function sourceInstructions(knowledgeMode, sources, policy, web = false) {
   const scope =
     knowledgeMode === 'library'
       ? 'KNOWLEDGE: SOURCE-LOCKED. Use ONLY the passages below. If they do not contain enough to answer part of the question, say "I couldn\'t find enough support for this in the selected sources" for that part instead of filling the gap from memory.'
-      : 'KNOWLEDGE: HYBRID. Prefer the learner\'s passages below and cite them. You may add general medical knowledge to explain or connect ideas; when a statement is not supported by the passages, do not attach a citation to it. If a passage conflicts with standard teaching, point out the discrepancy.';
+      : 'KNOWLEDGE: HYBRID. Answer the learner\'s EXACT question directly and accurately. Use and cite passages below ONLY when they genuinely match the question\'s disease, drug, or mechanism; completely IGNORE any retrieved passage that is off-topic or about a different condition. Never derail onto an unrelated passage and never falsely claim lack of knowledge of standard medical concepts. If a passage conflicts with standard teaching, point out the discrepancy.';
   const block = sources
     .map(
       (s) =>
