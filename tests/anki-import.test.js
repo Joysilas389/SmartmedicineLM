@@ -10,7 +10,7 @@ import {
   parseAnkiTextExport,
   extractCardsFromAnkiDb,
 } from '../frontend/js/anki-import.js';
-import { groupCards } from '../frontend/js/card-taxonomy.js';
+import { groupCards, buildDeckTree, cardBucket } from '../frontend/js/card-taxonomy.js';
 
 /** Builds a minimal valid ZIP buffer in memory (supports STORE=0 and DEFLATE=8). */
 function buildTestZip(files) {
@@ -166,4 +166,35 @@ test('Flashcards UI, lazy-lib, and CSS cleanly wire Anki .apkg import, Read & So
   assert.match(ll, /export async function loadFzstd/);
   assert.match(css, /\.anki-panel/);
   assert.match(css, /\.anki-cloze-blank/);
+  assert.match(css, /\.anki-tree-row/);
+  assert.match(css, /\.anki-bottom-bar/);
+});
+
+test('buildDeckTree collapses :: subdecks into a natural-sorted tree with 3-color Anki counts', () => {
+  const now = 1000;
+  const cards = [
+    { id: '1', deck: 'SBA::UWorld::2026::block 10', category: 'anki', source: 'anki', state: 'new', reps: 0, due: 500 },
+    { id: '2', deck: 'SBA::UWorld::2026::Block 2', category: 'anki', source: 'anki', state: 'learning', reps: 1, due: 500 },
+    { id: '3', deck: 'SBA::UWorld::2026::Block 1', category: 'anki', source: 'anki', state: 'review', reps: 3, interval: 5, due: 500 },
+    { id: '4', deck: 'Pharmacology', category: 'basic', state: 'new', reps: 0, due: 500 },
+  ];
+  assert.equal(cardBucket(cards[0], now), 'new');
+  assert.equal(cardBucket(cards[1], now), 'learn');
+  assert.equal(cardBucket(cards[2], now), 'review');
+
+  const tree = buildDeckTree(cards, now);
+  assert.equal(tree.length, 2);
+  const sba = tree[0];
+  assert.equal(sba.name, 'SBA');
+  assert.equal(sba.newCount, 1);
+  assert.equal(sba.learnCount, 1);
+  assert.equal(sba.reviewCount, 1);
+  const blocks = sba.children[0].children[0].children;
+  assert.deepEqual(
+    blocks.map((b) => b.name),
+    ['Block 1', 'Block 2', 'block 10'],
+    'natural numeric sort places Block 2 before block 10',
+  );
+  assert.equal(tree[1].name, 'Foundational & basic science');
+  assert.equal(tree[1].children[0].name, 'Pharmacology');
 });
