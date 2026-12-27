@@ -2358,10 +2358,16 @@ function clearTimers() {
 }
 
 /** Public teardown called on Practice tab switches or navigation away from Practice. */
+let lab3dInstance = null;
+
 export function stopMotionLab() {
   clearTimers();
   labState.playing = false;
   activeHost = null;
+  if (lab3dInstance) {
+    lab3dInstance.destroy?.();
+    lab3dInstance = null;
+  }
 }
 
 function currentScene() {
@@ -2569,6 +2575,27 @@ export function renderMotionLab(host, opts = {}) {
             'Heme Synthesis & Porphyrias',
           ].map((topic) => `<button type="button" class="mlab-gen-chip" data-mlab-gen-chip="${escapeHtml(topic)}"><i class="bi bi-lightning-charge-fill"></i><span>${escapeHtml(topic)}</span></button>`).join('')}
         </div>
+      </section>
+
+      <!-- Interactive GPU WebGL 3D Studio (Instant Offline Presets + Generative Any-Concept 3D) -->
+      <section class="mlab-3d-studio" aria-label="Interactive 3D GPU Medical Visualization Studio">
+        <div class="mlab-gen-head">
+          <span class="mlab-gen-eyebrow"><i class="bi bi-box"></i> Interactive 3D GPU Studio · Drag to Spin · Any USMLE Concept</span>
+          <p class="mlab-gen-sub">Launch an instant 60 fps WebGL 3D model below, or type ANY abstract mechanism (channels, synapses, nephron, enzymes, DNA, drugs) to generate a custom interactive 3D walkthrough.</p>
+        </div>
+        <div class="mlab-gen-row">
+          <input type="text" class="form-control form-control-sm mlab-gen-input" data-mlab-3d-topic placeholder="Type ANY concept to visualize in 3D (e.g., Complement MAC pore, Neuromuscular junction, Beta-lactamase)…" aria-label="Type any concept to visualize in 3D">
+          <button type="button" class="btn btn-primary btn-sm mlab-gen-btn" data-mlab-3d-go>
+            <i class="bi bi-box me-1"></i>Generate 3D
+          </button>
+        </div>
+        <div class="mlab-gen-chips" role="group" aria-label="Instant offline 3D presets">
+          <button type="button" class="mlab-gen-chip" data-mlab-3d-preset="0"><i class="bi bi-lightning-charge-fill"></i><span>3D Action Potential</span></button>
+          <button type="button" class="mlab-gen-chip" data-mlab-3d-preset="1"><i class="bi bi-shield-check"></i><span>3D T-Cell &amp; CTLA4-Ig</span></button>
+          <button type="button" class="mlab-gen-chip" data-mlab-3d-preset="2"><i class="bi bi-droplet-half"></i><span>3D Furosemide &amp; NKCC2</span></button>
+          <button type="button" class="mlab-gen-chip" data-mlab-3d-preset="3"><i class="bi bi-fire"></i><span>3D ETC &amp; Cyanide</span></button>
+        </div>
+        <div class="mlab-3d-stage" data-mlab-3d-host></div>
       </section>
 
       <!-- Scene Switcher -->
@@ -2817,6 +2844,53 @@ export function renderMotionLab(host, opts = {}) {
     if (e.key === 'Enter') {
       e.preventDefault();
       triggerAsk();
+    }
+  });
+
+  // Wire Interactive 3D GPU Studio (4 offline presets + generative any-concept 3D)
+  const stage3d = $('[data-mlab-3d-host]', host);
+  const input3d = $('[data-mlab-3d-topic]', host);
+  const mountLab3D = async (specObj, regenFn = null) => {
+    if (!stage3d) return;
+    if (lab3dInstance) { lab3dInstance.destroy?.(); lab3dInstance = null; }
+    const { mountScene3D } = await import('./webgl3d.js');
+    lab3dInstance = mountScene3D(stage3d, specObj, {
+      onClose: () => {
+        if (lab3dInstance) { lab3dInstance.destroy?.(); lab3dInstance = null; }
+        stage3d.innerHTML = '';
+      },
+      onRegenerate: regenFn || undefined,
+    });
+    stage3d.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  };
+  const generateLab3D = async (topic) => {
+    const chosen = String(topic || input3d?.value || '').trim();
+    if (!chosen || !stage3d) return;
+    if (lab3dInstance) { lab3dInstance.destroy?.(); lab3dInstance = null; }
+    stage3d.innerHTML = `<div class="s3d-loading"><span class="spinner-border spinner-border-sm me-2" role="status" aria-hidden="true"></span>Building interactive 3D GPU model for <strong>${escapeHtml(chosen)}</strong>…</div>`;
+    try {
+      const [{ generateJson }, { normalizeScene3D }] = await Promise.all([import('./ai-tasks.js'), import('./scene3d-spec.js')]);
+      const raw = await generateJson('scene3d', { concept: chosen, context: `Explain ${chosen} thoroughly in 3D for medical exam preparation.` });
+      const clean = normalizeScene3D(raw);
+      if (!clean) throw new Error('Could not build a 3D model for that topic. Please try again.');
+      await mountLab3D(clean, () => generateLab3D(chosen));
+    } catch (err) {
+      stage3d.innerHTML = `<div class="s3d-error"><i class="bi bi-exclamation-triangle me-1"></i>${escapeHtml(err?.message || 'Could not generate 3D visualization.')}</div>`;
+    }
+  };
+  $$('[data-mlab-3d-preset]', host).forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const idx = Number(btn.dataset.mlab3dPreset) || 0;
+      const { CURATED_3D_PRESETS } = await import('./scene3d-spec.js');
+      const preset = CURATED_3D_PRESETS[idx] || CURATED_3D_PRESETS[0];
+      if (preset) await mountLab3D(preset);
+    });
+  });
+  $('[data-mlab-3d-go]', host)?.addEventListener('click', () => generateLab3D());
+  input3d?.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      generateLab3D();
     }
   });
 }
