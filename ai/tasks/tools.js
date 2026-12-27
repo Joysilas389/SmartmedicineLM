@@ -414,13 +414,19 @@ Shape: {"stem": "<vignette and question>", "options": [{"text": "...", "correct"
 /** Generates a compact, structured 3D WebGL biomedical scene spec for any abstract medical concept. */
 export function buildScene3DRequest(body = {}) {
   const concept = line(body.concept, 220);
+  const question = text(body.question, 1200);
   const context = text(body.context, 2600);
-  if (!concept && !context) return { error: 'Provide a concept or explanation to visualize in 3D.' };
+  if (!concept && !question && !context) return { error: 'Provide a concept or explanation to visualize in 3D.' };
   const exam = examOf(body.exam);
   const examLabel = EXAMS[exam]?.label || 'USMLE Step 1';
   return {
     system: `You are a medical 3D visualization engineer and master ${examLabel} educator.
-Turn the medical concept into a crystal-clear, medically accurate interactive 3D mechanism specification.
+Turn the EXACT medical concept/question asked by the learner into a crystal-clear, medically accurate interactive 3D mechanism specification.
+STRICT RELEVANCE & ACCURACY LOCK:
+- Model ONLY the exact disease, drug, pathway, or clinical question provided. NEVER substitute an unrelated example (such as Action Potential) unless that is what was asked.
+- Every structure label, particle species, phase explanation, high-yield pearl, and Exam Bottom Line MUST directly reflect the actual answer to the learner's question.
+- Never claim you lack knowledge of a standard medical concept; build the exact mechanistic 3D model accurately.
+
 Choose the best 3D layout across all 12 core medical disciplines:
 - "membrane": Neurology (action potentials, channels), Cardiovascular (cardiac myocyte, digoxin/CCBs), Renal (NKCC2, NCC, ENaC, AQP2), Endocrine (insulin RTK/GLUT4, thyroid, steroid), Pharmacology (GPCR Gs/Gi/Gq, ion-channel blockers), Gastroenterology (parietal H+/K+-ATPase, bile/brush-border transport), Biochemistry (ETC/ATP synthase)
 - "synapse": Immunology (APC/T-cell MHC-TCR-CD28/CTLA4-Ig, NK/ADCC, mast cell IgE), Psychiatry (5-HT/DA/NE synapses, SERT/DAT, SSRIs, antipsychotics, benzos/GABA-A), Neurology (NMJ/myasthenia, synaptic vesicles)
@@ -448,12 +454,13 @@ Shape:
     messages: [{
       role: 'user',
       content: [
-        concept ? `Concept to visualize in 3D: ${concept}` : '',
-        context ? `Explanation context:\n${context}` : '',
+        concept ? `Exact concept to visualize in 3D: ${concept}` : '',
+        question ? `Learner's exact question / vignette:\n${question}` : '',
+        context ? `Verified answer & mechanism to model:\n${context}` : '',
       ].filter(Boolean).join('\n\n'),
     }],
     maxTokens: 1700,
-    temperature: 0.35,
+    temperature: 0.3,
   };
 }
 

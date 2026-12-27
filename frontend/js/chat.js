@@ -948,7 +948,7 @@ async function runAssistant(chat, userMsg, images, pinned) {
   // A pasted exam question is not searched word by word: once the answer names the concept it tested,
   // that concept alone finds the page, which is highlighted and linked to the question in one step.
   const pastedQuestion = isPastedQuestion(userMsg.content);
-  const needRetrieval = s.knowledgeMode !== 'general' && scope.length > 0 && !pastedQuestion;
+  const needRetrieval = s.knowledgeMode !== 'general' && scope.length > 0 && (!pastedQuestion || s.knowledgeMode === 'library');
   // An independent second opinion runs alongside the lesson (no extra wait): it sees only the
   // question, so if it picks a different option, one of the two is wrong and the app says so.
   if (pastedQuestion && !images.length) pendingChecks.set(aiMsg.id, generateJson('answercheck', { question: userMsg.content, exam: s.exam || 'step1' }).catch(() => null));
@@ -2147,6 +2147,7 @@ async function onThreadClick(e) {
       const concept = msg.conceptName || msg.concept || currentChat()?.title || 'Medical mechanism';
       const raw = await generateJson('scene3d', {
         concept,
+        question: String(msg.studyFor || '').slice(0, 1200),
         context: String(msg.content || '').slice(0, 2400),
         exam: state.settings.exam || 'usmle1',
       });
