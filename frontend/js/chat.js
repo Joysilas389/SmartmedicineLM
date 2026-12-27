@@ -2118,6 +2118,16 @@ async function onThreadClick(e) {
       const [{ mountScene3D }, { normalizeScene3D }] = await Promise.all([import('./webgl3d.js'), import('./scene3d-spec.js')]);
       const clean = normalizeScene3D(specObj);
       if (!clean) throw new Error('Could not build a 3D model for this answer.');
+      // Keep at most 1 live WebGL context in the chat thread for smooth mobile performance.
+      for (const [otherId, otherInst] of [...mountedScenes3D.entries()]) {
+        if (otherId === msgId) continue;
+        otherInst.destroy?.();
+        mountedScenes3D.delete(otherId);
+        const otherBox = els.thread.querySelector(`.msg[data-id="${CSS.escape(otherId)}"] .msg-scene3d`);
+        if (otherBox && otherInst.spec?.title) {
+          otherBox.innerHTML = `<button type="button" class="s3d-saved-pill" data-action="visualize-3d"><i class="bi bi-box"></i> Open saved 3D model: <strong>${escapeHtml(otherInst.spec.title)}</strong></button>`;
+        }
+      }
       destroyScene3D(msgId);
       const inst = mountScene3D(box, clean, {
         onClose: () => {

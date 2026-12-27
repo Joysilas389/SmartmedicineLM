@@ -389,6 +389,8 @@ export function mountScene3D(container, rawSpec, opts = {}) {
   }
 
   let lastPhaseIdx = -1;
+  let lastStatesHtml = '';
+  let lastTraceT = -1;
   function syncUI() {
     const { idx, phase, open, inactivated } = phaseBlend(t);
     els.time.textContent = `Step ${idx + 1}/${spec.phases.length}`;
@@ -409,7 +411,7 @@ export function mountScene3D(container, rawSpec, opts = {}) {
       els.phases.querySelectorAll('.s3d-phase-btn').forEach((b, i) => b.classList.toggle('active', i === idx));
     }
     if (els.states) {
-      els.states.innerHTML = spec.structures
+      const nextStatesHtml = spec.structures
         .map((s) => {
           const inact = inactivated[s.id] > 0.5;
           const act = open[s.id] > 0.5;
@@ -418,6 +420,10 @@ export function mountScene3D(container, rawSpec, opts = {}) {
           return `<div class="s3d-state-row"><span>${escapeHtml(s.label)}</span><strong class="${cls}">${stateText}</strong></div>`;
         })
         .join('');
+      if (nextStatesHtml !== lastStatesHtml) {
+        lastStatesHtml = nextStatesHtml;
+        els.states.innerHTML = nextStatesHtml;
+      }
     }
   }
 
@@ -675,10 +681,21 @@ export function mountScene3D(container, rawSpec, opts = {}) {
     tctx.fill();
   }
 
-  function tick(now) {
-    if (destroyed) return;
+  function stopLoop() {
+    if (rafId) {
+      cancelAnimationFrame(rafId);
+      rafId = 0;
+    }
+  }
+  function startLoop() {
+    if (destroyed || rafId || !visible || document.hidden) return;
+    lastTs = performance.now();
     rafId = requestAnimationFrame(tick);
-    if (!visible) { lastTs = now; return; }
+  }
+
+  function tick(now) {
+    rafId = 0;
+    if (destroyed || !visible || document.hidden) return;
     const dt = Math.min(0.05, (now - lastTs) / 1000);
     lastTs = now;
     if (playing) {
@@ -687,34 +704,50 @@ export function mountScene3D(container, rawSpec, opts = {}) {
       syncUI();
     }
     renderFrame(dt);
-    drawTrace();
+    if (t !== lastTraceT) {
+      lastTraceT = t;
+      drawTrace();
+    }
+    rafId = requestAnimationFrame(tick);
   }
 
-  // Pause GPU loop automatically when scrolled off-screen (protects mobile battery & FPS)
+  // Stop GPU loop completely when scrolled off-screen or tab is hidden (0% idle CPU/battery)
   let io = null;
   if (typeof IntersectionObserver !== 'undefined') {
     io = new IntersectionObserver((entries) => {
       visible = entries.some((e) => e.isIntersecting);
+      if (visible) startLoop();
+      else stopLoop();
     }, { threshold: 0.05 });
     io.observe(root);
   }
+  const onVis = () => {
+    if (document.hidden) stopLoop();
+    else startLoop();
+  };
+  document.addEventListener('visibilitychange', onVis);
 
   // Re-render immediately on dark/light theme switch
   const mo = new MutationObserver(() => {
-    if (!destroyed && visible) { renderFrame(0); drawTrace(); }
+    if (!destroyed && visible) {
+      lastTraceT = -1;
+      renderFrame(0);
+      drawTrace();
+    }
   });
   mo.observe(document.documentElement, { attributes: true, attributeFilter: ['data-bs-theme'] });
 
   syncUI();
-  rafId = requestAnimationFrame(tick);
+  startLoop();
 
   return {
     spec,
     destroy() {
       destroyed = true;
-      cancelAnimationFrame(rafId);
+      stopLoop();
       io?.disconnect();
       mo.disconnect();
+      document.removeEventListener('visibilitychange', onVis);
       glCanvas.removeEventListener('pointerdown', onDown);
       glCanvas.removeEventListener('pointermove', onMove);
       glCanvas.removeEventListener('pointerup', onUp);
