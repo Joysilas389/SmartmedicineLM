@@ -695,6 +695,7 @@ export function scrollToMessage(msgId) {
 }
 
 const mountedScenes3D = new Map();
+const generatingScenes3D = new Set();
 function destroyScene3D(msgId) {
   const inst = mountedScenes3D.get(msgId);
   if (inst) {
@@ -705,6 +706,7 @@ function destroyScene3D(msgId) {
 function destroyAllScenes3D() {
   for (const inst of mountedScenes3D.values()) inst.destroy?.();
   mountedScenes3D.clear();
+  generatingScenes3D.clear();
 }
 
 export async function openChat(id, { focusMsgId = null } = {}) {
@@ -2103,6 +2105,7 @@ async function onThreadClick(e) {
     const box = node?.querySelector('.msg-scene3d');
     const msgId = node?.dataset.id;
     if (!node || !box || !msgId) return;
+    if (generatingScenes3D.has(msgId)) return;
     // Toggle off if already mounted
     if (mountedScenes3D.has(msgId)) {
       destroyScene3D(msgId);
@@ -2135,8 +2138,10 @@ async function onThreadClick(e) {
           box.innerHTML = `<button type="button" class="s3d-saved-pill" data-action="visualize-3d"><i class="bi bi-box"></i> Open saved 3D model: <strong>${escapeHtml(clean.title || 'Interactive 3D')}</strong></button>`;
         },
         onRegenerate: async () => {
+          if (generatingScenes3D.has(msgId)) return;
           destroyScene3D(msgId);
-          await generateFresh3D();
+          generatingScenes3D.add(msgId);
+          try { await generateFresh3D(); } finally { generatingScenes3D.delete(msgId); }
         },
       });
       mountedScenes3D.set(msgId, inst);
@@ -2158,11 +2163,14 @@ async function onThreadClick(e) {
       await db.put('messages', msg).catch(() => {});
       await mountSaved(clean);
     };
+    generatingScenes3D.add(msgId);
     try {
       if (msg.scene3d) await mountSaved(msg.scene3d);
       else await generateFresh3D();
     } catch (err) {
       box.innerHTML = `<div class="s3d-error" data-no-highlight><i class="bi bi-exclamation-triangle me-1"></i>${escapeHtml(err?.message || 'Could not generate 3D visualization.')}</div>`;
+    } finally {
+      generatingScenes3D.delete(msgId);
     }
   } else if (act.dataset.action === 'tutor-full') {
     if (state.streaming) return;

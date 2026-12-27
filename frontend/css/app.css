@@ -5466,7 +5466,13 @@ body.chat-focus .thread { padding-bottom: 80px; }
 .msg-scene3d { margin: 10px 0 6px; min-width: 0; max-width: 100%; }
 .mlab-3d-studio { margin: 12px 0 16px; padding: 10px; border-radius: 16px; border: 1px solid var(--sm-rule); background: var(--sm-panel); min-width: 0; max-width: 100%; }
 @media (min-width: 640px) { .mlab-3d-studio { padding: 14px; } }
+.mlab-3d-studio .mlab-gen-chips { flex-wrap: nowrap; overflow-x: auto; -webkit-overflow-scrolling: touch; scrollbar-width: thin; padding-bottom: 4px; }
+.mlab-3d-studio .mlab-gen-chip { flex: 0 0 auto; white-space: nowrap; }
+.mlab-3d-studio .mlab-gen-chip.active { border-color: var(--sm-hema); background: var(--sm-hema-soft); color: var(--sm-hema); font-weight: 700; }
+@media (min-width: 820px) { .mlab-3d-studio .mlab-gen-chips { flex-wrap: wrap; overflow-x: visible; } }
 .mlab-3d-stage:not(:empty) { margin-top: 10px; }
+body.s3d-fs-open { overflow: hidden; }
+.s3d-zoom-grp { display: inline-flex; align-items: center; gap: 4px; }
 .s3d-saved-pill { display: inline-flex; align-items: center; gap: 7px; padding: 7px 12px; border-radius: 99px; border: 1px solid var(--sm-rule); background: var(--sm-hema-soft); color: var(--sm-ink); font-size: .84rem; max-width: 100%; text-align: left; }
 .s3d-saved-pill:hover { border-color: var(--sm-hema); }
 .s3d-loading, .s3d-error { padding: 11px 14px; border-radius: 12px; font-size: .88rem; border: 1px solid var(--sm-rule); background: var(--sm-panel); display: flex; align-items: center; gap: 6px; }

@@ -2857,9 +2857,15 @@ export function renderMotionLab(host, opts = {}) {
     }
   });
 
-  // Wire Interactive 3D GPU Studio (4 offline presets + generative any-concept 3D)
+  // Wire Interactive 3D GPU Studio (12 offline presets + generative any-concept 3D)
   const stage3d = $('[data-mlab-3d-host]', host);
   const input3d = $('[data-mlab-3d-topic]', host);
+  const goBtn3d = $('[data-mlab-3d-go]', host);
+  const presetBtns3d = $$('[data-mlab-3d-preset]', host);
+  let generating3d = false;
+  const setActivePresetChip = (activeIdx) => {
+    presetBtns3d.forEach((b) => b.classList.toggle('active', Number(b.dataset.mlab3dPreset) === activeIdx));
+  };
   const mountLab3D = async (specObj, regenFn = null) => {
     if (!stage3d) return;
     if (lab3dInstance) { lab3dInstance.destroy?.(); lab3dInstance = null; }
@@ -2868,14 +2874,23 @@ export function renderMotionLab(host, opts = {}) {
       onClose: () => {
         if (lab3dInstance) { lab3dInstance.destroy?.(); lab3dInstance = null; }
         stage3d.innerHTML = '';
+        setActivePresetChip(-1);
       },
       onRegenerate: regenFn || undefined,
     });
     stage3d.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   };
   const generateLab3D = async (topic) => {
+    if (generating3d || !stage3d) return;
     const chosen = String(topic || input3d?.value || '').trim();
-    if (!chosen || !stage3d) return;
+    if (!chosen) {
+      input3d?.focus();
+      stage3d.innerHTML = `<div class="s3d-error"><i class="bi bi-info-circle me-1"></i>Type any medical concept above (e.g., <strong>Complement MAC</strong> or <strong>Dopamine D2 blockade</strong>), or tap one of the 12 instant presets.</div>`;
+      return;
+    }
+    generating3d = true;
+    setActivePresetChip(-1);
+    if (goBtn3d) goBtn3d.disabled = true;
     if (lab3dInstance) { lab3dInstance.destroy?.(); lab3dInstance = null; }
     stage3d.innerHTML = `<div class="s3d-loading"><span class="spinner-border spinner-border-sm me-2" role="status" aria-hidden="true"></span>Building interactive 3D GPU model for <strong>${escapeHtml(chosen)}</strong>…</div>`;
     try {
@@ -2886,17 +2901,22 @@ export function renderMotionLab(host, opts = {}) {
       await mountLab3D(clean, () => generateLab3D(chosen));
     } catch (err) {
       stage3d.innerHTML = `<div class="s3d-error"><i class="bi bi-exclamation-triangle me-1"></i>${escapeHtml(err?.message || 'Could not generate 3D visualization.')}</div>`;
+    } finally {
+      generating3d = false;
+      if (goBtn3d) goBtn3d.disabled = false;
     }
   };
-  $$('[data-mlab-3d-preset]', host).forEach((btn) => {
+  presetBtns3d.forEach((btn) => {
     btn.addEventListener('click', async () => {
+      if (generating3d) return;
       const idx = Number(btn.dataset.mlab3dPreset) || 0;
+      setActivePresetChip(idx);
       const { CURATED_3D_PRESETS } = await import('./scene3d-spec.js');
       const preset = CURATED_3D_PRESETS[idx] || CURATED_3D_PRESETS[0];
       if (preset) await mountLab3D(preset);
     });
   });
-  $('[data-mlab-3d-go]', host)?.addEventListener('click', () => generateLab3D());
+  goBtn3d?.addEventListener('click', () => generateLab3D());
   input3d?.addEventListener('keydown', (e) => {
     if (e.key === 'Enter') {
       e.preventDefault();
