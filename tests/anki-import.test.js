@@ -259,4 +259,9 @@ test('TOOL_TASKS.cardwhy builds a low-token first-principles WHY anchor request 
   assert.match(fc, /buildWhyBtn/);
   assert.match(fc, /deriveModeBtn/);
   assert.match(fc, /WHY — First-Principles Derivation/);
+  assert.match(fc, /openCardChatBtn/);
+  assert.match(fc, /onChatCreated/);
+  const chatJs = fs.readFileSync(new URL('../frontend/js/chat.js', import.meta.url), 'utf8');
+  assert.match(chatJs, /renderCardReturnBar/);
+  assert.match(chatJs, /onChatCreated/);
 });

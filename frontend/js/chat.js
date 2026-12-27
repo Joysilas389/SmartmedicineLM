@@ -709,9 +709,10 @@ function destroyAllScenes3D() {
   generatingScenes3D.clear();
 }
 
-export async function openChat(id, { focusMsgId = null } = {}) {
+export async function openChat(id, { focusMsgId = null, returnToCard = null } = {}) {
   if (state.streaming && state.currentChatId !== id) stop();
   destroyAllScenes3D();
+  renderCardReturnBar(returnToCard);
   const chat = state.chats.find((c) => c.id === id);
   if (!chat) {
     location.hash = '#/chat';
@@ -793,12 +794,13 @@ function renderCardReturnBar(returnToCard = null) {
 }
 
 /** Used by Learn, the viewer and the library to start a prompt programmatically. */
-export async function composeAndSend(text, { pinned = null, images = [], newChat = true, docIds = null, imageTask = null, imageKind = null, explainBack = false, booklet = null, bookletTurn = null, webMode = null, returnToCard = null } = {}) {
+export async function composeAndSend(text, { pinned = null, images = [], newChat = true, docIds = null, imageTask = null, imageKind = null, explainBack = false, booklet = null, bookletTurn = null, webMode = null, returnToCard = null, onChatCreated = null } = {}) {
   if (!newChat && state.currentChatId) location.hash = `#/chat/${state.currentChatId}`;
   else location.hash = '#/chat';
   await new Promise((r) => setTimeout(r, 0));
   if (newChat) startNewChat({ focus: false });
   renderCardReturnBar(returnToCard);
+  composer.onChatCreated = onChatCreated;
   composer.newBooklet = booklet;
   composer.bookletTurn = bookletTurn;
   if (docIds) state.pendingScope = docIds;
@@ -897,6 +899,9 @@ async function send() {
     renderChatList();
     updateTopbar();
   }
+  const onChatCreated = composer.onChatCreated;
+  composer.onChatCreated = null;
+  onChatCreated?.(chat.id);
 
   const images = composer.images.splice(0);
   const pinned = composer.pinned;

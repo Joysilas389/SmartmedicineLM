@@ -148,7 +148,7 @@ function findTreeNode(nodes, target) {
   return null;
 }
 
-/** Opens SmartMedicineLM Chat to teach this exact flashcard from first principles, with a 1-tap Back to Card bar. */
+/** Opens SmartMedicineLM Chat to teach this exact flashcard from first principles, linking the chat back to the card. */
 async function explainCardInChat(card) {
   if (!card) return;
   const returnToCard = {
@@ -162,7 +162,32 @@ async function explainCardInChat(card) {
   const { q, a } = displayQA(card);
   const { composeAndSend } = await import('./chat.js');
   const prompt = `Explain this flashcard from absolute zero so I truly understand the mechanism and high-yield exam tie-in:\n\nQuestion: ${q}\nAnswer: ${a}${card.deck ? `\nDeck: ${card.deck}` : ''}`;
-  composeAndSend(prompt, { newChat: true, returnToCard });
+  composeAndSend(prompt, {
+    newChat: true,
+    returnToCard,
+    onChatCreated: async (chatId) => {
+      if (!chatId) return;
+      card.chatId = chatId;
+      await db.put('flashcards', card).catch(() => {});
+    },
+  });
+}
+
+/** Reopens the saved Chat lesson linked to this flashcard (0 tokens) with the Back to card bar. */
+async function openCardChat(card) {
+  if (!card?.chatId) return;
+  const returnToCard = {
+    deckKey: session?.deckKey || null,
+    deck: session?.deck || card.deck || 'Flashcards',
+    cardId: card.id,
+  };
+  if (session?.deckKey) saveResumeCard(session.deckKey, card.id);
+  detachReviewKeys();
+  session = null;
+  location.hash = `#/chat/${card.chatId}`;
+  await new Promise((r) => setTimeout(r, 0));
+  const { openChat } = await import('./chat.js');
+  await openChat(card.chatId, { returnToCard });
 }
 
 /** Returns directly from Chat to the exact flashcard the learner was studying. */
@@ -513,7 +538,8 @@ function renderBrowseView(page, allCards, tree) {
                           <div class="card-read-ans">${formatCardFace(clean.a)}</div>
                           ${Array.isArray(c.tags) && c.tags.length ? `<div class="card-tags">${c.tags.slice(0, 6).map((t) => `<span class="card-tag">#${escapeHtml(t)}</span>`).join('')}</div>` : ''}
                           <div class="mt-2 d-flex gap-2 flex-wrap">
-                            <button type="button" class="btn btn-sm btn-outline-primary" data-explain-card="${c.id}"><i class="bi bi-stars me-1"></i>Explain with AI</button>
+                            ${c.chatId ? `<button type="button" class="btn btn-sm btn-primary" data-open-chat="${c.id}"><i class="bi bi-chat-left-text me-1"></i>Open saved chat</button>` : ''}
+                            <button type="button" class="btn btn-sm btn-outline-primary" data-explain-card="${c.id}"><i class="bi bi-stars me-1"></i>${c.chatId ? 'Ask again in Chat' : 'Teach me this card in Chat'}</button>
                           </div>
                         </div>`
                       : ''
@@ -568,6 +594,12 @@ function renderBrowseView(page, allCards, tree) {
       const id = row.dataset.toggleCard;
       expandedCardId = expandedCardId === id ? null : id;
       renderFlashcards();
+    }),
+  );
+  page.querySelectorAll('[data-open-chat]').forEach((b) =>
+    b.addEventListener('click', () => {
+      const card = allCards.find((c) => c.id === b.dataset.openChat);
+      openCardChat(card);
     }),
   );
   page.querySelectorAll('[data-explain-card]').forEach((b) =>
@@ -799,8 +831,9 @@ async function renderReview() {
                 <div class="mt-3 pt-2 border-top d-flex flex-column gap-2">
                   ${!hasWhy && (card.lapses || 0) >= 1 ? `<div class="anki-why-nudge"><i class="bi bi-exclamation-circle me-1"></i>Missed before — lock in the WHY so you can derive it instead of rote-memorizing.</div>` : ''}
                   <div class="anki-why-actions">
+                    ${card.chatId ? `<button type="button" class="btn btn-sm btn-primary" id="openCardChatBtn"><i class="bi bi-chat-left-text me-1"></i>Open saved chat</button>` : ''}
                     ${!hasWhy && !editingWhy ? `<button type="button" class="btn btn-sm btn-outline-warning" id="buildWhyBtn"><i class="bi bi-lightbulb me-1"></i>Lock in WHY (AI)</button><button type="button" class="btn btn-sm btn-light" id="editWhyBtn"><i class="bi bi-pencil me-1"></i>Write my WHY</button>` : ''}
-                    <button type="button" class="btn btn-sm btn-outline-primary" id="explainReviewCard"><i class="bi bi-stars me-1"></i>Teach me this card in Chat</button>
+                    <button type="button" class="btn btn-sm btn-outline-primary" id="explainReviewCard"><i class="bi bi-stars me-1"></i>${card.chatId ? 'Ask again in Chat' : 'Teach me this card in Chat'}</button>
                   </div>
                 </div>
               </div>`
@@ -937,6 +970,7 @@ async function renderReview() {
     viewMode = 'browse';
     renderFlashcards();
   });
+  $('#openCardChatBtn')?.addEventListener('click', () => openCardChat(card));
   $('#explainReviewCard')?.addEventListener('click', () => explainCardInChat(card));
   $('#readAloud')?.addEventListener('click', () => {
     saveSettings({ readAloud: !state.settings.readAloud });
