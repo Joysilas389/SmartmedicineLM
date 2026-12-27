@@ -421,12 +421,12 @@ export function buildScene3DRequest(body = {}) {
   return {
     system: `You are a medical 3D visualization engineer and master ${examLabel} educator.
 Turn the medical concept into a crystal-clear, medically accurate interactive 3D mechanism specification.
-Choose the best 3D layout:
-- "membrane": ion channels, pumps, transporters, ETC, GPCRs, diuretics, action potentials
-- "synapse": cell-to-cell docking (APC/T-cell MHC-TCR-CD28, NMJ, leukocyte adhesion, receptor-ligand)
-- "vessel": blood flow, thrombosis, atherosclerosis, Starling forces, nephron lumen, airway bronchospasm
-- "molecular": enzymes/inhibitors, DNA/RNA helix, ribosomes/antibiotics, coagulation cascade, complement MAC
-- "organelle": intracellular trafficking, lysosome/phagosome, mitochondrial/glomerular cross-section
+Choose the best 3D layout across all 12 core medical disciplines:
+- "membrane": Neurology (action potentials, channels), Cardiovascular (cardiac myocyte, digoxin/CCBs), Renal (NKCC2, NCC, ENaC, AQP2), Endocrine (insulin RTK/GLUT4, thyroid, steroid), Pharmacology (GPCR Gs/Gi/Gq, ion-channel blockers), Gastroenterology (parietal H+/K+-ATPase, bile/brush-border transport), Biochemistry (ETC/ATP synthase)
+- "synapse": Immunology (APC/T-cell MHC-TCR-CD28/CTLA4-Ig, NK/ADCC, mast cell IgE), Psychiatry (5-HT/DA/NE synapses, SERT/DAT, SSRIs, antipsychotics, benzos/GABA-A), Neurology (NMJ/myasthenia, synaptic vesicles)
+- "vessel": Pathology (atherosclerosis, plaque rupture, arterial/venous thrombosis, Virchow triad, vasculitis), Pathophysiology (Starling forces/edema, shock, portal hypertension, V/Q shunt, pulmonary embolism)
+- "molecular": Microbiology (beta-lactams/PBP/beta-lactamase, ribosomes/macrolides/aminoglycosides, viral entry/reverse transcriptase), Biochemistry (enzyme kinetics/competitive vs noncompetitive inhibition, DNA/RNA helix, glycolysis/urea cycle), Immunology (complement MAC pore)
+- "organelle": Pathology/Cell biology (lysosomal storage, phagolysosome/CGD, mitochondrial apoptosis, glomerular basement membrane)
 
 Rules:
 - Use 2 to 5 distinct 3D structures with non-overlapping x coordinates in [-2.1, 2.1] (spaced by at least 1.0). For "synapse", place top-cell structures at y=0.42 and bottom-cell structures at y=-0.42.

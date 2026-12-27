@@ -2580,20 +2580,30 @@ export function renderMotionLab(host, opts = {}) {
       <!-- Interactive GPU WebGL 3D Studio (Instant Offline Presets + Generative Any-Concept 3D) -->
       <section class="mlab-3d-studio" aria-label="Interactive 3D GPU Medical Visualization Studio">
         <div class="mlab-gen-head">
-          <span class="mlab-gen-eyebrow"><i class="bi bi-box"></i> Interactive 3D GPU Studio · Drag to Spin · Any USMLE Concept</span>
-          <p class="mlab-gen-sub">Launch an instant 60 fps WebGL 3D model below, or type ANY abstract mechanism (channels, synapses, nephron, enzymes, DNA, drugs) to generate a custom interactive 3D walkthrough.</p>
+          <span class="mlab-gen-eyebrow"><i class="bi bi-box"></i> Interactive 3D GPU Studio · All 12 Core Disciplines · Drag to Spin</span>
+          <p class="mlab-gen-sub">Launch any of the 12 instant offline 60 fps WebGL 3D models below (0 wait, 0 tokens), or type ANY abstract medical concept to generate a custom interactive 3D walkthrough.</p>
         </div>
         <div class="mlab-gen-row">
-          <input type="text" class="form-control form-control-sm mlab-gen-input" data-mlab-3d-topic placeholder="Type ANY concept to visualize in 3D (e.g., Complement MAC pore, Neuromuscular junction, Beta-lactamase)…" aria-label="Type any concept to visualize in 3D">
+          <input type="text" class="form-control form-control-sm mlab-gen-input" data-mlab-3d-topic placeholder="Type ANY concept across all 12 subjects (e.g., Dopamine D2 blockade, Complement MAC, Nephrotic syndrome)…" aria-label="Type any concept to visualize in 3D">
           <button type="button" class="btn btn-primary btn-sm mlab-gen-btn" data-mlab-3d-go>
             <i class="bi bi-box me-1"></i>Generate 3D
           </button>
         </div>
-        <div class="mlab-gen-chips" role="group" aria-label="Instant offline 3D presets">
-          <button type="button" class="mlab-gen-chip" data-mlab-3d-preset="0"><i class="bi bi-lightning-charge-fill"></i><span>3D Action Potential</span></button>
-          <button type="button" class="mlab-gen-chip" data-mlab-3d-preset="1"><i class="bi bi-shield-check"></i><span>3D T-Cell &amp; CTLA4-Ig</span></button>
-          <button type="button" class="mlab-gen-chip" data-mlab-3d-preset="2"><i class="bi bi-droplet-half"></i><span>3D Furosemide &amp; NKCC2</span></button>
-          <button type="button" class="mlab-gen-chip" data-mlab-3d-preset="3"><i class="bi bi-fire"></i><span>3D ETC &amp; Cyanide</span></button>
+        <div class="mlab-gen-chips" role="group" aria-label="Instant offline 3D presets across 12 disciplines">
+          ${[
+            [0, 'bi-lightning-charge-fill', 'Neurology · Action Potential'],
+            [1, 'bi-shield-check', 'Immunology · T-Cell & CTLA4-Ig'],
+            [2, 'bi-droplet-half', 'Renal · Furosemide & NKCC2'],
+            [3, 'bi-fire', 'Biochemistry · ETC & Cyanide'],
+            [4, 'bi-heart-pulse', 'Cardiovascular · Cardiac Ca²⁺ & Digoxin'],
+            [5, 'bi-activity', 'Endocrine · Insulin RTK & GLUT4'],
+            [6, 'bi-bug', 'Microbiology · Beta-Lactam & Clavulanate'],
+            [7, 'bi-capsule', 'Pharmacology · β₁ GPCR & Beta-Blocker'],
+            [8, 'bi-diagram-2', 'Psychiatry · 5-HT Synapse & SSRI'],
+            [9, 'bi-exclamation-diamond', 'Pathology · Plaque Rupture & Clot'],
+            [10, 'bi-water', 'Pathophysiology · Starling Forces & Edema'],
+            [11, 'bi-bandaid', 'GI · Parietal H⁺/K⁺ Pump & PPI'],
+          ].map(([idx, icon, label]) => `<button type="button" class="mlab-gen-chip" data-mlab-3d-preset="${idx}"><i class="bi ${icon}"></i><span>${label}</span></button>`).join('')}
         </div>
         <div class="mlab-3d-stage" data-mlab-3d-host></div>
       </section>
