@@ -411,4 +411,51 @@ Shape: {"stem": "<vignette and question>", "options": [{"text": "...", "correct"
   };
 }
 
-export const TOOL_TASKS = { examq: buildExamQuestionRequest, answercheck: buildAnswerCheckRequest, bookpick: buildBookPickRequest, pairs: buildPairsRequest, sim: buildSimRequest, dialogue: buildDialogueRequest, ecg: buildEcgRequest, physio: buildPhysioRequest, calc: buildCalcRequest, mech: buildMechRequest, diagnostics: buildDiagnosticsRequest, detective: buildDetectiveRequest, visual: buildVisualRequest };
+/** Generates a compact, structured 3D WebGL biomedical scene spec for any abstract medical concept. */
+export function buildScene3DRequest(body = {}) {
+  const concept = line(body.concept, 220);
+  const context = text(body.context, 2600);
+  if (!concept && !context) return { error: 'Provide a concept or explanation to visualize in 3D.' };
+  const exam = examOf(body.exam);
+  const examLabel = EXAMS[exam]?.label || 'USMLE Step 1';
+  return {
+    system: `You are a medical 3D visualization engineer and master ${examLabel} educator.
+Turn the medical concept into a crystal-clear, medically accurate interactive 3D mechanism specification.
+Choose the best 3D layout:
+- "membrane": ion channels, pumps, transporters, ETC, GPCRs, diuretics, action potentials
+- "synapse": cell-to-cell docking (APC/T-cell MHC-TCR-CD28, NMJ, leukocyte adhesion, receptor-ligand)
+- "vessel": blood flow, thrombosis, atherosclerosis, Starling forces, nephron lumen, airway bronchospasm
+- "molecular": enzymes/inhibitors, DNA/RNA helix, ribosomes/antibiotics, coagulation cascade, complement MAC
+- "organelle": intracellular trafficking, lysosome/phagosome, mitochondrial/glomerular cross-section
+
+Rules:
+- Use 2 to 5 distinct 3D structures with non-overlapping x coordinates in [-2.1, 2.1] (spaced by at least 1.0). For "synapse", place top-cell structures at y=0.42 and bottom-cell structures at y=-0.42.
+- Use 2 to 4 animated particle species (ions, drugs, cytokines, O2, ATP, antibodies, cells) with distinct colors from: amber, cyan, emerald, rose, violet, blue, gold, coral.
+- Write 4 chronological phases telling the story from zero in plain English first, then linking the medical terminology, drug/pathology mechanism, and a 1-sentence Exam Bottom Line.
+- Include a "curve" object (with 5-8 [t, y] points where t runs 0..1) whenever a quantitative physiological readout helps (voltage, ATP %, IL-2 %, flow, pressure, enzyme rate); otherwise omit or set curve to null.
+${JSON_ONLY}
+Shape:
+{
+  "title": "<short title>",
+  "subject": "<medical discipline>",
+  "layout": "membrane|synapse|vessel|molecular|organelle",
+  "compartments": {"top": "<UPPER LABEL>", "bottom": "<LOWER LABEL>"},
+  "structures": [{"id": "s1", "label": "<short label>", "kind": "channel|pump|receptor|enzyme|cell|helix|plaque|antibody|blocker|gate", "x": -1.3, "y": 0, "z": 0, "color": "amber", "hasInactivationGate": false}],
+  "particles": [{"id": "p1", "label": "<short label>", "color": "amber", "count": 16, "home": "top|bottom|left|right|center", "size": 0.1}],
+  "phases": [{"name": "1. <short>", "title": "<step heading>", "explain": "<2-3 plain-English sentences>", "highYield": "<1-2 ${examLabel} high-yield drug/trap sentences>", "bottomLine": "<1 crisp exam takeaway>", "metric": "<short live readout>", "open": {"s1": 0.1}, "inactivated": {"s1": 0}, "flows": [{"particle": "p1", "through": "s1", "dir": "down|up|left|right|orbit", "rate": 1.3}]}],
+  "curve": {"label": "<metric name>", "unit": "<unit>", "min": 0, "max": 100, "refs": [{"y": 50, "label": "50", "accent": true}], "points": [[0, 10], [0.5, 90], [1, 20]]}
+}`,
+    messages: [{
+      role: 'user',
+      content: [
+        concept ? `Concept to visualize in 3D: ${concept}` : '',
+        context ? `Explanation context:\n${context}` : '',
+      ].filter(Boolean).join('\n\n'),
+    }],
+    maxTokens: 1700,
+    temperature: 0.35,
+  };
+}
+
+export const TOOL_TASKS = { scene3d: buildScene3DRequest, examq: buildExamQuestionRequest, answercheck: buildAnswerCheckRequest, bookpick: buildBookPickRequest, pairs: buildPairsRequest, sim: buildSimRequest, dialogue: buildDialogueRequest, ecg: buildEcgRequest, physio: buildPhysioRequest, calc: buildCalcRequest, mech: buildMechRequest, diagnostics: buildDiagnosticsRequest, detective: buildDetectiveRequest, visual: buildVisualRequest };
+

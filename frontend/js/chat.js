@@ -694,8 +694,22 @@ export function scrollToMessage(msgId) {
   return true;
 }
 
+const mountedScenes3D = new Map();
+function destroyScene3D(msgId) {
+  const inst = mountedScenes3D.get(msgId);
+  if (inst) {
+    inst.destroy?.();
+    mountedScenes3D.delete(msgId);
+  }
+}
+function destroyAllScenes3D() {
+  for (const inst of mountedScenes3D.values()) inst.destroy?.();
+  mountedScenes3D.clear();
+}
+
 export async function openChat(id, { focusMsgId = null } = {}) {
   if (state.streaming && state.currentChatId !== id) stop();
+  destroyAllScenes3D();
   const chat = state.chats.find((c) => c.id === id);
   if (!chat) {
     location.hash = '#/chat';
@@ -731,6 +745,7 @@ export async function openChat(id, { focusMsgId = null } = {}) {
 
 export function startNewChat({ focus = true } = {}) {
   if (state.streaming) stop();
+  destroyAllScenes3D();
   state.currentChatId = null;
   state.pendingScope = null;
   composer.pinned = null;
@@ -1505,9 +1520,11 @@ async function appendMessage(m, { streaming = false } = {}) {
       <div class="msg-booklet"></div>
       <div class="msg-check"></div>
       <div class="msg-prove"></div>
+      <div class="msg-scene3d"></div>
       <div class="msg-understood"></div>
       <div class="msg-tutor"></div>
       <div class="msg-actions">
+        <button class="msg-act" data-action="visualize-3d" title="Generate an interactive GPU 3D visual model of this concept"><i class="bi bi-box"></i><span>Visualize in 3D</span></button>
         <button class="msg-act" data-action="prove-it" title="30-second twist question to lock this concept in"><i class="bi bi-lightning-charge"></i><span>Prove it</span></button>
         <button class="msg-act" data-action="reexplain" title="Explain this differently"><i class="bi bi-arrow-repeat"></i><span>Explain differently</span></button>
         <button class="msg-act" data-action="explainback" title="Explain it back in your own words and get graded"><i class="bi bi-chat-square-quote"></i><span>Explain it back</span></button>
@@ -1543,6 +1560,10 @@ async function appendMessage(m, { streaming = false } = {}) {
       renderUnderstood(el, m);
       renderTutorExtras(el, m);
       renderCost(el, m);
+      if (m.scene3d) {
+        const s3box = el.querySelector('.msg-scene3d');
+        if (s3box) s3box.innerHTML = `<button type="button" class="s3d-saved-pill" data-action="visualize-3d"><i class="bi bi-box"></i> Open saved 3D model: <strong>${escapeHtml(m.scene3d.title || 'Interactive 3D')}</strong></button>`;
+      }
       if (m.role === 'assistant' && !m.error) {
         if (m.cardsAdded) el.querySelectorAll('.fc-deck, .recall-box').forEach((d) => markDeckAdded(d));
         enableHighlighting(body, `msg:${m.id}`);
@@ -2070,12 +2091,68 @@ async function onThreadClick(e) {
     if (aiId) await db.del('messages', aiId).catch(() => {});
     if (userId) await db.del('messages', userId).catch(() => {});
     const chatId = aiMsg?.chatId || state.currentChatId;
+    if (aiId) destroyScene3D(aiId);
     removeQuestion({ chatId, userId, aiId, n: aiMsg?.tutorN });
     node.remove();
     userNode?.remove();
     if (chatId) chatTextCache.delete(chatId);
     if (!els.thread.querySelector('.msg')) els.empty.hidden = false;
     toast('Question & answer deleted.');
+  } else if (act.dataset.action === 'visualize-3d') {
+    const node = act.closest('.msg');
+    const box = node?.querySelector('.msg-scene3d');
+    const msgId = node?.dataset.id;
+    if (!node || !box || !msgId) return;
+    // Toggle off if already mounted
+    if (mountedScenes3D.has(msgId)) {
+      destroyScene3D(msgId);
+      const saved = await db.get('messages', msgId).catch(() => null);
+      box.innerHTML = saved?.scene3d
+        ? `<button type="button" class="s3d-saved-pill" data-action="visualize-3d"><i class="bi bi-box"></i> Open saved 3D model: <strong>${escapeHtml(saved.scene3d.title || 'Interactive 3D')}</strong></button>`
+        : '';
+      return;
+    }
+    const msg = await db.get('messages', msgId).catch(() => null);
+    if (!msg?.content) return;
+    const mountSaved = async (specObj) => {
+      const [{ mountScene3D }, { normalizeScene3D }] = await Promise.all([import('./webgl3d.js'), import('./scene3d-spec.js')]);
+      const clean = normalizeScene3D(specObj);
+      if (!clean) throw new Error('Could not build a 3D model for this answer.');
+      destroyScene3D(msgId);
+      const inst = mountScene3D(box, clean, {
+        onClose: () => {
+          destroyScene3D(msgId);
+          box.innerHTML = `<button type="button" class="s3d-saved-pill" data-action="visualize-3d"><i class="bi bi-box"></i> Open saved 3D model: <strong>${escapeHtml(clean.title || 'Interactive 3D')}</strong></button>`;
+        },
+        onRegenerate: async () => {
+          destroyScene3D(msgId);
+          await generateFresh3D();
+        },
+      });
+      mountedScenes3D.set(msgId, inst);
+      box.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    };
+    const generateFresh3D = async () => {
+      box.innerHTML = `<div class="s3d-loading" data-no-highlight><span class="spinner-border spinner-border-sm me-2" role="status" aria-hidden="true"></span>Building interactive GPU 3D model…</div>`;
+      const concept = msg.conceptName || msg.concept || currentChat()?.title || 'Medical mechanism';
+      const raw = await generateJson('scene3d', {
+        concept,
+        context: String(msg.content || '').slice(0, 2400),
+        exam: state.settings.exam || 'usmle1',
+      });
+      const { normalizeScene3D } = await import('./scene3d-spec.js');
+      const clean = normalizeScene3D(raw);
+      if (!clean) throw new Error('AI returned an incomplete 3D scene. Please try again.');
+      msg.scene3d = clean;
+      await db.put('messages', msg).catch(() => {});
+      await mountSaved(clean);
+    };
+    try {
+      if (msg.scene3d) await mountSaved(msg.scene3d);
+      else await generateFresh3D();
+    } catch (err) {
+      box.innerHTML = `<div class="s3d-error" data-no-highlight><i class="bi bi-exclamation-triangle me-1"></i>${escapeHtml(err?.message || 'Could not generate 3D visualization.')}</div>`;
+    }
   } else if (act.dataset.action === 'tutor-full') {
     if (state.streaming) return;
     composeAndSend('Give me the full lesson for this question: the complete step-by-step mechanism from zero, the high-yield contrasts and the treatment, in plain language.', { newChat: false });
