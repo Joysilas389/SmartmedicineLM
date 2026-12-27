@@ -150,6 +150,92 @@ export function groupCards(cards, now = Date.now()) {
   for (const e of byDeck.values()) {
     if (e.category === 'anki') out.anki.push(e);
   }
-  out.anki.sort((a, b) => a.deck.localeCompare(b.deck));
+  out.anki.sort((a, b) => a.deck.localeCompare(b.deck, undefined, { numeric: true, sensitivity: 'base' }));
   return out;
+}
+
+/** Classifies a due card into Anki's 3 counters: 'new' (blue), 'learn' (red), 'review' (green), or 'later'. */
+export function cardBucket(c, now = Date.now()) {
+  if (!c) return 'later';
+  if ((c.due || 0) > now) return 'later';
+  if (c.state === 'learning' || c.state === 'relearning' || ((c.lapses || 0) > 0 && (c.interval || 0) < 1)) return 'learn';
+  if (!c.reps || c.state === 'new') return 'new';
+  return 'review';
+}
+
+const NAT_SORT = (a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' });
+
+/**
+ * Builds an AnkiDroid-style collapsible deck tree from flat flashcards.
+ *  - Imported Anki decks split on `::` (e.g. `SBA::UWorld::2026::Block 1`) with natural numeric sorting.
+ *  - SmartMedicineLM decks nest neatly under `Foundational & basic science` and `Clinical specialties`.
+ *  - Every parent node aggregates recursive `total`, `due`, `newCount`, `learnCount`, `reviewCount`, and `cards`.
+ */
+export function buildDeckTree(cards, now = Date.now()) {
+  const rootMap = new Map();
+
+  const ensureNode = (map, key, name, fullPath, category) => {
+    let node = map.get(key);
+    if (!node) {
+      node = {
+        key,
+        name,
+        fullPath,
+        category,
+        cards: [],
+        childrenMap: new Map(),
+        children: [],
+        total: 0,
+        due: 0,
+        newCount: 0,
+        learnCount: 0,
+        reviewCount: 0,
+      };
+      map.set(key, node);
+    }
+    return node;
+  };
+
+  for (const c of cards) {
+    const deck = normaliseDeck(c.deck || 'General principles', c);
+    const cat = c.category || (c.source === 'anki' ? 'anki' : deckCategory(deck));
+    const bucket = cardBucket(c, now);
+    const segments =
+      cat === 'anki'
+        ? deck.split('::').map((s) => s.trim()).filter(Boolean)
+        : [CATEGORIES[cat]?.label || 'Decks', deck];
+    if (!segments.length) segments.push('Anki Deck');
+
+    let curMap = rootMap;
+    let prefix = '';
+    for (let i = 0; i < segments.length; i++) {
+      const seg = segments[i];
+      prefix = i === 0 ? `${cat}::${seg}` : `${prefix}::${seg}`;
+      const fullPath = cat === 'anki' ? segments.slice(0, i + 1).join('::') : i === 0 ? CATEGORIES[cat].label : deck;
+      const node = ensureNode(curMap, prefix, seg, fullPath, cat);
+      node.cards.push(c);
+      node.total++;
+      if (bucket !== 'later') node.due++;
+      if (bucket === 'new') node.newCount++;
+      else if (bucket === 'learn') node.learnCount++;
+      else if (bucket === 'review') node.reviewCount++;
+      curMap = node.childrenMap;
+    }
+  }
+
+  const finalize = (map) => {
+    const arr = [...map.values()];
+    for (const n of arr) {
+      n.children = finalize(n.childrenMap);
+      delete n.childrenMap;
+    }
+    arr.sort((a, b) => {
+      // Keep imported Anki roots first, then Basic, then Clinical; natural numeric sort within each
+      const rank = (x) => (x.category === 'anki' ? 0 : x.category === 'basic' ? 1 : 2);
+      return rank(a) - rank(b) || NAT_SORT(a, b);
+    });
+    return arr;
+  };
+
+  return finalize(rootMap);
 }
