@@ -36,33 +36,61 @@ function detachReviewKeys() {
 }
 
 const RAW_CLOZE_RE = /\{\{c(\d+)::([\s\S]*?)(?:::([\s\S]*?))?\}\}/g;
+const PURE_ID_RE = /^\s*(?:\d{6,}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\s*$/i;
+
+function renderRawClozeText(rawText) {
+  const revealed = [];
+  let firstNum = null;
+  RAW_CLOZE_RE.lastIndex = 0;
+  const front = rawText.replace(RAW_CLOZE_RE, (_, numStr, ans, hint) => {
+    const n = Number(numStr);
+    if (firstNum === null) firstNum = n;
+    if (n === firstNum) {
+      if (ans?.trim()) revealed.push(ans.trim());
+      return hint?.trim() ? `[${hint.trim()}]` : '[...]';
+    }
+    return ans || '';
+  });
+  return { front, revealed };
+}
 
 /**
  * Cleans up any legacy already-imported Anki cards that still contain raw `{{c1::...}}`
- * markup or a leading numeric Note ID (e.g. `1401319221991`) at render time.
+ * markup or a numeric Note ID (e.g. `1403978462132`) in either Q or A at render time.
  */
 function displayQA(card) {
-  let q = String(card?.q || '');
-  let a = String(card?.a || '').replace(/^\s*\d{7,}\s*\n+/, '').trim();
+  let q = String(card?.q || '').trim();
+  let a = String(card?.a || '').replace(/^\s*\d{6,}\s*\n+/, '').trim();
+
+  // Case 1: legacy ord=0 JAnki card where q is the numeric Note ID and a starts with the Cloze sentence + optional Extra
+  RAW_CLOZE_RE.lastIndex = 0;
+  if (PURE_ID_RE.test(q) && RAW_CLOZE_RE.test(a)) {
+    const parts = a.split(/\n{2,}/);
+    const clozePart = parts.shift() || a;
+    const extraPart = parts.join('\n\n').trim();
+    const { front, revealed } = renderRawClozeText(clozePart);
+    q = front;
+    const ansHead = revealed.join(' · ');
+    a = [ansHead, extraPart].filter(Boolean).join('\n\n') || clozePart.replace(RAW_CLOZE_RE, (_, _n, ans) => ans || '');
+    return { q, a };
+  }
+
+  // Case 2: legacy ord=1 card where q holds raw {{c1::...}} Cloze markup
   RAW_CLOZE_RE.lastIndex = 0;
   if (RAW_CLOZE_RE.test(q)) {
-    RAW_CLOZE_RE.lastIndex = 0;
-    const revealed = [];
-    // Pick the first cloze number present (usually c1) to blank on front
-    let firstNum = null;
-    q = q.replace(RAW_CLOZE_RE, (_, numStr, ans, hint) => {
-      const n = Number(numStr);
-      if (firstNum === null) firstNum = n;
-      if (n === firstNum) {
-        if (ans?.trim()) revealed.push(ans.trim());
-        return hint?.trim() ? `[${hint.trim()}]` : '[...]';
-      }
-      return ans || '';
-    });
+    const { front, revealed } = renderRawClozeText(q);
+    q = front;
     if (revealed.length) {
       const ansHead = revealed.join(' · ');
       a = a && !a.toLowerCase().includes(ansHead.toLowerCase()) ? `${ansHead}\n\n${a}` : (a || ansHead);
     }
+  }
+
+  // Case 3: strip any stray {{cN::...}} wrappers left inside the answer text
+  RAW_CLOZE_RE.lastIndex = 0;
+  if (RAW_CLOZE_RE.test(a)) {
+    RAW_CLOZE_RE.lastIndex = 0;
+    a = a.replace(RAW_CLOZE_RE, (_, _n, ans) => ans || '');
   }
   return { q, a };
 }
