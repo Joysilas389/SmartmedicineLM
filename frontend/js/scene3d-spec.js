@@ -32,9 +32,22 @@ export const SCENE3D_HEX = {
   coral:   '#f97316',
 };
 
+const COLOR_ALIASES = {
+  red: 'rose', crimson: 'rose', pink: 'rose', magenta: 'rose',
+  purple: 'violet', indigo: 'violet', lavender: 'violet',
+  green: 'emerald', lime: 'emerald', mint: 'emerald',
+  orange: 'coral', yellow: 'gold', gray: 'slate', grey: 'slate',
+  aqua: 'cyan', sky: 'cyan', navy: 'blue',
+};
+
+function canonicalColor(color) {
+  const key = String(color || '').trim().toLowerCase();
+  return COLOR_ALIASES[key] || key;
+}
+
 /** Converts a palette name or #rrggbb hex string into normalized [r, g, b] in 0..1. */
 export function resolveColorRgb(color, fallback = 'blue') {
-  const key = String(color || '').trim().toLowerCase();
+  const key = canonicalColor(color);
   if (SCENE3D_PALETTE[key]) return SCENE3D_PALETTE[key];
   const m = key.match(/^#?([0-9a-f]{6})$/i);
   if (m) {
@@ -46,10 +59,31 @@ export function resolveColorRgb(color, fallback = 'blue') {
 
 /** Converts a palette name or #rrggbb hex string into a CSS hex color. */
 export function resolveColorHex(color, fallback = 'blue') {
-  const key = String(color || '').trim().toLowerCase();
+  const key = canonicalColor(color);
   if (SCENE3D_HEX[key]) return SCENE3D_HEX[key];
   if (/^#[0-9a-f]{6}$/i.test(key)) return key;
   return SCENE3D_HEX[fallback] || '#3b82f6';
+}
+
+function resolveLayout(rawLayout) {
+  const s = String(rawLayout || '').trim().toLowerCase();
+  if (SCENE3D_LAYOUTS.includes(s)) return s;
+  if (/vessel|capillar|arter|vein|blood|tubule|lumen|airway|bronch|vascular/.test(s)) return 'vessel';
+  if (/synap|junction|nmj|cleft|apc|dock/.test(s)) return 'synapse';
+  if (/molecul|enzyme|dna|rna|helix|ribosom|protein|complement|antibiotic/.test(s)) return 'molecular';
+  if (/organell|mitochond|lysosom|nucle|glomerul|cell/.test(s)) return 'organelle';
+  return 'membrane';
+}
+
+function resolveFlowDir(rawDir) {
+  const s = String(rawDir || '').trim().toLowerCase();
+  if (['down', 'up', 'left', 'right', 'orbit', 'dock'].includes(s)) return s;
+  if (/out|efflux|export|secret|releas|upward|exit/.test(s)) return 'up';
+  if (/in|influx|import|uptak|entr|downward|absorp/.test(s)) return 'down';
+  if (/forward|flow|downstream/.test(s)) return 'right';
+  if (/back|reverse|upstream/.test(s)) return 'left';
+  if (/bind|attach|circle|around/.test(s)) return 'orbit';
+  return 'down';
 }
 
 const clamp = (v, lo, hi, def = 0) => {
@@ -86,9 +120,7 @@ export function normalizeScene3D(raw) {
   if (!raw || typeof raw !== 'object') return null;
   const title = cleanStr(raw.title || raw.concept || 'Interactive 3D Mechanism', 96);
   const subject = cleanStr(raw.subject || 'Medical Physiology', 48);
-  const layout = SCENE3D_LAYOUTS.includes(String(raw.layout || '').toLowerCase())
-    ? String(raw.layout).toLowerCase()
-    : 'membrane';
+  const layout = resolveLayout(raw.layout);
 
   const compartments = {
     top: cleanStr(raw.compartments?.top || (layout === 'vessel' ? 'VESSEL LUMEN (Blood flow →)' : layout === 'synapse' ? 'CELL A / PRESYNAPTIC' : 'EXTRACELLULAR SPACE'), 64),
@@ -117,6 +149,24 @@ export function normalizeScene3D(raw) {
     });
 
   if (!structures.length) return null;
+
+  // Automatic 3D de-overlap: if the AI places two structures on the same (x, y) spot, spread them evenly.
+  let hasOverlap = false;
+  for (let i = 0; i < structures.length && !hasOverlap; i++) {
+    for (let j = i + 1; j < structures.length; j++) {
+      if (Math.hypot(structures[i].x - structures[j].x, structures[i].y - structures[j].y) < 0.68) {
+        hasOverlap = true;
+        break;
+      }
+    }
+  }
+  if (hasOverlap && structures.length > 1) {
+    const span = Math.min(3.4, (structures.length - 1) * 1.25);
+    structures.forEach((s, idx) => {
+      s.x = Number((-span / 2 + (span * idx) / (structures.length - 1)).toFixed(2));
+    });
+  }
+
   const structIds = new Set(structures.map((s) => s.id));
 
   const rawParticles = Array.isArray(raw.particles) ? raw.particles.slice(0, 5) : [];
@@ -140,7 +190,6 @@ export function normalizeScene3D(raw) {
 
   const rawPhases = Array.isArray(raw.phases) ? raw.phases.slice(0, 6) : [];
   if (rawPhases.length < 2) return null;
-  const dirs = ['down', 'up', 'left', 'right', 'orbit', 'dock'];
   const phases = rawPhases.map((ph, idx) => {
     const open = {};
     const inactivated = {};
@@ -154,7 +203,7 @@ export function normalizeScene3D(raw) {
       .map((f) => ({
         particle: String(f.particle),
         through: f.through ? String(f.through) : structures[0].id,
-        dir: dirs.includes(String(f.dir || '').toLowerCase()) ? String(f.dir).toLowerCase() : 'down',
+        dir: resolveFlowDir(f.dir),
         rate: clamp(f.rate, 0, 2.2, 1.0),
       }));
     return {
