@@ -263,9 +263,13 @@ function summarizeDecks(cards) {
     .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
 }
 
+const NUMERIC_ID_RE = /^\s*(?:\d{6,}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\s*$/i;
+const isIdField = (raw) => NUMERIC_ID_RE.test(cleanAnkiHtml(raw));
+
 /**
  * Extracts cards & subdecks from an already-opened sql.js `Database` instance.
- * Supports both classic Anki 2.0/2.1 (`col.decks` JSON) and Anki 2.1.50+ (`decks` table).
+ * Supports both classic Anki 2.0/2.1 (`col.decks` JSON) and Anki 2.1.50+ (`decks` table),
+ * plus note types (like JAnki/AnKing) where field 0 is a numeric Note ID and field 1+ holds Cloze text.
  */
 export function extractCardsFromAnkiDb(sqlDb, fallbackDeckName = 'Anki Deck') {
   // 1. Read deck map (did -> deck name)
@@ -293,7 +297,7 @@ export function extractCardsFromAnkiDb(sqlDb, fallbackDeckName = 'Anki Deck') {
     }
   }
 
-  // 2. Read all notes into a fast Map (nid -> { flds, tags })
+  // 2. Read all notes into a fast Map (nid -> { fields, tags })
   const noteMap = new Map();
   const notesRes = sqlDb.exec('SELECT id, flds, tags FROM notes');
   for (const [id, flds, tags] of notesRes[0]?.values || []) {
@@ -322,21 +326,27 @@ export function extractCardsFromAnkiDb(sqlDb, fallbackDeckName = 'Anki Deck') {
     }
 
     const fields = note.fields;
-    const f0 = fields[0] || '';
-    const f1 = fields[1] || '';
-    const extraFields = fields.slice(2).map(cleanAnkiHtml).filter(Boolean);
-
     let q = '';
     let a = '';
     let extra = '';
     let type = 'basic';
 
-    // Detect Cloze note
-    CLOZE_RE.lastIndex = 0;
-    if (CLOZE_RE.test(f0)) {
+    // Search ALL fields for Cloze syntax (decks like JAnki put a numeric Note ID in field 0 and Cloze text in field 1)
+    const clozeIdx = fields.findIndex((f) => {
       CLOZE_RE.lastIndex = 0;
-      const combinedExtra = [f1, ...extraFields].filter(Boolean).join('\n\n');
-      const cloze = renderClozeCard(f0, ord, combinedExtra);
+      return CLOZE_RE.test(f || '');
+    });
+
+    if (clozeIdx >= 0) {
+      const clozeField = fields[clozeIdx] || '';
+      const otherExtras = fields
+        .filter((_, idx) => idx !== clozeIdx)
+        .filter((f) => !isIdField(f))
+        .map(cleanAnkiHtml)
+        .filter(Boolean);
+      const combinedExtra = otherExtras.join('\n\n');
+      CLOZE_RE.lastIndex = 0;
+      const cloze = renderClozeCard(clozeField, ord, combinedExtra);
       if (cloze) {
         q = cloze.q;
         a = cloze.a;
@@ -344,8 +354,12 @@ export function extractCardsFromAnkiDb(sqlDb, fallbackDeckName = 'Anki Deck') {
         type = 'cloze';
       }
     } else {
-      // Basic / Reversed card
-      const isReversed = ord === 1 && fields.length >= 2;
+      // Basic / Reversed card — strip pure-numeric Note ID / sort fields before picking Front & Back
+      const contentFields = fields.filter((f) => cleanAnkiHtml(f) && !isIdField(f));
+      const f0 = contentFields[0] || fields[0] || '';
+      const f1 = contentFields[1] || fields[1] || '';
+      const extraFields = contentFields.slice(2).map(cleanAnkiHtml).filter(Boolean);
+      const isReversed = ord === 1 && contentFields.length >= 2;
       q = cleanAnkiHtml(isReversed ? f1 : f0);
       a = cleanAnkiHtml(isReversed ? f0 : f1);
       extra = extraFields.join('\n\n');

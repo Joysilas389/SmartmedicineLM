@@ -198,3 +198,41 @@ test('buildDeckTree collapses :: subdecks into a natural-sorted tree with 3-colo
   assert.equal(tree[1].name, 'Foundational & basic science');
   assert.equal(tree[1].children[0].name, 'Pharmacology');
 });
+
+test('extractCardsFromAnkiDb handles JAnki-style notes where field 0 is a numeric Note ID and field 1 has Cloze text', () => {
+  const mockDb = {
+    exec(sql) {
+      if (sql.includes('FROM col')) {
+        return [{ values: [[JSON.stringify({ 1: { name: 'JAnki Step 1::Biochemistry::Genetics::Other' } }), '{}']] }];
+      }
+      if (sql.includes('FROM notes')) {
+        return [{
+          values: [[
+            99,
+            '1401319221991\x1f{{c1::Hereditary Hemorrhagic Telangiectasia}} is an {{c2::autosomal dominant}} vascular disorder.\x1fInvolves telangiectasia, recurrent epistaxis, AVMs.',
+            'genetics',
+          ]],
+        }];
+      }
+      if (sql.includes('FROM cards')) {
+        return [{
+          values: [
+            [99, 1, 0, 0, 0, 0],
+            [99, 1, 1, 0, 0, 0],
+          ],
+        }];
+      }
+      return [];
+    },
+  };
+  const res = extractCardsFromAnkiDb(mockDb, 'JAnki');
+  assert.equal(res.cards.length, 2);
+  assert.equal(res.cards[0].type, 'cloze');
+  assert.equal(res.cards[0].q, '[...] is an autosomal dominant vascular disorder.');
+  assert.doesNotMatch(res.cards[0].q, /\{\{c\d::/);
+  assert.doesNotMatch(res.cards[0].a, /1401319221991/);
+  assert.match(res.cards[0].a, /Hereditary Hemorrhagic Telangiectasia/);
+  assert.match(res.cards[0].a, /recurrent epistaxis/);
+  assert.equal(res.cards[1].q, 'Hereditary Hemorrhagic Telangiectasia is an [...] vascular disorder.');
+  assert.match(res.cards[1].a, /autosomal dominant/);
+});

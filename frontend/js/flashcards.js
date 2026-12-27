@@ -35,6 +35,38 @@ function detachReviewKeys() {
   }
 }
 
+const RAW_CLOZE_RE = /\{\{c(\d+)::([\s\S]*?)(?:::([\s\S]*?))?\}\}/g;
+
+/**
+ * Cleans up any legacy already-imported Anki cards that still contain raw `{{c1::...}}`
+ * markup or a leading numeric Note ID (e.g. `1401319221991`) at render time.
+ */
+function displayQA(card) {
+  let q = String(card?.q || '');
+  let a = String(card?.a || '').replace(/^\s*\d{7,}\s*\n+/, '').trim();
+  RAW_CLOZE_RE.lastIndex = 0;
+  if (RAW_CLOZE_RE.test(q)) {
+    RAW_CLOZE_RE.lastIndex = 0;
+    const revealed = [];
+    // Pick the first cloze number present (usually c1) to blank on front
+    let firstNum = null;
+    q = q.replace(RAW_CLOZE_RE, (_, numStr, ans, hint) => {
+      const n = Number(numStr);
+      if (firstNum === null) firstNum = n;
+      if (n === firstNum) {
+        if (ans?.trim()) revealed.push(ans.trim());
+        return hint?.trim() ? `[${hint.trim()}]` : '[...]';
+      }
+      return ans || '';
+    });
+    if (revealed.length) {
+      const ansHead = revealed.join(' · ');
+      a = a && !a.toLowerCase().includes(ansHead.toLowerCase()) ? `${ansHead}\n\n${a}` : (a || ansHead);
+    }
+  }
+  return { q, a };
+}
+
 /** Highlights Cloze placeholders like [...] or [hint] inside escaped card text. */
 function formatCardFace(text) {
   return escapeHtml(text || '')
@@ -58,8 +90,9 @@ async function explainCardInChat(card) {
   if (!card) return;
   detachReviewKeys();
   session = null;
+  const { q, a } = displayQA(card);
   const { composeAndSend } = await import('./chat.js');
-  const prompt = `Explain this flashcard from absolute zero so I truly understand the mechanism and high-yield exam tie-in:\n\nQuestion: ${card.q}\nAnswer: ${card.a}${card.deck ? `\nDeck: ${card.deck}` : ''}`;
+  const prompt = `Explain this flashcard from absolute zero so I truly understand the mechanism and high-yield exam tie-in:\n\nQuestion: ${q}\nAnswer: ${a}${card.deck ? `\nDeck: ${card.deck}` : ''}`;
   composeAndSend(prompt, { newChat: true });
 }
 
@@ -355,10 +388,11 @@ function renderBrowseView(page, allCards, tree) {
             ${visibleCards
               .map((c) => {
                 const isOpen = expandedCardId === c.id;
-                const preview = String(c.q || '').replace(/\s+/g, ' ').trim();
+                const clean = displayQA(c);
+                const preview = String(clean.q || '').replace(/\s+/g, ' ').trim();
                 return `<div class="anki-browse-item ${isOpen ? 'is-open' : ''}" data-toggle-card="${c.id}">
                   <div class="anki-browse-head">
-                    <div class="anki-browse-q">${c.source === 'anki' ? '<span class="anki-badge">Anki</span> ' : ''}${isOpen ? formatCardFace(c.q) : escapeHtml(preview.length > 140 ? `${preview.slice(0, 140)}…` : preview)}</div>
+                    <div class="anki-browse-q">${c.source === 'anki' ? '<span class="anki-badge">Anki</span> ' : ''}${isOpen ? formatCardFace(clean.q) : escapeHtml(preview.length > 140 ? `${preview.slice(0, 140)}…` : preview)}</div>
                     <div class="anki-browse-meta">
                       ${c.due <= Date.now() ? '<span class="status status-processing">Due</span>' : `<span class="small text-body-secondary">${new Date(c.due).toLocaleDateString()}</span>`}
                       <button class="btn btn-icon" data-del-card="${c.id}" aria-label="Delete card"><i class="bi bi-trash"></i></button>
@@ -367,7 +401,7 @@ function renderBrowseView(page, allCards, tree) {
                   ${
                     isOpen
                       ? `<div class="card-read-drawer">
-                          <div class="card-read-ans">${formatCardFace(c.a)}</div>
+                          <div class="card-read-ans">${formatCardFace(clean.a)}</div>
                           ${Array.isArray(c.tags) && c.tags.length ? `<div class="card-tags">${c.tags.slice(0, 6).map((t) => `<span class="card-tag">#${escapeHtml(t)}</span>`).join('')}</div>` : ''}
                           <div class="mt-2 d-flex gap-2 flex-wrap">
                             <button type="button" class="btn btn-sm btn-outline-primary" data-explain-card="${c.id}"><i class="bi bi-stars me-1"></i>Explain with AI</button>
@@ -565,6 +599,7 @@ async function renderReview() {
     else qNew++;
   }
 
+  const clean = displayQA(card);
   page.innerHTML = `
     <div class="anki-study-shell">
       <div class="anki-study-top">
@@ -588,12 +623,12 @@ async function renderReview() {
           <span class="anki-study-pill">${card.source === 'anki' ? 'ANKI' : 'CARD'}</span>
           ${card.topic ? `<span class="anki-study-topic">${escapeHtml(card.topic)}</span>` : ''}
         </div>
-        <div class="anki-study-q">${formatCardFace(card.q)}</div>
+        <div class="anki-study-q">${formatCardFace(clean.q)}</div>
         ${
           session.shown
             ? `<div class="anki-study-ans-box">
                 <div class="anki-study-ans-head"><i class="bi bi-info-circle-fill me-1"></i>Answer &amp; Explanation</div>
-                <div class="anki-study-ans-body">${formatCardFace(card.a)}</div>
+                <div class="anki-study-ans-body">${formatCardFace(clean.a)}</div>
                 <div class="mt-3 pt-2 border-top d-flex justify-content-between align-items-center flex-wrap gap-2">
                   <button type="button" class="btn btn-sm btn-outline-primary" id="explainReviewCard"><i class="bi bi-stars me-1"></i>Teach me this card from zero in Chat</button>
                 </div>
@@ -636,7 +671,7 @@ async function renderReview() {
   });
   if (state.settings.readAloud && 'speechSynthesis' in window) {
     speechSynthesis.cancel();
-    speechSynthesis.speak(new SpeechSynthesisUtterance(session.shown ? card.a : card.q));
+    speechSynthesis.speak(new SpeechSynthesisUtterance(session.shown ? clean.a : clean.q));
   }
   $('#showAnswer')?.addEventListener('click', () => {
     session.shown = true;
