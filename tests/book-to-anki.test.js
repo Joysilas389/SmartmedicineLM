@@ -172,11 +172,41 @@ describe('Book-to-Anki Studio & high-res card visuals', () => {
     assert.equal(cards[0].type, 'cloze');
   });
 
-  it('flashcards.js & book-to-anki.js wire Book-to-Anki Studio, openPdfBlob(pdfjsLib, file), and tap-to-zoom lightbox with zero inline handlers', () => {
+  it('runPool executes tasks in parallel up to concurrency limit and stops cleanly on abort', async () => {
+    const { runPool } = await import('../frontend/js/book-to-anki.js');
+    let active = 0;
+    let peak = 0;
+    const seen = [];
+    const signal = { aborted: false };
+    await runPool(
+      [1, 2, 3, 4, 5, 6],
+      3,
+      async (item) => {
+        active++;
+        peak = Math.max(peak, active);
+        await new Promise((r) => setTimeout(r, 8));
+        seen.push(item);
+        active--;
+        if (seen.length >= 4) signal.aborted = true;
+      },
+      signal,
+    );
+    assert.ok(peak >= 2 && peak <= 3, `expected bounded concurrency 2..3, got peak=${peak}`);
+    assert.ok(seen.length >= 4 && seen.length <= 6);
+  });
+
+  it('flashcards.js, book-to-anki.js & app.js wire 3x parallel conversion, Stop/Continue, auto-resume on refresh, and live log', () => {
     const src = fs.readFileSync(new URL('../frontend/js/flashcards.js', import.meta.url), 'utf8');
     const bookSrc = fs.readFileSync(new URL('../frontend/js/book-to-anki.js', import.meta.url), 'utf8');
+    const appSrc = fs.readFileSync(new URL('../frontend/js/app.js', import.meta.url), 'utf8');
     assert.ok(bookSrc.includes('openPdfBlob(pdfjsLib, file)'), 'openPdfBlob must receive (pdfjsLib, file) in exact order');
+    assert.ok(bookSrc.includes('concurrency: 3'), 'background job should run 3x parallel AI workers');
+    assert.ok(bookSrc.includes('beforeunload'), 'should guard accidental refresh while running');
+    assert.ok(appSrc.includes('autoResumeBookJobIfNeeded'), 'app boot should auto-resume interrupted conversions after refresh');
     assert.ok(src.includes('id="openBookAnkiBtn"'), 'Book -> Anki button should be wired');
+    assert.ok(src.includes('id="bookJobStopBtn"'), 'Stop button should be wired');
+    assert.ok(src.includes('id="bookJobContinueBtn"'), 'Continue button should be wired');
+    assert.ok(src.includes('id="bookJobLog"'), 'Live conversion log should be rendered');
     assert.ok(src.includes('d.title || d.fileName || d.name'), 'Library PDF chips should show document title/fileName');
     assert.ok(src.includes("import('./book-to-anki.js')"), 'book-to-anki.js should be lazy-imported');
     assert.ok(src.includes('mediaContext: ankiParsed.mediaContext'), 'Anki importer should pass mediaContext');
