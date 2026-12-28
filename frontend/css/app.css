@@ -5686,11 +5686,14 @@ body.s3d-fs-open { overflow: hidden; }
 .anki-media-cap { position: absolute; right: 8px; bottom: 8px; font-size: .7rem; font-weight: 700; padding: 2px 8px; border-radius: 99px; background: rgba(15, 23, 42, .78); color: #fff; pointer-events: none; }
 .anki-lightbox { position: fixed; inset: 0; z-index: 1200; background: rgba(2, 6, 23, .92); display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 12px; }
 .anki-lightbox-bar { width: 100%; max-width: 1100px; display: flex; align-items: center; justify-content: space-between; color: #f8fafc; font-size: .84rem; margin-bottom: 8px; }
-.anki-lightbox-scroll { width: 100%; max-width: 1100px; max-height: 86vh; overflow: auto; -webkit-overflow-scrolling: touch; border-radius: 10px; background: #fff; text-align: center; }
-.anki-lightbox-img { display: block; max-width: none; width: 100%; height: auto; }
-.anki-lightbox-img.is-zoomed { width: 185%; }
+.anki-lightbox-scroll, .anki-lightbox-stage { width: 100%; max-width: 1100px; max-height: 86vh; overflow: auto; -webkit-overflow-scrolling: touch; border-radius: 10px; background: #fff; text-align: center; }
+.anki-lightbox-img, .anki-lightbox-stage img { display: block; max-width: none; width: 100%; height: auto; cursor: zoom-in; }
+.anki-lightbox-img.is-zoomed, .anki-lightbox-stage img.is-zoomed { width: 185%; cursor: zoom-out; }
 .book-mode-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; font-size: .82rem; }
-.book-lib-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.book-lib-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 10px 0 4px; }
+.book-lib-chip { display: inline-flex; align-items: center; max-width: 100%; padding: 5px 10px; border-radius: 999px; border: 1px solid var(--sm-rule); background: var(--sm-panel); color: var(--sm-ink); font-size: .78rem; font-weight: 500; cursor: pointer; text-align: left; }
+.book-lib-chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 220px; }
+.book-lib-chip:hover { border-color: var(--sm-anchor); color: var(--sm-anchor); }
 
 
 

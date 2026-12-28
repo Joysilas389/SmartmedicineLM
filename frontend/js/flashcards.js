@@ -450,7 +450,13 @@ function bookToAnkiPanelHtml(libraryPdfs = []) {
         libraryPdfs.length
           ? `<div class="book-lib-row">
               <span class="small text-body-secondary align-self-center">Or pick from your Library:</span>
-              ${libraryPdfs.slice(0, 6).map((d) => `<button type="button" class="btn btn-sm btn-light" data-book-lib="${escapeHtml(d.id)}"><i class="bi bi-book me-1"></i>${escapeHtml(d.name)}</button>`).join('')}
+              ${libraryPdfs
+                .slice(0, 6)
+                .map((d) => {
+                  const label = d.title || d.fileName || d.name || 'PDF Book';
+                  return `<button type="button" class="book-lib-chip" data-book-lib="${escapeHtml(d.id)}" title="${escapeHtml(label)}"><i class="bi bi-book me-1"></i><span>${escapeHtml(label)}</span></button>`;
+                })
+                .join('')}
             </div>`
           : ''
       }
@@ -953,7 +959,7 @@ function wireBookToAnkiPanel(page, libraryPdfs = []) {
         toast('Original PDF file is not stored locally on this device — choose it with "Choose PDF" instead.', 'warning', 3600);
         return;
       }
-      handleBookBlob(fileRec.blob, doc.name || 'Library Book.pdf');
+      handleBookBlob(fileRec.blob, doc.title || doc.fileName || doc.name || 'Library Book.pdf');
     }),
   );
 

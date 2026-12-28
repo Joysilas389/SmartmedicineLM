@@ -172,9 +172,12 @@ describe('Book-to-Anki Studio & high-res card visuals', () => {
     assert.equal(cards[0].type, 'cloze');
   });
 
-  it('flashcards.js wires Book-to-Anki Studio, Anki mediaContext, and tap-to-zoom lightbox with zero inline handlers', () => {
+  it('flashcards.js & book-to-anki.js wire Book-to-Anki Studio, openPdfBlob(pdfjsLib, file), and tap-to-zoom lightbox with zero inline handlers', () => {
     const src = fs.readFileSync(new URL('../frontend/js/flashcards.js', import.meta.url), 'utf8');
+    const bookSrc = fs.readFileSync(new URL('../frontend/js/book-to-anki.js', import.meta.url), 'utf8');
+    assert.ok(bookSrc.includes('openPdfBlob(pdfjsLib, file)'), 'openPdfBlob must receive (pdfjsLib, file) in exact order');
     assert.ok(src.includes('id="openBookAnkiBtn"'), 'Book -> Anki button should be wired');
+    assert.ok(src.includes('d.title || d.fileName || d.name'), 'Library PDF chips should show document title/fileName');
     assert.ok(src.includes("import('./book-to-anki.js')"), 'book-to-anki.js should be lazy-imported');
     assert.ok(src.includes('mediaContext: ankiParsed.mediaContext'), 'Anki importer should pass mediaContext');
     assert.ok(src.includes('openMediaLightbox'), 'tap-to-zoom lightbox should be present');
