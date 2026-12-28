@@ -368,6 +368,15 @@ export function extractCardsFromAnkiDb(sqlDb, fallbackDeckName = 'Anki Deck') {
 
     if (!q || !a) continue;
 
+    // Collect any embedded <img src="..."> filenames referenced by this note so tables & diagrams stay intact
+    const mediaNames = [];
+    for (const rawF of fields) {
+      for (const m of String(rawF || '').matchAll(/<img[^>]+src=["']([^"']+)["']/gi)) {
+        const fname = m[1].trim();
+        if (fname && !/^https?:|^data:/i.test(fname) && !mediaNames.includes(fname)) mediaNames.push(fname);
+      }
+    }
+
     cards.push({
       q,
       a,
@@ -375,6 +384,7 @@ export function extractCardsFromAnkiDb(sqlDb, fallbackDeckName = 'Anki Deck') {
       deck: deckName,
       type,
       tags: note.tags,
+      mediaNames,
       ankiIvl: Math.max(0, Number(ivl) || 0),
       ankiReps: Math.max(0, Number(reps) || 0),
       ankiLapses: Math.max(0, Number(lapses) || 0),
@@ -382,6 +392,15 @@ export function extractCardsFromAnkiDb(sqlDb, fallbackDeckName = 'Anki Deck') {
   }
 
   return { cards, decks: summarizeDecks(cards), format: 'apkg' };
+}
+
+function guessImageMime(name) {
+  const low = String(name || '').toLowerCase();
+  if (low.endsWith('.png')) return 'image/png';
+  if (low.endsWith('.webp')) return 'image/webp';
+  if (low.endsWith('.gif')) return 'image/gif';
+  if (low.endsWith('.svg')) return 'image/svg+xml';
+  return 'image/jpeg';
 }
 
 /**
@@ -408,7 +427,6 @@ export async function parseAnkiFile(file, onStatus = () => {}) {
   // Prefer collection.anki21 > collection.anki21b (zstd) > collection.anki2
   let dbEntry = entries.get('collection.anki21') || entries.get('collection.anki21b') || entries.get('collection.anki2');
   if (!dbEntry) {
-    // Fallback: locate any .anki21 / .anki2 file even if nested
     for (const [k, v] of entries) {
       if (/collection\.anki21b?$|collection\.anki2$/i.test(k)) {
         dbEntry = v;
@@ -430,27 +448,77 @@ export async function parseAnkiFile(file, onStatus = () => {}) {
     dbBytes = fzstd.decompress(dbBytes);
   }
 
+  // Parse optional Anki `media` manifest (maps numeric zip entry -> image filename)
+  const mediaRevMap = new Map();
+  const mediaEntry = entries.get('media');
+  if (mediaEntry) {
+    try {
+      const mBytes = await extractZipEntry(buf, mediaEntry);
+      const mText = new TextDecoder('utf-8').decode(mBytes);
+      if (mText.trim().startsWith('{')) {
+        const parsed = JSON.parse(mText);
+        for (const [zipKey, fname] of Object.entries(parsed || {})) {
+          if (fname && entries.has(zipKey)) mediaRevMap.set(String(fname), zipKey);
+        }
+      }
+    } catch {
+      // Modern protobuf media manifest or absent media — cards still import cleanly
+    }
+  }
+
   onStatus('Opening SQLite database in WebAssembly…');
   const SQL = await loadSqlJs();
   const sqlDb = new SQL.Database(dbBytes);
   try {
     onStatus('Extracting cards, clozes & subdecks…');
     const res = extractCardsFromAnkiDb(sqlDb, fallbackDeck);
-    return { ...res, elapsedMs: Math.round(performance.now() - t0), fileName: name };
+    return {
+      ...res,
+      elapsedMs: Math.round(performance.now() - t0),
+      fileName: name,
+      mediaContext: mediaRevMap.size ? { buf, entries, mediaRevMap } : null,
+    };
   } finally {
     sqlDb.close();
   }
 }
 
 /**
- * Writes selected parsed Anki cards into IndexedDB in fast, non-blocking 500-card chunks.
- * Deduplicates against existing flashcards in O(1).
+ * Writes selected parsed Anki cards (and any referenced high-res images/tables) into IndexedDB
+ * in fast, non-blocking 500-card chunks. Deduplicates against existing flashcards in O(1).
  */
-export async function importAnkiCards(cards, { selectedDecks = null, preserveProgress = false, onProgress = () => {} } = {}) {
+export async function importAnkiCards(cards, { selectedDecks = null, preserveProgress = false, mediaContext = null, onProgress = () => {} } = {}) {
   const now = Date.now();
   const DAY_MS = 86_400_000;
   const allow = selectedDecks ? new Set(selectedDecks) : null;
   const filtered = allow ? cards.filter((c) => allow.has(c.deck)) : cards;
+
+  // Extract unique referenced images/tables once into local IndexedDB `files` store
+  const savedMediaIds = new Map();
+  if (mediaContext?.mediaRevMap?.size) {
+    const needed = new Set();
+    for (const c of filtered) for (const fn of c.mediaNames || []) if (mediaContext.mediaRevMap.has(fn)) needed.add(fn);
+    let mDone = 0;
+    for (const fname of needed) {
+      const zipKey = mediaContext.mediaRevMap.get(fname);
+      const entry = mediaContext.entries.get(zipKey);
+      if (!entry) continue;
+      try {
+        const bytes = await extractZipEntry(mediaContext.buf, entry);
+        const mime = guessImageMime(fname);
+        const mediaId = uid('amedia');
+        await db.put('files', { id: mediaId, blob: new Blob([bytes], { type: mime }), mime, name: fname });
+        savedMediaIds.set(fname, mediaId);
+      } catch {
+        // Skip corrupt media entry without failing card import
+      }
+      mDone++;
+      if (mDone % 25 === 0) {
+        onProgress(mDone, needed.size, 'images');
+        await new Promise((r) => setTimeout(r, 0));
+      }
+    }
+  }
 
   const existing = new Set(
     (await db.all('flashcards')).map((c) => `${String(c.deck || '').toLowerCase()}::${String(c.q || '').trim().toLowerCase()}`),
@@ -466,6 +534,7 @@ export async function importAnkiCards(cards, { selectedDecks = null, preservePro
     }
     existing.add(key);
     const ivl = preserveProgress ? Math.max(0, Number(c.ankiIvl) || 0) : 0;
+    const mediaIds = (c.mediaNames || []).map((fn) => savedMediaIds.get(fn)).filter(Boolean);
     toAdd.push({
       id: uid('anki'),
       q: c.q,
@@ -473,6 +542,8 @@ export async function importAnkiCards(cards, { selectedDecks = null, preservePro
       extra: c.extra || '',
       type: c.type || 'basic',
       tags: Array.isArray(c.tags) ? c.tags.slice(0, 12) : [],
+      mediaId: mediaIds[0] || null,
+      mediaIds: mediaIds.length ? mediaIds : undefined,
       deck: c.deck || 'Anki Deck',
       category: 'anki',
       topic: c.deck || 'Anki Deck',
@@ -494,9 +565,9 @@ export async function importAnkiCards(cards, { selectedDecks = null, preservePro
   for (let i = 0; i < toAdd.length; i += CHUNK) {
     const slice = toAdd.slice(i, i + CHUNK);
     await db.putMany('flashcards', slice);
-    onProgress(Math.min(toAdd.length, i + slice.length), toAdd.length);
+    onProgress(Math.min(toAdd.length, i + slice.length), toAdd.length, 'cards');
     if (i + CHUNK < toAdd.length) await new Promise((r) => setTimeout(r, 0));
   }
 
-  return { added: toAdd.length, skipped, firstDeck: toAdd[0]?.deck || filtered[0]?.deck || null };
+  return { added: toAdd.length, skipped, imagesSaved: savedMediaIds.size, firstDeck: toAdd[0]?.deck || filtered[0]?.deck || null };
 }

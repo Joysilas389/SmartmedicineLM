@@ -1,0 +1,147 @@
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { TOOL_TASKS } from '../ai/tasks/tools.js';
+import { extractOfflineCardsFromPageText, inspectPdfChapters } from '../frontend/js/book-to-anki.js';
+import { extractCardsFromAnkiDb } from '../frontend/js/anki-import.js';
+
+describe('Book-to-Anki Studio & high-res card visuals', () => {
+  it('registers bookcards AI tool task with strict page-citation & untangled Cloze rules', () => {
+    assert.equal(typeof TOOL_TASKS.bookcards, 'function');
+    const req = TOOL_TASKS.bookcards({
+      bookTitle: 'MedStudy Pediatrics',
+      chapter: '04 Cardiology',
+      exam: 'step1',
+      text: '[PAGE 112]\nTetralogy of Fallot: PROVe (Pulmonary stenosis, RVH, Overriding aorta, VSD). Squatting increases SVR and reduces right-to-left shunt.',
+    });
+    const userMsg = req.messages?.[0]?.content || '';
+    assert.ok(req.system.includes('untangled'), 'system prompt should enforce untangled atomic cards');
+    assert.ok(req.system.includes('"why"'), 'system prompt should require first-principles why');
+    assert.ok(userMsg.includes('MedStudy Pediatrics'));
+    assert.ok(userMsg.includes('04 Cardiology'));
+    assert.ok(userMsg.includes('[PAGE 112]'));
+  });
+
+  it('extractOfflineCardsFromPageText untangles definitions, causal arrows, and headings with page refs', () => {
+    const sample = [
+      'Congenital Heart Disease',
+      'Tetralogy of Fallot: Right ventricular outflow obstruction with boot-shaped heart on CXR.',
+      'Squatting increases SVR -> decreases right-to-left shunt and improves cyanosis.',
+      '42',
+    ].join('\n');
+
+    const cards = extractOfflineCardsFromPageText(sample, {
+      bookTitle: 'MedStudy Pediatrics',
+      chapter: 'Cardiology',
+      page: 112,
+    });
+
+    assert.equal(cards.length, 2);
+    assert.equal(cards[0].section, 'Congenital Heart Disease');
+    assert.ok(cards[0].q.includes('[...]'));
+    assert.ok(cards[0].a.includes('Tetralogy of Fallot'));
+    assert.ok(cards[0].a.includes('MedStudy Pediatrics, p. 112'));
+    assert.ok(cards[1].q.includes('Squatting increases SVR'));
+    assert.ok(cards[1].a.includes('decreases right-to-left shunt'));
+    assert.ok(cards[1].chain.includes('→'));
+  });
+
+  it('extractOfflineCardsFromPageText falls back cleanly on dense prose paragraphs', () => {
+    const prose = 'Aspirin inhibits cyclooxygenase irreversibly in platelets and prevents thromboxane A2 synthesis for the platelet lifespan.';
+    const cards = extractOfflineCardsFromPageText(prose, {
+      bookTitle: 'MedStudy Pediatrics',
+      chapter: 'Pharmacology',
+      page: 215,
+    });
+    assert.equal(cards.length, 1);
+    assert.ok(cards[0].q.startsWith('[...] inhibits'));
+    assert.ok(cards[0].a.includes('Aspirin'));
+    assert.ok(cards[0].a.includes('p. 215'));
+  });
+
+  it('inspectPdfChapters builds ordered chapter ranges from PDF outline bookmarks', async () => {
+    const fakePdf = {
+      numPages: 120,
+      async getOutline() {
+        return [
+          { title: '01 Neonatology', dest: [{ num: 1 }] },
+          { title: '02 Cardiology', dest: 'dest-cardio' },
+          { title: '03 Pulmonology', dest: [{ num: 3 }] },
+        ];
+      },
+      async getDestination(name) {
+        return name === 'dest-cardio' ? [{ num: 2 }] : null;
+      },
+      async getPageIndex(ref) {
+        if (ref.num === 1) return 0;
+        if (ref.num === 2) return 39;
+        if (ref.num === 3) return 84;
+        return -1;
+      },
+    };
+    const info = await inspectPdfChapters(fakePdf, 'MedStudy Pediatrics');
+    assert.equal(info.numPages, 120);
+    assert.equal(info.chapters.length, 3);
+    assert.deepEqual(
+      info.chapters.map((c) => [c.title, c.startPage, c.endPage]),
+      [
+        ['01 Neonatology', 1, 39],
+        ['02 Cardiology', 40, 84],
+        ['03 Pulmonology', 85, 120],
+      ],
+    );
+  });
+
+  it('inspectPdfChapters falls back to 30-page chunks for large books without bookmarks', async () => {
+    const fakePdf = {
+      numPages: 610,
+      async getOutline() {
+        return null;
+      },
+    };
+    const info = await inspectPdfChapters(fakePdf, 'Big Pediatric Textbook');
+    assert.equal(info.chapters.length, 21); // ceil(610 / 30)
+    assert.equal(info.chapters[0].startPage, 1);
+    assert.equal(info.chapters[0].endPage, 30);
+    assert.equal(info.chapters[20].startPage, 601);
+    assert.equal(info.chapters[20].endPage, 610);
+  });
+
+  it('extractCardsFromAnkiDb captures embedded <img src> filenames for high-res .apkg visuals', () => {
+    const fakeDb = {
+      exec(sql) {
+        if (sql.includes('FROM col')) {
+          return [{ values: [[JSON.stringify({ 1: { name: 'UWorld::07 Cardiovascular' } }), '{}']] }];
+        }
+        if (sql.includes('FROM notes')) {
+          return [{
+            values: [[
+              101,
+              '{{c1::Tetralogy of Fallot}} shows a boot-shaped heart.\x1f<img src="tof_table_2595px.png"><br><img src="tof_diagram.webp">',
+              'UWKC::High_Yield',
+            ]],
+          }];
+        }
+        if (sql.includes('FROM cards')) {
+          return [{ values: [[101, 1, 0, 0, 0, 0]] }];
+        }
+        return [];
+      },
+    };
+
+    const { cards } = extractCardsFromAnkiDb(fakeDb, 'UWorld');
+    assert.equal(cards.length, 1);
+    assert.deepEqual(cards[0].mediaNames, ['tof_table_2595px.png', 'tof_diagram.webp']);
+    assert.equal(cards[0].type, 'cloze');
+  });
+
+  it('flashcards.js wires Book-to-Anki Studio, Anki mediaContext, and tap-to-zoom lightbox with zero inline handlers', () => {
+    const src = fs.readFileSync(new URL('../frontend/js/flashcards.js', import.meta.url), 'utf8');
+    assert.ok(src.includes('id="openBookAnkiBtn"'), 'Book -> Anki button should be wired');
+    assert.ok(src.includes("import('./book-to-anki.js')"), 'book-to-anki.js should be lazy-imported');
+    assert.ok(src.includes('mediaContext: ankiParsed.mediaContext'), 'Anki importer should pass mediaContext');
+    assert.ok(src.includes('openMediaLightbox'), 'tap-to-zoom lightbox should be present');
+    assert.ok(src.includes('id="reviewCardMedia"'), 'Review card should mount visuals');
+    assert.ok(!/\bon(?:click|input|keydown)=/i.test(src), 'no inline event handlers allowed');
+  });
+});
