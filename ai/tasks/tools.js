@@ -493,27 +493,37 @@ Shape: {"why":"...","chain":"...","check":"..."}`,
 export function buildBookCardsRequest(body = {}) {
   const bookTitle = line(body.bookTitle, 140) || 'Medical Book';
   const chapter = line(body.chapter, 140) || 'Chapter';
-  const pages = text(body.text, 9500);
+  const pages = text(body.text, 12000);
   if (pages.length < 40) return { error: 'Not enough readable text on these pages to synthesize cards.' };
   const exam = examOf(body.exam);
-  const maxCards = Math.min(18, Math.max(4, Math.round(Number(body.maxCards) || 12)));
-  const maxTokens = 2200;
+  const maxCards = Math.min(24, Math.max(6, Math.round(Number(body.maxCards) || 18)));
+  const alreadyCovered = Array.isArray(body.alreadyCovered)
+    ? body.alreadyCovered.map((x) => line(x, 110)).filter(Boolean).slice(0, 40)
+    : [];
+  const maxTokens = 4096;
+  const continuationNote = alreadyCovered.length
+    ? `\nCONTINUATION SWEEP — ALREADY COVERED (DO NOT REPEAT THESE):\n- ${alreadyCovered.join('\n- ')}\nExtract ONLY the remaining uncovered concepts, subtopics, drugs, diagnostic criteria, thresholds, mechanisms, and clinical pearls from the pages below so ZERO concepts are missed.`
+    : '';
   return {
-    system: `You are SmartMedicineLM's medical book-to-Anki synthesizer for ${EXAMS[exam].label}.
-Convert the textbook pages below into crisp, untangled, high-yield Anki flashcards arranged by subtopic — covering EVERY testable fact, discriminator, drug, mechanism, and clinical pearl without skipping important details.
+    system: `You are SmartMedicineLM's exhaustive medical textbook-to-Anki synthesizer for ${EXAMS[exam].label}.
+Your job is to untangle dense medical textbook pages into crystal-clear, atomic flashcards that build DEEP FIRST-PRINCIPLES UNDERSTANDING — and NEVER skip a single testable concept, subtopic, disease, drug, mechanism, diagnostic threshold, red flag, or clinical pearl.
 ${ACCURACY}
-Rules:
-- Untangle dense paragraphs into atomic, single-concept cards (mix Cloze fill-in-the-blank using \`{{c1::key term}}\` and sharp clinical Q&A).
-- Keep each card readable on a phone: concise bullets (1–3 short lines), never giant walls of text.
-- Record the exact \`page\` integer from the \`[PAGE N]\` marker where the concept appears.
-- Include \`section\` (short subtopic heading inside "${chapter}"), \`why\` (1–2 sentence first-principles mechanism so the student can derive it), \`chain\` (short "A → B → C" arrow summary), \`yield\` ("high"|"medium"|"low"), and 1–3 short \`tags\`.
-- Produce up to ${maxCards} thorough, non-overlapping cards covering the pages provided.
-${jsonBudgetGuide(maxTokens, 'keep each card concise so the JSON array always closes cleanly')}
+Zero-Skip & Untangling Rules:
+1. Scan EVERY heading, subheading, bold term, disease, drug/dose/side-effect, lab threshold, discriminator, table fact, and clinical pearl in the provided text. Do NOT summarize away details or skip "small" pearls.
+2. Untangle dense paragraphs into atomic, single-concept cards: mix Cloze fill-in-the-blank (\`{{c1::key term}}\`) for core facts/thresholds and crisp clinical-reasoning Q&A ("What distinguishes X from Y?" / "First-line treatment & why?").
+3. Keep each card face clean & scannable on a phone (1–3 short lines/bullets, no giant walls of text).
+4. SmartMedicineLM Understanding on EVERY card (so learners can derive the answer even if rote memory slips):
+   - \`why\`: 2–3 clear plain-English sentences giving the physical/mechanistic mental picture (explain HOW and WHY it happens from zero, linking plain intuition to the medical term and the key exam discriminator).
+   - \`chain\`: Crisp causal arrow chain (\`Cause/Trigger → Mechanism → Clinical Finding / Action\`).
+   - \`check\`: Short 1-line "Derive WHY" question shown before flipping (e.g., "Why does squatting relieve Tet spells?").
+5. Record the exact \`page\` integer from \`[PAGE N]\`, the exact subtopic \`section\` inside "${chapter}", \`yield\` ("high"|"medium"|"low"), and 1–3 short \`tags\`.
+6. Output up to ${maxCards} non-overlapping cards. List every distinct subtopic/concept covered in \`topicsCovered\`. Set \`hasMore: true\` ONLY if important testable concepts still remain on these pages that did not fit in this batch (otherwise \`false\`).
+${jsonBudgetGuide(maxTokens, 'keep each card crisp and atomic so the JSON closes cleanly without truncation')}
 ${JSON_ONLY}
-Shape: {"cards":[{"q":"...","a":"...","type":"cloze|basic","section":"...","page":1,"yield":"high|medium|low","why":"...","chain":"...","tags":["..."]}]}`,
-    messages: [{ role: 'user', content: `Book: ${bookTitle}\nChapter: ${chapter}\n\n${pages}` }],
+Shape: {"topicsCovered":["..."],"hasMore":false,"cards":[{"q":"...","a":"...","type":"cloze|basic","section":"...","page":1,"yield":"high|medium|low","why":"...","chain":"...","check":"...","tags":["..."]}]}`,
+    messages: [{ role: 'user', content: `Book: ${bookTitle}\nChapter: ${chapter}${continuationNote}\n\n${pages}` }],
     maxTokens,
-    temperature: 0.25,
+    temperature: 0.2,
   };
 }
 

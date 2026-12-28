@@ -482,11 +482,11 @@ function bookToAnkiPanelHtml(libraryPdfs = []) {
               <div class="book-mode-row">
                 <label class="form-check small mb-0">
                   <input type="radio" class="form-check-input" name="bookSynthMode" value="ai" checked>
-                  <span><strong>AI Synthesis</strong> (untangled Cloze + Q&amp;A + WHY + exact page)</span>
+                  <span><strong>Deep SmartMedicineLM AI</strong> (zero-skip sweep · untangled Cloze + Q&amp;A + First-Principles WHY)</span>
                 </label>
                 <label class="form-check small mb-0">
                   <input type="radio" class="form-check-input" name="bookSynthMode" value="offline">
-                  <span><strong>Instant Offline</strong> (0 tokens, fastest for 600+ pages)</span>
+                  <span><strong>Instant Offline</strong> (0 tokens, fastest rule-based extraction)</span>
                 </label>
               </div>
               <div class="anki-preview-foot">
@@ -1022,11 +1022,12 @@ function wireBookToAnkiPanel(page, libraryPdfs = []) {
         captureVisuals,
         exam: state.settings.exam || 'step1',
         signal: bookSignal,
-        onProgress: ({ pagesDone, totalPages, cardsAdded, visualsCaptured, message }) => {
+        onProgress: ({ pagesDone, totalPages, cardsAdded, visualsCaptured, topicsCovered = 0, message, status }) => {
           const pct = totalPages ? Math.min(100, Math.round((pagesDone / totalPages) * 100)) : 0;
           if (progFill) progFill.style.width = `${pct}%`;
           if (statusEl) {
-            statusEl.innerHTML = `<span class="spinner-border spinner-border-sm me-2" role="status" aria-hidden="true"></span><span>${escapeHtml(message)} · <strong>${cardsAdded.toLocaleString()}</strong> cards &amp; <strong>${visualsCaptured.toLocaleString()}</strong> visuals saved (${pct}%)</span>`;
+            const topicNote = topicsCovered ? ` · <strong>${topicsCovered.toLocaleString()}</strong> topics` : '';
+            statusEl.innerHTML = `<span class="spinner-border spinner-border-sm me-2" role="status" aria-hidden="true"></span><span>${escapeHtml(message || status || 'Synthesizing…')} · <strong>${cardsAdded.toLocaleString()}</strong> cards${topicNote} &amp; <strong>${visualsCaptured.toLocaleString()}</strong> visuals (${pct}%)</span>`;
           }
         },
       });
@@ -1037,10 +1038,11 @@ function wireBookToAnkiPanel(page, libraryPdfs = []) {
       bookInfo?.pdf?.destroy?.().catch(() => {});
       bookInfo = null;
       viewMode = 'decks';
+      const topicSummary = res.topicsCovered ? ` across ${res.topicsCovered.toLocaleString()} topics` : '';
       toast(
-        `${res.aborted ? 'Stopped early — kept' : 'Added'} ${res.cardsAdded.toLocaleString()} cards & ${res.visualsCaptured.toLocaleString()} high-res visuals from ${res.pagesDone.toLocaleString()} pages!`,
+        `${res.aborted ? 'Stopped early — kept' : 'Added'} ${res.cardsAdded.toLocaleString()} cards${topicSummary} & ${res.visualsCaptured.toLocaleString()} high-res visuals from ${res.pagesDone.toLocaleString()} pages!`,
         'success',
-        4200,
+        4500,
       );
       renderFlashcards();
     } catch (err) {
