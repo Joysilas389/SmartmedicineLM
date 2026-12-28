@@ -184,7 +184,7 @@ export async function inspectPdfChapters(pdf, bookTitle = 'Book') {
  */
 export async function inspectBookPdf(file) {
   const pdfjsLib = await loadPdfJs();
-  const pdf = await openPdfBlob(file, pdfjsLib);
+  const pdf = await openPdfBlob(pdfjsLib, file);
   const bookTitle = String(file.name || 'Medical Book').replace(/\.pdf$/i, '').replace(/[_]+/g, ' ').trim();
   const info = await inspectPdfChapters(pdf, bookTitle);
   return { ...info, pdf, pdfjsLib, sizeMb: +(file.size / 1048576).toFixed(1) };
