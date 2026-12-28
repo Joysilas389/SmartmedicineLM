@@ -151,9 +151,11 @@ export async function inspectPdfChapters(pdf, bookTitle = 'Book') {
       for (let i = 0; i < unique.length; i++) {
         const start = unique[i].startPage;
         const end = i + 1 < unique.length ? Math.max(start, unique[i + 1].startPage - 1) : numPages;
+        const rawTitle = unique[i].title;
+        const isJunkTitle = !rawTitle || /^\d{6,}$/.test(rawTitle) || /^(untitled|bookmark|page\s*\d*)$/i.test(rawTitle);
         chapters.push({
           id: `ch-${i + 1}`,
-          title: unique[i].title,
+          title: isJunkTitle ? `Section ${String(i + 1).padStart(2, '0')} (pp. ${start}–${Math.min(numPages, end)})` : rawTitle,
           startPage: start,
           endPage: Math.min(numPages, end),
         });
@@ -452,11 +454,29 @@ export function clearBookJobCheckpoint() {
   }
 }
 
+/** Runs an async task with a strict timeout AND instant cancellation when `jobSignal` is aborted. */
+export async function callWithTimeout(fn, timeoutMs, jobSignal) {
+  const ac = new AbortController();
+  const abortNow = () => ac.abort(new Error('Aborted'));
+  if (jobSignal?.aborted) {
+    abortNow();
+    throw new Error('Aborted');
+  }
+  if (jobSignal?.controllers) jobSignal.controllers.add(ac);
+  const timer = setTimeout(() => ac.abort(new Error('Request timed out')), timeoutMs);
+  try {
+    return await fn(ac.signal);
+  } finally {
+    clearTimeout(timer);
+    if (jobSignal?.controllers) jobSignal.controllers.delete(ac);
+  }
+}
+
 /**
  * Synthesizes selected chapters of a PDF (including 600 MB+ books!) into flashcards + high-res
  * diagram/table visuals and saves them continuously into IndexedDB `flashcards` & `files`.
- * Uses 3x parallel AI workers, adaptive character-budgeted chunking, zero-skip sweeps, and
- * per-page checkpointing so Stop/Continue and browser refreshes never lose work.
+ * Uses 5x parallel fast AI workers, 3-page adaptive chunking, strict 45s per-request timeout
+ * (never hangs on phone sleep), zero-skip sweeps, and per-page checkpointing.
  */
 export async function synthesizeBookToAnki({
   pdf,
@@ -466,7 +486,8 @@ export async function synthesizeBookToAnki({
   mode = 'ai', // 'ai' | 'offline'
   captureVisuals = true,
   exam = 'step1',
-  concurrency = 3,
+  concurrency = 5,
+  requestTimeoutMs = 45000,
   completedPages = [],
   initialCardsAdded = 0,
   initialVisualsCaptured = 0,
@@ -488,6 +509,8 @@ export async function synthesizeBookToAnki({
       if (doneSet.has(p)) pagesDone++;
     }
   }
+  const startPagesDone = pagesDone;
+  const startedAt = Date.now();
   let cardsAdded = Number(initialCardsAdded) || 0;
   let visualsCaptured = Number(initialVisualsCaptured) || 0;
   const topicsCoveredSet = new Set();
@@ -500,27 +523,35 @@ export async function synthesizeBookToAnki({
   }
 
   const log = (level, text) => onLog({ ts: Date.now(), level, text });
-  const emitProgress = (msg) =>
+  const emitProgress = (msg) => {
+    const elapsedMin = Math.max(0.05, (Date.now() - startedAt) / 60000);
+    const doneThisRun = Math.max(0, pagesDone - startPagesDone);
+    const pagesPerMin = doneThisRun >= 2 ? +(doneThisRun / elapsedMin).toFixed(1) : 0;
+    const remaining = Math.max(0, totalPages - pagesDone);
+    const etaMin = pagesPerMin > 0 ? Math.max(1, Math.round(remaining / pagesPerMin)) : 0;
     onProgress({
       pagesDone,
       totalPages,
       cardsAdded,
       visualsCaptured,
       topicsCovered: baseTopics + topicsCoveredSet.size,
+      pagesPerMin,
+      etaMin,
       completedPages: [...doneSet],
       message: msg,
       status: msg,
     });
+  };
 
   if (pagesDone > 0) {
     log('info', `Resuming "${bookTitle}" — skipping ${pagesDone} already-converted page${pagesDone === 1 ? '' : 's'}.`);
   } else {
-    log('info', `Started "${bookTitle}" (${totalPages} pages · ${mode === 'ai' ? `Deep AI ${concurrency}x parallel` : 'Instant Offline'}).`);
+    log('info', `Started "${bookTitle}" (${totalPages} pages · ${mode === 'ai' ? `Fast Deep AI ${concurrency}× parallel` : 'Instant Offline'}).`);
   }
 
   for (const ch of chapters) {
     if (signal.aborted) break;
-    const READ_WINDOW = mode === 'ai' ? Math.max(4, concurrency * 2) : 12;
+    const READ_WINDOW = mode === 'ai' ? Math.max(12, concurrency * 3) : 20;
 
     for (let pStart = ch.startPage; pStart <= ch.endPage; pStart += READ_WINDOW) {
       if (signal.aborted) break;
@@ -571,7 +602,6 @@ export async function synthesizeBookToAnki({
         if (pageText.length >= 25) {
           pageEntries.push({ page: p, text: pageText });
         } else {
-          // Empty or purely visual page is done once its visual is captured
           doneSet.add(p);
           pagesDone++;
           onPageDone(p);
@@ -582,7 +612,6 @@ export async function synthesizeBookToAnki({
 
       if (signal.aborted) break;
 
-      // Save any visual review cards immediately
       if (visualReviewCards.length) {
         await db.putMany('flashcards', visualReviewCards);
         cardsAdded += visualReviewCards.length;
@@ -591,15 +620,14 @@ export async function synthesizeBookToAnki({
 
       if (pageEntries.length) {
         if (mode === 'ai' && generateJsonFn) {
-          const chunks = chunkBookPages(pageEntries, { maxChars: 4200, maxPages: 2 });
-          // Track how many chunks belong to each page so a page is marked complete only when all its parts finish
+          const chunks = chunkBookPages(pageEntries, { maxChars: 7500, maxPages: 3 });
           const pageChunkRemaining = new Map();
           for (const ck of chunks) {
             for (const p of ck.pages) pageChunkRemaining.set(p, (pageChunkRemaining.get(p) || 0) + 1);
           }
 
-          emitProgress(`Deep AI (${Math.min(concurrency, chunks.length)}x parallel): ${ch.title} pp. ${pendingPages[0]}–${pendingPages[pendingPages.length - 1]}…`);
-          log('info', `Synthesizing ${ch.title} pp. ${pendingPages[0]}–${pendingPages[pendingPages.length - 1]} (${chunks.length} chunk${chunks.length === 1 ? '' : 's'}, ${Math.min(concurrency, chunks.length)}x parallel)…`);
+          emitProgress(`Fast Deep AI (${Math.min(concurrency, chunks.length)}× parallel): ${ch.title} pp. ${pendingPages[0]}–${pendingPages[pendingPages.length - 1]}…`);
+          log('info', `Synthesizing ${ch.title} pp. ${pendingPages[0]}–${pendingPages[pendingPages.length - 1]} (${chunks.length} chunk${chunks.length === 1 ? '' : 's'}, ${Math.min(concurrency, chunks.length)}× parallel)…`);
 
           await runPool(
             chunks,
@@ -616,16 +644,25 @@ export async function synthesizeBookToAnki({
                   if (signal.aborted) return;
                   if (pass === 1) {
                     swept = true;
-                    emitProgress(`Zero-skip completeness sweep: ${ch.title} (${pageLabel})…`);
+                    emitProgress(`Zero-skip sweep: ${ch.title} (${pageLabel})…`);
                   }
-                  const res = await generateJsonFn('bookcards', {
-                    bookTitle,
-                    chapter: ch.title,
-                    text: chunk.text,
-                    exam,
-                    maxCards: pass === 0 ? 20 : 14,
-                    alreadyCovered: pass === 1 ? alreadyCovered : undefined,
-                  });
+                  const res = await callWithTimeout(
+                    (reqSignal) =>
+                      generateJsonFn(
+                        'bookcards',
+                        {
+                          bookTitle,
+                          chapter: ch.title,
+                          text: chunk.text,
+                          exam,
+                          maxCards: pass === 0 ? 22 : 12,
+                          alreadyCovered: pass === 1 ? alreadyCovered : undefined,
+                        },
+                        { signal: reqSignal },
+                      ),
+                    requestTimeoutMs,
+                    signal,
+                  );
 
                   for (const t of res?.topicsCovered || []) {
                     const cleanT = String(t || '').trim();
@@ -651,10 +688,12 @@ export async function synthesizeBookToAnki({
                       if (alreadyCovered.length < 40) alreadyCovered.push(stored.q.slice(0, 90));
                     }
                   }
-                  if (!res?.hasMore || passAdded === 0) break;
+                  // Trigger pass 2 ONLY if AI flags remaining concepts on a genuinely dense chunk
+                  if (!res?.hasMore || passAdded === 0 || chunk.text.length < 4500) break;
                 }
               } catch (err) {
-                log('warn', `AI busy on ${pageLabel} (${err?.message || 'fallback'}) — extracted offline so nothing is lost.`);
+                if (signal.aborted) return;
+                log('warn', `AI timeout/busy on ${pageLabel} (${err?.message || 'fallback'}) — extracted offline so queue keeps flying.`);
                 for (const p of chunk.pages) {
                   const entry = pageEntries.find((e) => e.page === p);
                   if (!entry) continue;
@@ -738,8 +777,33 @@ export async function synthesizeBookToAnki({
 let activeJob = null; // live state object shared across tab switches
 let activeSignal = null;
 let activePdfFile = null; // held in memory for current session (even 600 MB+ external files)
+let wakeLockSentinel = null;
 const jobListeners = new Set();
 let unloadBound = false;
+
+async function setWakeLock(enable) {
+  try {
+    if (enable && typeof navigator !== 'undefined' && navigator.wakeLock?.request) {
+      if (!wakeLockSentinel) wakeLockSentinel = await navigator.wakeLock.request('screen');
+    } else if (!enable && wakeLockSentinel) {
+      await wakeLockSentinel.release().catch(() => {});
+      wakeLockSentinel = null;
+    }
+  } catch {
+    wakeLockSentinel = null;
+  }
+}
+
+function abortActiveSignal() {
+  if (!activeSignal) return;
+  activeSignal.aborted = true;
+  if (activeSignal.controllers) {
+    for (const ac of activeSignal.controllers) {
+      try { ac.abort(new Error('Stopped')); } catch { /* ignore */ }
+    }
+    activeSignal.controllers.clear();
+  }
+}
 
 function notifyJobListeners() {
   for (const fn of jobListeners) {
@@ -777,7 +841,8 @@ export function subscribeBookJob(fn) {
 }
 
 export function stopBookJob() {
-  if (activeSignal) activeSignal.aborted = true;
+  abortActiveSignal();
+  setWakeLock(false);
   if (activeJob && activeJob.status === 'running') {
     activeJob.status = 'paused';
     activeJob.message = `Paused at ${activeJob.completedPages?.length || 0}/${activeJob.totalPages} pages — click Continue anytime.`;
@@ -789,10 +854,11 @@ export function stopBookJob() {
 }
 
 export async function discardBookJob() {
-  if (activeSignal) activeSignal.aborted = true;
+  abortActiveSignal();
   activeSignal = null;
   activeJob = null;
   activePdfFile = null;
+  setWakeLock(false);
   bindUnloadGuard(false);
   clearBookJobCheckpoint();
   await db.del('files', CACHED_PDF_KEY).catch(() => {});
@@ -865,12 +931,15 @@ export async function startOrResumeBookJob({
     cardsAdded: existing?.cardsAdded || 0,
     visualsCaptured: existing?.visualsCaptured || 0,
     topicsCovered: existing?.topicsCovered || 0,
+    pagesPerMin: 0,
+    etaMin: 0,
     message: resume ? 'Resuming conversion…' : 'Opening PDF locally…',
     logs: Array.isArray(existing?.logs) ? existing.logs.slice(-160) : [],
   };
 
-  activeSignal = { aborted: false };
+  activeSignal = { aborted: false, controllers: new Set() };
   bindUnloadGuard(true);
+  setWakeLock(true);
   saveBookJobCheckpoint(activeJob);
   notifyJobListeners();
 
@@ -888,7 +957,8 @@ export async function startOrResumeBookJob({
         mode: activeJob.mode,
         captureVisuals: activeJob.captureVisuals,
         exam: activeJob.exam,
-        concurrency: 3,
+        concurrency: 5,
+        requestTimeoutMs: 45000,
         completedPages: activeJob.completedPages,
         initialCardsAdded: activeJob.cardsAdded,
         initialVisualsCaptured: activeJob.visualsCaptured,
@@ -907,6 +977,8 @@ export async function startOrResumeBookJob({
           activeJob.cardsAdded = p.cardsAdded;
           activeJob.visualsCaptured = p.visualsCaptured;
           activeJob.topicsCovered = p.topicsCovered;
+          activeJob.pagesPerMin = p.pagesPerMin || 0;
+          activeJob.etaMin = p.etaMin || 0;
           activeJob.completedPages = p.completedPages;
           activeJob.message = p.message;
           saveBookJobCheckpoint(activeJob);
@@ -935,6 +1007,7 @@ export async function startOrResumeBookJob({
         clearBookJobCheckpoint();
         await db.del('files', CACHED_PDF_KEY).catch(() => {});
       }
+      setWakeLock(false);
       bindUnloadGuard(false);
       notifyJobListeners();
       if (typeof onComplete === 'function') onComplete(res);
@@ -944,6 +1017,7 @@ export async function startOrResumeBookJob({
         activeJob.message = `Paused after error: ${err?.message || 'Conversion interrupted'} — click Continue to retry.`;
         activeJob.logs = [...(activeJob.logs || []), { ts: Date.now(), level: 'error', text: activeJob.message }].slice(-160);
         saveBookJobCheckpoint(activeJob);
+        setWakeLock(false);
         bindUnloadGuard(false);
         notifyJobListeners();
       }
