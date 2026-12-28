@@ -27,8 +27,10 @@ let ankiOpen = false;
 let ankiParsed = null;
 let bookOpen = false;
 let bookInfo = null;
-let bookRunning = false;
-let bookSignal = null;
+let bookFile = null;
+let bookDocId = null;
+let bookJobState = null;
+let bookJobUnsub = null;
 let reviewKeyHandler = null;
 const expandedDecks = new Set();
 const RESUME_KEY = 'sm_anki_resume_v1';
@@ -428,15 +430,124 @@ function ankiImportPanelHtml() {
     </section>`;
 }
 
+function formatLogTime(ts) {
+  try {
+    return new Date(ts || Date.now()).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+  } catch {
+    return '';
+  }
+}
+
+function renderBookJobLogEntries(logs = []) {
+  if (!logs.length) return '<div class="book-log-line is-info">Waiting for first page…</div>';
+  return logs
+    .slice(-80)
+    .map((entry) => {
+      const lvl = entry.level || 'info';
+      const icon = lvl === 'ok' ? '✓' : lvl === 'warn' ? '⏸' : lvl === 'error' ? '!' : '•';
+      return `<div class="book-log-line is-${escapeHtml(lvl)}"><span class="book-log-ts">${escapeHtml(formatLogTime(entry.ts))}</span><span class="book-log-ico">${icon}</span><span>${escapeHtml(entry.text || '')}</span></div>`;
+    })
+    .join('');
+}
+
+function bookJobCardHtml(job) {
+  if (!job) return '';
+  const total = Math.max(1, Number(job.totalPages) || 1);
+  const done = Math.min(total, Number(job.pagesDone ?? job.completedPages?.length ?? 0));
+  const pct = Math.min(100, Math.round((done / total) * 100));
+  const isRunning = job.status === 'running';
+  const isPaused = job.status === 'paused';
+  const isDone = job.status === 'done';
+  const badgeText = isRunning
+    ? (job.mode === 'ai' ? 'Running · 3× parallel' : 'Running · Offline')
+    : isPaused
+      ? 'Paused'
+      : 'Complete';
+  const badgeCls = isRunning ? 'is-running' : isPaused ? 'is-paused' : 'is-done';
+
+  return `
+    <section class="anki-panel book-job-card" id="bookJobCard" aria-label="Book conversion progress">
+      <div class="book-job-head">
+        <div class="min-w-0">
+          <div class="d-flex align-items-center gap-2 flex-wrap">
+            <strong class="text-truncate">${escapeHtml(job.bookTitle || 'Book Conversion')}</strong>
+            <span class="book-job-badge ${badgeCls}" id="bookJobBadge">${badgeText}</span>
+          </div>
+          <div class="small text-body-secondary mt-1" id="bookJobStats">
+            ${done.toLocaleString()} / ${total.toLocaleString()} pages (${pct}%) · <strong>${(job.cardsAdded || 0).toLocaleString()}</strong> cards${job.topicsCovered ? ` · <strong>${job.topicsCovered.toLocaleString()}</strong> topics` : ''} · <strong>${(job.visualsCaptured || 0).toLocaleString()}</strong> visuals
+          </div>
+        </div>
+        <div class="d-flex gap-2 flex-wrap align-items-center" id="bookJobActions">
+          ${isRunning ? `<button type="button" class="btn btn-sm btn-outline-danger" id="bookJobStopBtn"><i class="bi bi-stop-circle me-1"></i>Stop</button>` : ''}
+          ${isPaused ? `<button type="button" class="btn btn-sm btn-primary" id="bookJobContinueBtn"><i class="bi bi-play-fill me-1"></i>Continue</button><button type="button" class="btn btn-sm btn-outline-secondary" id="bookJobDiscardBtn">Clear</button>` : ''}
+          ${isDone ? `<button type="button" class="btn btn-sm btn-outline-secondary" id="bookJobDiscardBtn">Dismiss</button>` : ''}
+        </div>
+      </div>
+      <div class="anki-prog-track mt-2" role="progressbar" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100" aria-label="Book conversion progress">
+        <div class="anki-prog-fill" id="bookJobProgFill" style="width:${pct}%"></div>
+      </div>
+      <div class="small mt-1 text-body-secondary" id="bookJobMsg">${escapeHtml(job.message || '')}</div>
+      <input type="file" id="bookReattachInput" accept=".pdf,application/pdf" hidden>
+      <div class="book-log-wrap">
+        <div class="book-log-head">
+          <span><i class="bi bi-terminal me-1"></i>Conversion Log</span>
+          <span class="small text-body-secondary" id="bookLogCount">${(job.logs || []).length} events</span>
+        </div>
+        <div class="book-log-box" id="bookJobLog" aria-live="polite">${renderBookJobLogEntries(job.logs)}</div>
+      </div>
+    </section>`;
+}
+
+/** Updates the live job card DOM in-place without re-rendering the entire Flashcards page. */
+function updateBookJobCardDom(job) {
+  bookJobState = job ? { ...job } : null;
+  const card = $('#bookJobCard');
+  if (!job) {
+    if (card && !session && viewMode === 'decks') renderFlashcards();
+    return;
+  }
+  if (!card) {
+    if (!session && viewMode === 'decks') renderFlashcards();
+    return;
+  }
+  const total = Math.max(1, Number(job.totalPages) || 1);
+  const done = Math.min(total, Number(job.pagesDone ?? job.completedPages?.length ?? 0));
+  const pct = Math.min(100, Math.round((done / total) * 100));
+  const fill = $('#bookJobProgFill');
+  if (fill) fill.style.width = `${pct}%`;
+  const stats = $('#bookJobStats');
+  if (stats) {
+    stats.innerHTML = `${done.toLocaleString()} / ${total.toLocaleString()} pages (${pct}%) · <strong>${(job.cardsAdded || 0).toLocaleString()}</strong> cards${job.topicsCovered ? ` · <strong>${job.topicsCovered.toLocaleString()}</strong> topics` : ''} · <strong>${(job.visualsCaptured || 0).toLocaleString()}</strong> visuals`;
+  }
+  const msg = $('#bookJobMsg');
+  if (msg) msg.textContent = job.message || '';
+  const logCount = $('#bookLogCount');
+  if (logCount) logCount.textContent = `${(job.logs || []).length} events`;
+  const logBox = $('#bookJobLog');
+  if (logBox) {
+    logBox.innerHTML = renderBookJobLogEntries(job.logs);
+    logBox.scrollTop = logBox.scrollHeight;
+  }
+  // If status transitioned (e.g. running -> paused or running -> done), re-render to swap Stop/Continue buttons & refresh deck counts
+  const curBadge = $('#bookJobBadge')?.textContent || '';
+  const wantRunning = job.status === 'running';
+  const wasRunning = curBadge.startsWith('Running');
+  if (wantRunning !== wasRunning && !session && viewMode === 'decks') {
+    updateDueBadge().catch(() => {});
+    renderFlashcards();
+  }
+}
+
 function bookToAnkiPanelHtml(libraryPdfs = []) {
   if (!bookOpen) return '';
   const info = bookInfo;
+  const isRunning = bookJobState?.status === 'running';
   return `
     <section class="anki-panel" aria-label="Convert medical book PDF to Anki flashcards">
       <div class="anki-panel-head">
         <div>
           <h3 class="anki-panel-title"><i class="bi bi-journal-arrow-up me-1"></i>Book → Anki Studio (600 MB+ / 1 GB+ PDF Ready)</h3>
-          <p class="anki-panel-sub">Streams huge textbooks 100% locally in your browser (zero upload limit), untangles concepts by chapter, preserves high-res diagrams/tables &amp; adds them straight to Flashcards.</p>
+          <p class="anki-panel-sub">Streams huge textbooks 100% locally in your browser (zero upload limit), runs 3× parallel Deep AI synthesis, preserves high-res diagrams/tables &amp; adds them straight to Flashcards.</p>
         </div>
         <button type="button" class="btn btn-icon" id="bookCloseBtn" aria-label="Close Book to Anki"><i class="bi bi-x-lg"></i></button>
       </div>
@@ -461,9 +572,6 @@ function bookToAnkiPanelHtml(libraryPdfs = []) {
           : ''
       }
       <div class="anki-status" id="bookStatus" hidden></div>
-      <div class="anki-prog-track" id="bookProgTrack" hidden>
-        <div class="anki-prog-fill" id="bookProgFill" style="width:0%"></div>
-      </div>
       ${
         info
           ? `<div class="anki-preview">
@@ -488,7 +596,7 @@ function bookToAnkiPanelHtml(libraryPdfs = []) {
               <div class="book-mode-row">
                 <label class="form-check small mb-0">
                   <input type="radio" class="form-check-input" name="bookSynthMode" value="ai" checked>
-                  <span><strong>Deep SmartMedicineLM AI</strong> (zero-skip sweep · untangled Cloze + Q&amp;A + First-Principles WHY)</span>
+                  <span><strong>Deep SmartMedicineLM AI (3× parallel)</strong> · zero-skip sweep + Cloze + First-Principles WHY</span>
                 </label>
                 <label class="form-check small mb-0">
                   <input type="radio" class="form-check-input" name="bookSynthMode" value="offline">
@@ -501,8 +609,7 @@ function bookToAnkiPanelHtml(libraryPdfs = []) {
                   <span>Preserve high-res diagrams, tables &amp; images (+ Visual Review deck)</span>
                 </label>
                 <div class="d-flex gap-2">
-                  ${bookRunning ? `<button type="button" class="btn btn-outline-danger btn-sm" id="bookStopBtn"><i class="bi bi-stop-circle me-1"></i>Stop &amp; Keep Saved</button>` : ''}
-                  <button type="button" class="btn btn-primary btn-sm" id="bookConvertBtn" ${bookRunning ? 'disabled' : ''}><i class="bi bi-magic me-1"></i>Convert to Anki</button>
+                  <button type="button" class="btn btn-primary btn-sm" id="bookConvertBtn" ${isRunning ? 'disabled' : ''}><i class="bi bi-magic me-1"></i>Convert to Anki</button>
                 </div>
               </div>
             </div>`
@@ -545,6 +652,27 @@ export async function renderFlashcards() {
   if (session) return renderReview();
   detachReviewKeys();
   revokeMediaUrls();
+
+  // Reattach to any running/paused Book-to-Anki job (and auto-resume after a browser refresh!)
+  let hasSavedJob = Boolean(bookJobState);
+  try {
+    if (!hasSavedJob && localStorage.getItem('sm_book_anki_job_v1')) hasSavedJob = true;
+  } catch { /* ignore */ }
+  if (hasSavedJob) {
+    const mod = await import('./book-to-anki.js');
+    if (!bookJobUnsub) bookJobUnsub = mod.subscribeBookJob(updateBookJobCardDom);
+    bookJobState = mod.getActiveBookJob();
+    if (bookJobState?.status === 'running') {
+      mod.autoResumeBookJobIfNeeded(async (res) => {
+        await updateDueBadge();
+        if (!res.aborted) {
+          toast(`Book conversion complete: ${res.cardsAdded.toLocaleString()} cards & ${res.visualsCaptured.toLocaleString()} visuals!`, 'success', 4500);
+        }
+        if (!session && viewMode === 'decks') renderFlashcards();
+      }).catch(() => {});
+    }
+  }
+
   const cards = (await db.all('flashcards')).sort((a, b) => a.due - b.due);
   await classifyMissing(cards);
   const now = Date.now();
@@ -573,6 +701,7 @@ export async function renderFlashcards() {
         <button type="button" class="anki-icon-btn" id="pairsBtn" title="Look-alike pairs" aria-label="Look-alike pairs"><i class="bi bi-intersect"></i></button>
       </div>
     </div>
+    ${bookJobCardHtml(bookJobState)}
     ${bookToAnkiPanelHtml(libraryPdfs)}
     ${ankiImportPanelHtml()}
     ${forecastCard(cards)}
@@ -897,25 +1026,68 @@ function wireAnkiImportPanel(page) {
 }
 
 function wireBookToAnkiPanel(page, libraryPdfs = []) {
+  const onJobFinished = async (res) => {
+    await updateDueBadge();
+    if (!res.aborted) {
+      const topicSummary = res.topicsCovered ? ` across ${res.topicsCovered.toLocaleString()} topics` : '';
+      toast(`Added ${res.cardsAdded.toLocaleString()} cards${topicSummary} & ${res.visualsCaptured.toLocaleString()} high-res visuals from ${res.pagesDone.toLocaleString()} pages!`, 'success', 4500);
+    }
+    if (!session && viewMode === 'decks') renderFlashcards();
+  };
+
+  // Wire live job card controls (Stop / Continue / Clear / Re-attach PDF after refresh)
+  $('#bookJobStopBtn')?.addEventListener('click', async () => {
+    const { stopBookJob } = await import('./book-to-anki.js');
+    stopBookJob();
+    toast('Conversion paused — all saved cards & progress kept. Click Continue anytime.', 'info', 3000);
+  });
+  const resumeWithOptionalFile = async (file = null) => {
+    const mod = await import('./book-to-anki.js');
+    if (!bookJobUnsub) bookJobUnsub = mod.subscribeBookJob(updateBookJobCardDom);
+    try {
+      bookJobState = await mod.startOrResumeBookJob({ file, resume: true, onComplete: onJobFinished });
+      renderFlashcards();
+    } catch (err) {
+      if (err?.message === 'NEED_PDF_REATTACH') {
+        toast('Select your PDF once to continue right from where it paused.', 'info', 3500);
+        $('#bookReattachInput')?.click();
+      } else {
+        toast(err?.message || 'Could not continue conversion.', 'warning', 3200);
+      }
+    }
+  };
+  $('#bookJobContinueBtn')?.addEventListener('click', () => resumeWithOptionalFile(null));
+  $('#bookReattachInput')?.addEventListener('change', (e) => {
+    const f = e.target.files?.[0];
+    if (f) resumeWithOptionalFile(f);
+  });
+  $('#bookJobDiscardBtn')?.addEventListener('click', async () => {
+    const { discardBookJob } = await import('./book-to-anki.js');
+    await discardBookJob();
+    bookJobState = null;
+    renderFlashcards();
+  });
+  const logBox = $('#bookJobLog');
+  if (logBox) logBox.scrollTop = logBox.scrollHeight;
+
   const toggleBook = () => {
-    if (bookRunning) return;
     bookOpen = !bookOpen;
     if (bookOpen) { ankiOpen = false; ankiParsed = null; }
-    else { bookInfo?.pdf?.destroy?.().catch(() => {}); bookInfo = null; }
+    else { bookInfo?.pdf?.destroy?.().catch(() => {}); bookInfo = null; bookFile = null; bookDocId = null; }
     renderFlashcards();
   };
   $('#openBookAnkiBtn')?.addEventListener('click', toggleBook);
   $('#emptyBookAnki')?.addEventListener('click', () => { bookOpen = true; ankiOpen = false; renderFlashcards(); });
   $('#bookCloseBtn')?.addEventListener('click', () => {
-    if (bookRunning && bookSignal) bookSignal.aborted = true;
     bookOpen = false;
-    bookRunning = false;
     bookInfo?.pdf?.destroy?.().catch(() => {});
     bookInfo = null;
+    bookFile = null;
+    bookDocId = null;
     renderFlashcards();
   });
 
-  const handleBookBlob = async (fileOrBlob, fallbackName = 'Medical Book.pdf') => {
+  const handleBookBlob = async (fileOrBlob, fallbackName = 'Medical Book.pdf', docId = null) => {
     if (!fileOrBlob) return;
     const statusEl = $('#bookStatus');
     if (statusEl) {
@@ -928,6 +1100,8 @@ function wireBookToAnkiPanel(page, libraryPdfs = []) {
       const file = fileOrBlob.name ? fileOrBlob : new File([fileOrBlob], fallbackName, { type: 'application/pdf' });
       bookInfo?.pdf?.destroy?.().catch(() => {});
       bookInfo = await inspectBookPdf(file);
+      bookFile = file;
+      bookDocId = docId;
       renderFlashcards();
     } catch (err) {
       if (statusEl) {
@@ -941,31 +1115,32 @@ function wireBookToAnkiPanel(page, libraryPdfs = []) {
   const fileInput = $('#bookFileInput');
   const dropZone = $('#bookDropZone');
   $('#bookPickBtn')?.addEventListener('click', () => fileInput?.click());
-  fileInput?.addEventListener('change', () => handleBookBlob(fileInput.files?.[0]));
+  fileInput?.addEventListener('change', () => handleBookBlob(fileInput.files?.[0], 'Medical Book.pdf', null));
   dropZone?.addEventListener('dragover', (e) => { e.preventDefault(); dropZone.classList.add('is-over'); });
   dropZone?.addEventListener('dragleave', () => dropZone.classList.remove('is-over'));
   dropZone?.addEventListener('drop', (e) => {
     e.preventDefault();
     dropZone.classList.remove('is-over');
-    handleBookBlob(e.dataTransfer?.files?.[0]);
+    handleBookBlob(e.dataTransfer?.files?.[0], 'Medical Book.pdf', null);
   });
 
   page.querySelectorAll('[data-book-lib]').forEach((btn) =>
     btn.addEventListener('click', async () => {
       const doc = libraryPdfs.find((d) => d.id === btn.dataset.bookLib);
       if (!doc) return;
-      const fileRec = await db.get('files', doc.fileId || doc.id).catch(() => null);
+      const targetId = doc.fileId || doc.id;
+      const fileRec = await db.get('files', targetId).catch(() => null);
       if (!fileRec?.blob) {
         toast('Original PDF file is not stored locally on this device — choose it with "Choose PDF" instead.', 'warning', 3600);
         return;
       }
-      handleBookBlob(fileRec.blob, doc.title || doc.fileName || doc.name || 'Library Book.pdf');
+      handleBookBlob(fileRec.blob, doc.title || doc.fileName || doc.name || 'Library Book.pdf', targetId);
     }),
   );
 
   const updateConvertCount = () => {
     const btn = $('#bookConvertBtn');
-    if (!btn || !bookInfo || bookRunning) return;
+    if (!btn || !bookInfo || bookJobState?.status === 'running') return;
     const checkedIds = new Set([...page.querySelectorAll('[data-book-ch]:checked')].map((x) => x.dataset.bookCh));
     const sel = bookInfo.chapters.filter((ch) => checkedIds.has(ch.id));
     const pages = sel.reduce((s, ch) => s + Math.max(0, ch.endPage - ch.startPage + 1), 0);
@@ -975,95 +1150,39 @@ function wireBookToAnkiPanel(page, libraryPdfs = []) {
   page.querySelectorAll('[data-book-ch]').forEach((cb) => cb.addEventListener('change', updateConvertCount));
   $('#bookSelAll')?.addEventListener('click', () => { page.querySelectorAll('[data-book-ch]').forEach((cb) => (cb.checked = true)); updateConvertCount(); });
   $('#bookSelNone')?.addEventListener('click', () => { page.querySelectorAll('[data-book-ch]').forEach((cb) => (cb.checked = false)); updateConvertCount(); });
-  if (bookInfo && !bookRunning) updateConvertCount();
-
-  $('#bookStopBtn')?.addEventListener('click', () => {
-    if (bookSignal) bookSignal.aborted = true;
-  });
+  if (bookInfo && bookJobState?.status !== 'running') updateConvertCount();
 
   $('#bookConvertBtn')?.addEventListener('click', async () => {
-    if (!bookInfo || bookRunning) return;
+    if (!bookInfo || bookJobState?.status === 'running') return;
     const checkedIds = new Set([...page.querySelectorAll('[data-book-ch]:checked')].map((x) => x.dataset.bookCh));
     const chapters = bookInfo.chapters.filter((ch) => checkedIds.has(ch.id));
     if (!chapters.length) return;
     const mode = page.querySelector('input[name="bookSynthMode"]:checked')?.value || 'ai';
     const captureVisuals = Boolean($('#bookKeepVisuals')?.checked);
 
-    bookRunning = true;
-    bookSignal = { aborted: false };
-    const statusEl = $('#bookStatus');
-    const progTrack = $('#bookProgTrack');
-    const progFill = $('#bookProgFill');
-    const convertBtn = $('#bookConvertBtn');
-    if (convertBtn) {
-      convertBtn.disabled = true;
-      convertBtn.innerHTML = `<span class="spinner-border spinner-border-sm me-1" role="status" aria-hidden="true"></span>Converting…`;
-    }
-    if (progTrack) progTrack.hidden = false;
-    if (statusEl) {
-      statusEl.hidden = false;
-      statusEl.className = 'anki-status';
-      statusEl.innerHTML = `<span class="spinner-border spinner-border-sm me-2" role="status" aria-hidden="true"></span><span>Starting ${mode === 'ai' ? 'AI' : 'instant offline'} synthesis…</span>`;
-    }
-    // Insert a live Stop button right beside Convert so the user can pause anytime without losing saved cards
-    let stopBtn = $('#bookStopBtn');
-    if (!stopBtn && convertBtn?.parentElement) {
-      stopBtn = document.createElement('button');
-      stopBtn.type = 'button';
-      stopBtn.id = 'bookStopBtn';
-      stopBtn.className = 'btn btn-outline-danger btn-sm';
-      stopBtn.innerHTML = `<i class="bi bi-stop-circle me-1"></i>Stop &amp; Keep Saved`;
-      stopBtn.addEventListener('click', () => { if (bookSignal) bookSignal.aborted = true; });
-      convertBtn.parentElement.prepend(stopBtn);
-    }
-
     try {
-      const { synthesizeBookToAnki } = await import('./book-to-anki.js');
-      const res = await synthesizeBookToAnki({
-        pdf: bookInfo.pdf,
-        pdfjsLib: bookInfo.pdfjsLib,
-        bookTitle: bookInfo.bookTitle,
+      const mod = await import('./book-to-anki.js');
+      if (!bookJobUnsub) bookJobUnsub = mod.subscribeBookJob(updateBookJobCardDom);
+      bookInfo?.pdf?.destroy?.().catch(() => {});
+      const title = bookInfo.bookTitle;
+      const fileToRun = bookFile;
+      const docIdToRun = bookDocId;
+      bookOpen = false;
+      bookInfo = null;
+      bookJobState = await mod.startOrResumeBookJob({
+        file: fileToRun,
+        docId: docIdToRun,
+        bookTitle: title,
         chapters,
         mode,
         captureVisuals,
         exam: state.settings.exam || 'step1',
-        signal: bookSignal,
-        onProgress: ({ pagesDone, totalPages, cardsAdded, visualsCaptured, topicsCovered = 0, message, status }) => {
-          const pct = totalPages ? Math.min(100, Math.round((pagesDone / totalPages) * 100)) : 0;
-          if (progFill) progFill.style.width = `${pct}%`;
-          if (statusEl) {
-            const topicNote = topicsCovered ? ` · <strong>${topicsCovered.toLocaleString()}</strong> topics` : '';
-            statusEl.innerHTML = `<span class="spinner-border spinner-border-sm me-2" role="status" aria-hidden="true"></span><span>${escapeHtml(message || status || 'Synthesizing…')} · <strong>${cardsAdded.toLocaleString()}</strong> cards${topicNote} &amp; <strong>${visualsCaptured.toLocaleString()}</strong> visuals (${pct}%)</span>`;
-          }
-        },
+        resume: false,
+        onComplete: onJobFinished,
       });
-      await updateDueBadge();
-      bookRunning = false;
-      bookSignal = null;
-      bookOpen = false;
-      bookInfo?.pdf?.destroy?.().catch(() => {});
-      bookInfo = null;
-      viewMode = 'decks';
-      const topicSummary = res.topicsCovered ? ` across ${res.topicsCovered.toLocaleString()} topics` : '';
-      toast(
-        `${res.aborted ? 'Stopped early — kept' : 'Added'} ${res.cardsAdded.toLocaleString()} cards${topicSummary} & ${res.visualsCaptured.toLocaleString()} high-res visuals from ${res.pagesDone.toLocaleString()} pages!`,
-        'success',
-        4500,
-      );
       renderFlashcards();
     } catch (err) {
-      bookRunning = false;
-      bookSignal = null;
-      if (convertBtn) {
-        convertBtn.disabled = false;
-        convertBtn.innerHTML = `<i class="bi bi-magic me-1"></i>Convert to Anki`;
-      }
-      stopBtn?.remove();
-      if (statusEl) {
-        statusEl.hidden = false;
-        statusEl.className = 'anki-status is-error';
-        statusEl.innerHTML = `<i class="bi bi-exclamation-triangle me-1"></i>${escapeHtml(err?.message || 'Book conversion failed.')}`;
-      }
+      toast(err?.message || 'Could not start book conversion.', 'danger', 3400);
     }
   });
 }
