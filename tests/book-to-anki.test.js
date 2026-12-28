@@ -2,24 +2,61 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { TOOL_TASKS } from '../ai/tasks/tools.js';
-import { extractOfflineCardsFromPageText, inspectPdfChapters } from '../frontend/js/book-to-anki.js';
+import { extractOfflineCardsFromPageText, inspectPdfChapters, chunkBookPages } from '../frontend/js/book-to-anki.js';
 import { extractCardsFromAnkiDb } from '../frontend/js/anki-import.js';
 
 describe('Book-to-Anki Studio & high-res card visuals', () => {
-  it('registers bookcards AI tool task with strict page-citation & untangled Cloze rules', () => {
+  it('registers bookcards AI tool task with zero-skip SmartMedicineLM understanding & continuation sweep', () => {
     assert.equal(typeof TOOL_TASKS.bookcards, 'function');
     const req = TOOL_TASKS.bookcards({
       bookTitle: 'MedStudy Pediatrics',
       chapter: '04 Cardiology',
       exam: 'step1',
       text: '[PAGE 112]\nTetralogy of Fallot: PROVe (Pulmonary stenosis, RVH, Overriding aorta, VSD). Squatting increases SVR and reduces right-to-left shunt.',
+      alreadyCovered: ['Tetralogy of Fallot PROVe components'],
     });
     const userMsg = req.messages?.[0]?.content || '';
-    assert.ok(req.system.includes('untangled'), 'system prompt should enforce untangled atomic cards');
+    assert.equal(req.maxTokens, 4096);
+    assert.ok(req.system.includes('untangle'), 'system prompt should enforce untangled atomic cards');
+    assert.ok(req.system.includes('"topicsCovered"'), 'system prompt should track topicsCovered');
+    assert.ok(req.system.includes('"hasMore"'), 'system prompt should support zero-skip hasMore sweep');
     assert.ok(req.system.includes('"why"'), 'system prompt should require first-principles why');
+    assert.ok(req.system.includes('"check"'), 'system prompt should require Derive WHY check');
     assert.ok(userMsg.includes('MedStudy Pediatrics'));
     assert.ok(userMsg.includes('04 Cardiology'));
+    assert.ok(userMsg.includes('CONTINUATION SWEEP'));
+    assert.ok(userMsg.includes('Tetralogy of Fallot PROVe components'));
     assert.ok(userMsg.includes('[PAGE 112]'));
+  });
+
+  it('chunkBookPages splits ultra-dense pages cleanly without dropping text and carries active subheadings', () => {
+    const denseLines = [
+      'Congenital Heart Disease',
+      ...Array.from({ length: 40 }, (_, i) => `Concept ${i + 1}: Detailed clinical mechanism, diagnostic criteria, and first-line management pearl number ${i + 1}.`),
+    ].join('\n');
+    const chunks = chunkBookPages([{ page: 112, text: denseLines }], { maxChars: 1200, maxPages: 2 });
+    assert.ok(chunks.length >= 3, `expected >= 3 chunks for dense page, got ${chunks.length}`);
+    assert.ok(chunks[0].text.includes('Concept 1:'));
+    assert.ok(chunks[chunks.length - 1].text.includes('Concept 40:'), 'final concept on dense page must never be truncated');
+    assert.ok(chunks[1].text.includes('Congenital Heart Disease'), 'active subheading should carry into continuation part');
+    for (const ch of chunks) assert.deepEqual(ch.pages, [112]);
+  });
+
+  it('chunkBookPages packs two light pages together but gives dense pages dedicated chunks', () => {
+    const light1 = 'A'.repeat(1000);
+    const light2 = 'B'.repeat(1000);
+    const dense3 = 'C'.repeat(3200);
+    const chunks = chunkBookPages(
+      [
+        { page: 1, text: light1 },
+        { page: 2, text: light2 },
+        { page: 3, text: dense3 },
+      ],
+      { maxChars: 4200, maxPages: 2 },
+    );
+    assert.equal(chunks.length, 2);
+    assert.deepEqual(chunks[0].pages, [1, 2]);
+    assert.deepEqual(chunks[1].pages, [3]);
   });
 
   it('extractOfflineCardsFromPageText untangles definitions, causal arrows, and headings with page refs', () => {

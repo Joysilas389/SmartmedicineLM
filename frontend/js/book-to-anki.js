@@ -266,6 +266,67 @@ async function renderPageVisualBlob(page) {
   return blob;
 }
 
+/**
+ * Adaptively chunks extracted pages by character budget so dense textbook pages are NEVER
+ * silently truncated. Any single page exceeding `maxChars` is split cleanly on line boundaries
+ * (carrying forward its `[PAGE N]` marker and active subheading) so zero concepts are dropped.
+ */
+export function chunkBookPages(pageEntries, { maxChars = 4200, maxPages = 2 } = {}) {
+  const chunks = [];
+  let curText = '';
+  let curPages = [];
+
+  const flush = () => {
+    if (curText.trim()) {
+      chunks.push({ text: curText.trim(), pages: curPages.slice() });
+    }
+    curText = '';
+    curPages = [];
+  };
+
+  for (const entry of pageEntries || []) {
+    const p = Number(entry?.page) || 1;
+    const body = String(entry?.text || '').trim();
+    if (body.length < 25) continue;
+
+    const tagged = `[PAGE ${p}]\n${body}`;
+    if (tagged.length > maxChars) {
+      // Flush any accumulated pages first, then split this dense page cleanly along line boundaries
+      flush();
+      const lines = body.split('\n');
+      let part = '';
+      let activeHeading = '';
+      let partNum = 1;
+      for (const ln of lines) {
+        const trimmed = ln.trim();
+        if (trimmed.length >= 4 && trimmed.length <= 72 && !/[.!?;]$/.test(trimmed) && /^[A-Z0-9]/.test(trimmed)) {
+          activeHeading = trimmed;
+        }
+        const candidate = part ? `${part}\n${ln}` : ln;
+        if (candidate.length + 32 > maxChars && part.length >= 200) {
+          chunks.push({ text: `[PAGE ${p} (part ${partNum})]\n${part.trim()}`, pages: [p] });
+          partNum++;
+          part = activeHeading && !ln.includes(activeHeading) ? `${activeHeading}\n${ln}` : ln;
+        } else {
+          part = candidate;
+        }
+      }
+      if (part.trim()) {
+        chunks.push({ text: `[PAGE ${p}${partNum > 1 ? ` (part ${partNum})` : ''}]\n${part.trim()}`, pages: [p] });
+      }
+      continue;
+    }
+
+    if (curPages.length >= maxPages || (curText && curText.length + tagged.length + 2 > maxChars)) {
+      flush();
+    }
+    curText = curText ? `${curText}\n\n${tagged}` : tagged;
+    curPages.push(p);
+  }
+  flush();
+  return chunks;
+}
+
 /** Normalizes an AI or offline card into a ready-to-store SmartMedicineLM flashcard. */
 function buildStoredCard(raw, { bookTitle, chapterTitle, mediaId = null, existingKeys, now }) {
   let q = String(raw.q || '').trim();
@@ -295,6 +356,7 @@ function buildStoredCard(raw, { bookTitle, chapterTitle, mediaId = null, existin
   if (existingKeys.has(key)) return null;
   existingKeys.add(key);
 
+  const customCheck = String(raw.check || '').trim();
   return {
     id: uid('bookcard'),
     q,
@@ -302,7 +364,7 @@ function buildStoredCard(raw, { bookTitle, chapterTitle, mediaId = null, existin
     type,
     why: String(raw.why || '').trim(),
     whyChain: String(raw.chain || '').trim(),
-    whyCheck: raw.why ? `Why is this true? Derive the mechanism (p. ${pageNum}).` : '',
+    whyCheck: customCheck || (raw.why ? `Why is this true? Derive the mechanism (p. ${pageNum}).` : ''),
     tags: Array.isArray(raw.tags) ? raw.tags.map((t) => String(t).trim()).filter(Boolean).slice(0, 8) : [],
     deck,
     category: 'anki',
@@ -327,6 +389,8 @@ function buildStoredCard(raw, { bookTitle, chapterTitle, mediaId = null, existin
 /**
  * Synthesizes selected chapters of a PDF (including 600 MB+ books!) into flashcards + high-res
  * diagram/table visuals and saves them continuously into IndexedDB `flashcards` & `files`.
+ * Uses adaptive character-budgeted chunking + automatic zero-skip continuation sweeps so dense
+ * textbooks never lose concepts or topics.
  */
 export async function synthesizeBookToAnki({
   pdf,
@@ -347,20 +411,32 @@ export async function synthesizeBookToAnki({
   let pagesDone = 0;
   let cardsAdded = 0;
   let visualsCaptured = 0;
+  const topicsCoveredSet = new Set();
   let generateJsonFn = null;
   if (mode === 'ai') {
     const mod = await import('./ai-tasks.js');
     generateJsonFn = mod.generateJson;
   }
 
+  const emitProgress = (msg) =>
+    onProgress({
+      pagesDone,
+      totalPages,
+      cardsAdded,
+      visualsCaptured,
+      topicsCovered: topicsCoveredSet.size,
+      message: msg,
+      status: msg,
+    });
+
   for (const ch of chapters) {
     if (signal.aborted) break;
-    const BATCH_PAGES = mode === 'ai' ? 3 : 6;
+    const READ_WINDOW = mode === 'ai' ? 2 : 6;
 
-    for (let pStart = ch.startPage; pStart <= ch.endPage; pStart += BATCH_PAGES) {
+    for (let pStart = ch.startPage; pStart <= ch.endPage; pStart += READ_WINDOW) {
       if (signal.aborted) break;
-      const pEnd = Math.min(ch.endPage, pStart + BATCH_PAGES - 1);
-      const batchTexts = [];
+      const pEnd = Math.min(ch.endPage, pStart + READ_WINDOW - 1);
+      const pageEntries = [];
       const pageMedia = new Map(); // pageNum -> mediaId
       const visualReviewCards = [];
       const now = Date.now();
@@ -399,78 +475,98 @@ export async function synthesizeBookToAnki({
         }
 
         if (pageText.length >= 25) {
-          batchTexts.push(`[PAGE ${p}]\n${pageText}`);
+          pageEntries.push({ page: p, text: pageText });
         }
         page.cleanup?.();
         pagesDone++;
-        onProgress({
-          pagesDone,
-          totalPages,
-          cardsAdded,
-          visualsCaptured,
-          status: `Reading ${ch.title} · p. ${p}/${ch.endPage} (${cardsAdded} cards, ${visualsCaptured} visuals)…`,
-        });
+        emitProgress(`Reading ${ch.title} · p. ${p}/${ch.endPage}`);
       }
 
       if (signal.aborted) break;
 
       const batchCards = [...visualReviewCards];
-      if (batchTexts.length) {
+      if (pageEntries.length) {
         if (mode === 'ai' && generateJsonFn) {
-          onProgress({
-            pagesDone,
-            totalPages,
-            cardsAdded,
-            visualsCaptured,
-            status: `Synthesizing ${ch.title} pp. ${pStart}–${pEnd} with AI…`,
-          });
-          try {
-            const res = await generateJsonFn('bookcards', {
-              bookTitle,
-              chapter: ch.title,
-              text: batchTexts.join('\n\n'),
-              exam,
-              maxCards: Math.min(16, (pEnd - pStart + 1) * 5),
-            });
-            for (const item of res?.cards || []) {
-              const pNum = Number(item.page) || pStart;
-              const stored = buildStoredCard(item, {
-                bookTitle,
-                chapterTitle: ch.title,
-                mediaId: pageMedia.get(pNum) || pageMedia.values().next().value || null,
-                existingKeys,
-                now,
-              });
-              if (stored) batchCards.push(stored);
-            }
-          } catch {
-            // Graceful fallback to offline extractor for this batch so progress is NEVER lost!
-            for (let p = pStart; p <= pEnd; p++) {
-              const seg = batchTexts.find((t) => t.startsWith(`[PAGE ${p}]`));
-              if (!seg) continue;
-              const off = extractOfflineCardsFromPageText(seg.replace(/^\[PAGE \d+\]\n/, ''), { bookTitle, chapter: ch.title, page: p });
-              for (const item of off) {
-                const stored = buildStoredCard(item, {
+          // Adaptive chunking guarantees dense pages are never truncated & get full dedicated attention
+          const chunks = chunkBookPages(pageEntries, { maxChars: 4200, maxPages: 2 });
+          for (let ci = 0; ci < chunks.length; ci++) {
+            if (signal.aborted) break;
+            const chunk = chunks[ci];
+            const pageLabel = chunk.pages.length > 1 ? `pp. ${chunk.pages[0]}–${chunk.pages[chunk.pages.length - 1]}` : `p. ${chunk.pages[0]}`;
+            emitProgress(`Deep AI synthesis: ${ch.title} (${pageLabel}${chunks.length > 1 ? `, part ${ci + 1}/${chunks.length}` : ''})…`);
+
+            try {
+              const alreadyCovered = [];
+              // Pass 1: Exhaustive SmartMedicineLM synthesis; Pass 2 (only if AI reports hasMore=true): zero-skip sweep
+              for (let pass = 0; pass < 2; pass++) {
+                if (signal.aborted) break;
+                if (pass === 1) {
+                  emitProgress(`Zero-skip completeness sweep: ${ch.title} (${pageLabel})…`);
+                }
+                const res = await generateJsonFn('bookcards', {
                   bookTitle,
-                  chapterTitle: ch.title,
-                  mediaId: pageMedia.get(p) || null,
-                  existingKeys,
-                  now,
+                  chapter: ch.title,
+                  text: chunk.text,
+                  exam,
+                  maxCards: pass === 0 ? 20 : 14,
+                  alreadyCovered: pass === 1 ? alreadyCovered : undefined,
                 });
-                if (stored) batchCards.push(stored);
+
+                for (const t of res?.topicsCovered || []) {
+                  const cleanT = String(t || '').trim();
+                  if (cleanT) {
+                    topicsCoveredSet.add(cleanT.toLowerCase());
+                    alreadyCovered.push(cleanT);
+                  }
+                }
+
+                let passAdded = 0;
+                for (const item of res?.cards || []) {
+                  const pNum = Number(item.page) || chunk.pages[0] || pStart;
+                  const stored = buildStoredCard(item, {
+                    bookTitle,
+                    chapterTitle: ch.title,
+                    mediaId: pageMedia.get(pNum) || pageMedia.values().next().value || null,
+                    existingKeys,
+                    now,
+                  });
+                  if (stored) {
+                    batchCards.push(stored);
+                    passAdded++;
+                    if (alreadyCovered.length < 40) alreadyCovered.push(stored.q.slice(0, 90));
+                  }
+                }
+
+                // Only trigger pass 2 when the AI explicitly flags remaining concepts and pass 1 produced cards
+                if (!res?.hasMore || passAdded === 0) break;
+              }
+            } catch {
+              // Graceful fallback to offline extractor for this chunk so progress is NEVER lost!
+              for (const p of chunk.pages) {
+                const entry = pageEntries.find((e) => e.page === p);
+                if (!entry) continue;
+                const off = extractOfflineCardsFromPageText(entry.text, { bookTitle, chapter: ch.title, page: p });
+                for (const item of off) {
+                  const stored = buildStoredCard(item, {
+                    bookTitle,
+                    chapterTitle: ch.title,
+                    mediaId: pageMedia.get(p) || null,
+                    existingKeys,
+                    now,
+                  });
+                  if (stored) batchCards.push(stored);
+                }
               }
             }
           }
         } else {
-          for (let p = pStart; p <= pEnd; p++) {
-            const seg = batchTexts.find((t) => t.startsWith(`[PAGE ${p}]`));
-            if (!seg) continue;
-            const off = extractOfflineCardsFromPageText(seg.replace(/^\[PAGE \d+\]\n/, ''), { bookTitle, chapter: ch.title, page: p });
+          for (const entry of pageEntries) {
+            const off = extractOfflineCardsFromPageText(entry.text, { bookTitle, chapter: ch.title, page: entry.page });
             for (const item of off) {
               const stored = buildStoredCard(item, {
                 bookTitle,
                 chapterTitle: ch.title,
-                mediaId: pageMedia.get(p) || null,
+                mediaId: pageMedia.get(entry.page) || null,
                 existingKeys,
                 now,
               });
@@ -485,16 +581,17 @@ export async function synthesizeBookToAnki({
         cardsAdded += batchCards.length;
       }
 
-      onProgress({
-        pagesDone,
-        totalPages,
-        cardsAdded,
-        visualsCaptured,
-        status: `Saved ${cardsAdded.toLocaleString()} cards & ${visualsCaptured.toLocaleString()} high-res visuals (${pagesDone}/${totalPages} pages)`,
-      });
+      emitProgress(`Saved ${ch.title} pp. ${pStart}–${pEnd}`);
       await new Promise((r) => setTimeout(r, 0));
     }
   }
 
-  return { pagesDone, totalPages, cardsAdded, visualsCaptured, aborted: Boolean(signal.aborted) };
+  return {
+    pagesDone,
+    totalPages,
+    cardsAdded,
+    visualsCaptured,
+    topicsCovered: topicsCoveredSet.size,
+    aborted: Boolean(signal.aborted),
+  };
 }
