@@ -16,8 +16,8 @@ describe('Book-to-Anki Studio & high-res card visuals', () => {
       alreadyCovered: ['Tetralogy of Fallot PROVe components'],
     });
     const userMsg = req.messages?.[0]?.content || '';
-    assert.equal(req.maxTokens, 4096);
-    assert.ok(req.system.includes('untangle'), 'system prompt should enforce untangled atomic cards');
+    assert.equal(req.maxTokens, 3600);
+    assert.ok(req.system.includes('Untangle'), 'system prompt should enforce untangled atomic cards');
     assert.ok(req.system.includes('"topicsCovered"'), 'system prompt should track topicsCovered');
     assert.ok(req.system.includes('"hasMore"'), 'system prompt should support zero-skip hasMore sweep');
     assert.ok(req.system.includes('"why"'), 'system prompt should require first-principles why');
@@ -195,12 +195,45 @@ describe('Book-to-Anki Studio & high-res card visuals', () => {
     assert.ok(seen.length >= 4 && seen.length <= 6);
   });
 
-  it('flashcards.js, book-to-anki.js & app.js wire 3x parallel conversion, Stop/Continue, auto-resume on refresh, and live log', () => {
+  it('callWithTimeout aborts stalled fetches cleanly instead of hanging forever', async () => {
+    const { callWithTimeout } = await import('../frontend/js/book-to-anki.js');
+    await assert.rejects(
+      () =>
+        callWithTimeout(
+          (sig) =>
+            new Promise((_res, rej) => {
+              sig.addEventListener('abort', () => rej(new Error('Request timed out')));
+            }),
+          25,
+          { aborted: false, controllers: new Set() },
+        ),
+      /timed out/i,
+    );
+  });
+
+  it('inspectPdfChapters sanitizes raw timestamp bookmark titles like 20230822190151002', async () => {
+    const fakePdf = {
+      numPages: 60,
+      async getOutline() {
+        return [{ title: '20230822190151002', dest: [{ num: 1 }] }];
+      },
+      async getPageIndex() {
+        return 0;
+      },
+    };
+    const info = await inspectPdfChapters(fakePdf, 'MedStudy');
+    assert.equal(info.chapters[0].title, 'Section 01 (pp. 1–60)');
+  });
+
+  it('flashcards.js, book-to-anki.js, api/_ai.js & app.js wire 5x fast AI, 45s timeout, Stop/Continue, auto-resume, and live log', () => {
     const src = fs.readFileSync(new URL('../frontend/js/flashcards.js', import.meta.url), 'utf8');
     const bookSrc = fs.readFileSync(new URL('../frontend/js/book-to-anki.js', import.meta.url), 'utf8');
     const appSrc = fs.readFileSync(new URL('../frontend/js/app.js', import.meta.url), 'utf8');
+    const aiSrc = fs.readFileSync(new URL('../api/_ai.js', import.meta.url), 'utf8');
+    assert.ok(aiSrc.includes("'bookcards'"), 'bookcards must be routed to FAST_TASKS for fast model speed');
     assert.ok(bookSrc.includes('openPdfBlob(pdfjsLib, file)'), 'openPdfBlob must receive (pdfjsLib, file) in exact order');
-    assert.ok(bookSrc.includes('concurrency: 3'), 'background job should run 3x parallel AI workers');
+    assert.ok(bookSrc.includes('concurrency: 5'), 'background job should run 5x parallel fast AI workers');
+    assert.ok(bookSrc.includes('requestTimeoutMs: 45000'), 'each AI call must have a strict 45s timeout');
     assert.ok(bookSrc.includes('beforeunload'), 'should guard accidental refresh while running');
     assert.ok(appSrc.includes('autoResumeBookJobIfNeeded'), 'app boot should auto-resume interrupted conversions after refresh');
     assert.ok(src.includes('id="openBookAnkiBtn"'), 'Book -> Anki button should be wired');

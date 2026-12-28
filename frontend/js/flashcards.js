@@ -459,11 +459,12 @@ function bookJobCardHtml(job) {
   const isPaused = job.status === 'paused';
   const isDone = job.status === 'done';
   const badgeText = isRunning
-    ? (job.mode === 'ai' ? 'Running · 3× parallel' : 'Running · Offline')
+    ? (job.mode === 'ai' ? 'Running · 5× fast AI' : 'Running · Offline')
     : isPaused
       ? 'Paused'
       : 'Complete';
   const badgeCls = isRunning ? 'is-running' : isPaused ? 'is-paused' : 'is-done';
+  const speedText = isRunning && job.pagesPerMin ? ` · ~${job.pagesPerMin} pp/min (~${job.etaMin}m left)` : '';
 
   return `
     <section class="anki-panel book-job-card" id="bookJobCard" aria-label="Book conversion progress">
@@ -474,7 +475,7 @@ function bookJobCardHtml(job) {
             <span class="book-job-badge ${badgeCls}" id="bookJobBadge">${badgeText}</span>
           </div>
           <div class="small text-body-secondary mt-1" id="bookJobStats">
-            ${done.toLocaleString()} / ${total.toLocaleString()} pages (${pct}%) · <strong>${(job.cardsAdded || 0).toLocaleString()}</strong> cards${job.topicsCovered ? ` · <strong>${job.topicsCovered.toLocaleString()}</strong> topics` : ''} · <strong>${(job.visualsCaptured || 0).toLocaleString()}</strong> visuals
+            ${done.toLocaleString()} / ${total.toLocaleString()} pages (${pct}%)${speedText} · <strong>${(job.cardsAdded || 0).toLocaleString()}</strong> cards${job.topicsCovered ? ` · <strong>${job.topicsCovered.toLocaleString()}</strong> topics` : ''} · <strong>${(job.visualsCaptured || 0).toLocaleString()}</strong> visuals
           </div>
         </div>
         <div class="d-flex gap-2 flex-wrap align-items-center" id="bookJobActions">
@@ -517,7 +518,8 @@ function updateBookJobCardDom(job) {
   if (fill) fill.style.width = `${pct}%`;
   const stats = $('#bookJobStats');
   if (stats) {
-    stats.innerHTML = `${done.toLocaleString()} / ${total.toLocaleString()} pages (${pct}%) · <strong>${(job.cardsAdded || 0).toLocaleString()}</strong> cards${job.topicsCovered ? ` · <strong>${job.topicsCovered.toLocaleString()}</strong> topics` : ''} · <strong>${(job.visualsCaptured || 0).toLocaleString()}</strong> visuals`;
+    const speedText = job.status === 'running' && job.pagesPerMin ? ` · ~${job.pagesPerMin} pp/min (~${job.etaMin}m left)` : '';
+    stats.innerHTML = `${done.toLocaleString()} / ${total.toLocaleString()} pages (${pct}%)${speedText} · <strong>${(job.cardsAdded || 0).toLocaleString()}</strong> cards${job.topicsCovered ? ` · <strong>${job.topicsCovered.toLocaleString()}</strong> topics` : ''} · <strong>${(job.visualsCaptured || 0).toLocaleString()}</strong> visuals`;
   }
   const msg = $('#bookJobMsg');
   if (msg) msg.textContent = job.message || '';
