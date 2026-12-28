@@ -489,5 +489,33 @@ Shape: {"why":"...","chain":"...","check":"..."}`,
   };
 }
 
-export const TOOL_TASKS = { cardwhy: buildCardWhyRequest, scene3d: buildScene3DRequest, examq: buildExamQuestionRequest, answercheck: buildAnswerCheckRequest, bookpick: buildBookPickRequest, pairs: buildPairsRequest, sim: buildSimRequest, dialogue: buildDialogueRequest, ecg: buildEcgRequest, physio: buildPhysioRequest, calc: buildCalcRequest, mech: buildMechRequest, diagnostics: buildDiagnosticsRequest, detective: buildDetectiveRequest, visual: buildVisualRequest };
+/* ------------------------------------------------------------------ book-to-anki dense page synthesizer */
+export function buildBookCardsRequest(body = {}) {
+  const bookTitle = line(body.bookTitle, 140) || 'Medical Book';
+  const chapter = line(body.chapter, 140) || 'Chapter';
+  const pages = text(body.text, 9500);
+  if (pages.length < 40) return { error: 'Not enough readable text on these pages to synthesize cards.' };
+  const exam = examOf(body.exam);
+  const maxCards = Math.min(18, Math.max(4, Math.round(Number(body.maxCards) || 12)));
+  const maxTokens = 2200;
+  return {
+    system: `You are SmartMedicineLM's medical book-to-Anki synthesizer for ${EXAMS[exam].label}.
+Convert the textbook pages below into crisp, untangled, high-yield Anki flashcards arranged by subtopic — covering EVERY testable fact, discriminator, drug, mechanism, and clinical pearl without skipping important details.
+${ACCURACY}
+Rules:
+- Untangle dense paragraphs into atomic, single-concept cards (mix Cloze fill-in-the-blank using \`{{c1::key term}}\` and sharp clinical Q&A).
+- Keep each card readable on a phone: concise bullets (1–3 short lines), never giant walls of text.
+- Record the exact \`page\` integer from the \`[PAGE N]\` marker where the concept appears.
+- Include \`section\` (short subtopic heading inside "${chapter}"), \`why\` (1–2 sentence first-principles mechanism so the student can derive it), \`chain\` (short "A → B → C" arrow summary), \`yield\` ("high"|"medium"|"low"), and 1–3 short \`tags\`.
+- Produce up to ${maxCards} thorough, non-overlapping cards covering the pages provided.
+${jsonBudgetGuide(maxTokens, 'keep each card concise so the JSON array always closes cleanly')}
+${JSON_ONLY}
+Shape: {"cards":[{"q":"...","a":"...","type":"cloze|basic","section":"...","page":1,"yield":"high|medium|low","why":"...","chain":"...","tags":["..."]}]}`,
+    messages: [{ role: 'user', content: `Book: ${bookTitle}\nChapter: ${chapter}\n\n${pages}` }],
+    maxTokens,
+    temperature: 0.25,
+  };
+}
+
+export const TOOL_TASKS = { bookcards: buildBookCardsRequest, cardwhy: buildCardWhyRequest, scene3d: buildScene3DRequest, examq: buildExamQuestionRequest, answercheck: buildAnswerCheckRequest, bookpick: buildBookPickRequest, pairs: buildPairsRequest, sim: buildSimRequest, dialogue: buildDialogueRequest, ecg: buildEcgRequest, physio: buildPhysioRequest, calc: buildCalcRequest, mech: buildMechRequest, diagnostics: buildDiagnosticsRequest, detective: buildDetectiveRequest, visual: buildVisualRequest };
 

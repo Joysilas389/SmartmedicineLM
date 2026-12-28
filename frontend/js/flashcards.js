@@ -25,9 +25,88 @@ let pageLimit = 50;
 let expandedCardId = null;
 let ankiOpen = false;
 let ankiParsed = null;
+let bookOpen = false;
+let bookInfo = null;
+let bookRunning = false;
+let bookSignal = null;
 let reviewKeyHandler = null;
 const expandedDecks = new Set();
 const RESUME_KEY = 'sm_anki_resume_v1';
+const liveMediaUrls = [];
+
+function revokeMediaUrls() {
+  while (liveMediaUrls.length) {
+    try {
+      URL.revokeObjectURL(liveMediaUrls.pop());
+    } catch {
+      // ignore
+    }
+  }
+}
+
+/** Full-screen tap-to-zoom lightbox for high-resolution tables, diagrams, and textbook pages. */
+function openMediaLightbox(url, caption = '') {
+  document.querySelector('.anki-lightbox')?.remove();
+  const overlay = document.createElement('div');
+  overlay.className = 'anki-lightbox';
+  overlay.setAttribute('role', 'dialog');
+  overlay.setAttribute('aria-modal', 'true');
+  overlay.setAttribute('aria-label', caption || 'High-resolution card visual');
+  overlay.innerHTML = `
+    <div class="anki-lightbox-bar">
+      <span class="text-truncate">${escapeHtml(caption || 'Tap image to zoom · swipe to pan wide tables')}</span>
+      <button type="button" class="btn btn-sm btn-light" data-lb-close>Close</button>
+    </div>
+    <div class="anki-lightbox-stage">
+      <img src="${url}" alt="${escapeHtml(caption || 'High-resolution visual')}">
+    </div>`;
+  const img = overlay.querySelector('img');
+  const close = () => {
+    document.removeEventListener('keydown', onKey);
+    overlay.remove();
+  };
+  const onKey = (e) => {
+    if (e.key === 'Escape') close();
+  };
+  document.addEventListener('keydown', onKey);
+  overlay.querySelector('[data-lb-close]')?.addEventListener('click', close);
+  overlay.addEventListener('click', (e) => {
+    if (e.target === overlay || e.target === overlay.querySelector('.anki-lightbox-stage')) close();
+  });
+  img?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    img.classList.toggle('is-zoomed');
+  });
+  document.body.appendChild(overlay);
+}
+
+/** Loads high-res visual Blob(s) from local IndexedDB `files` store onto a card with tap-to-zoom. */
+async function mountCardMedia(containerEl, card) {
+  if (!containerEl || !card) return;
+  const ids = Array.isArray(card.mediaIds) && card.mediaIds.length ? card.mediaIds : card.mediaId ? [card.mediaId] : [];
+  if (!ids.length) return;
+  containerEl.innerHTML = '';
+  for (const id of ids.slice(0, 4)) {
+    const rec = await db.get('files', id).catch(() => null);
+    if (!rec?.blob) continue;
+    const url = URL.createObjectURL(rec.blob);
+    liveMediaUrls.push(url);
+    const caption = rec.page ? `${rec.bookTitle || card.bookTitle || 'Textbook'} — p. ${rec.page}` : (rec.name || 'Card visual');
+    const frame = document.createElement('div');
+    frame.className = 'anki-media-frame';
+    frame.innerHTML = `
+      <img class="anki-media-img" src="${url}" alt="${escapeHtml(caption)}" loading="lazy">
+      <div class="anki-media-cap">
+        <span><i class="bi bi-image me-1"></i>${escapeHtml(caption)}</span>
+        <span><i class="bi bi-zoom-in me-1"></i>Tap to enlarge</span>
+      </div>`;
+    frame.addEventListener('click', (e) => {
+      e.stopPropagation();
+      openMediaLightbox(url, caption);
+    });
+    containerEl.appendChild(frame);
+  }
+}
 
 function readResumeMap() {
   try {
@@ -349,6 +428,83 @@ function ankiImportPanelHtml() {
     </section>`;
 }
 
+function bookToAnkiPanelHtml(libraryPdfs = []) {
+  if (!bookOpen) return '';
+  const info = bookInfo;
+  return `
+    <section class="anki-panel" aria-label="Convert medical book PDF to Anki flashcards">
+      <div class="anki-panel-head">
+        <div>
+          <h3 class="anki-panel-title"><i class="bi bi-journal-arrow-up me-1"></i>Book → Anki Studio (600 MB+ / 1 GB+ PDF Ready)</h3>
+          <p class="anki-panel-sub">Streams huge textbooks 100% locally in your browser (zero upload limit), untangles concepts by chapter, preserves high-res diagrams/tables &amp; adds them straight to Flashcards.</p>
+        </div>
+        <button type="button" class="btn btn-icon" id="bookCloseBtn" aria-label="Close Book to Anki"><i class="bi bi-x-lg"></i></button>
+      </div>
+      <div class="anki-drop" id="bookDropZone">
+        <input type="file" id="bookFileInput" accept=".pdf,application/pdf" hidden>
+        <i class="bi bi-file-earmark-pdf anki-drop-ico"></i>
+        <div><strong>Drop any textbook PDF (even 600 MB+)</strong> or <button type="button" class="btn btn-sm btn-primary ms-1" id="bookPickBtn">Choose PDF</button></div>
+        <small class="text-body-secondary">Reads 1 MB byte-range chunks locally — never runs out of memory or hits upload caps.</small>
+      </div>
+      ${
+        libraryPdfs.length
+          ? `<div class="book-lib-row">
+              <span class="small text-body-secondary align-self-center">Or pick from your Library:</span>
+              ${libraryPdfs.slice(0, 6).map((d) => `<button type="button" class="btn btn-sm btn-light" data-book-lib="${escapeHtml(d.id)}"><i class="bi bi-book me-1"></i>${escapeHtml(d.name)}</button>`).join('')}
+            </div>`
+          : ''
+      }
+      <div class="anki-status" id="bookStatus" hidden></div>
+      <div class="anki-prog-track" id="bookProgTrack" hidden>
+        <div class="anki-prog-fill" id="bookProgFill" style="width:0%"></div>
+      </div>
+      ${
+        info
+          ? `<div class="anki-preview">
+              <div class="anki-preview-head">
+                <div><strong>${escapeHtml(info.bookTitle)}</strong> · ${info.numPages.toLocaleString()} pages (${info.sizeMb} MB) · ${info.chapters.length} chapter${info.chapters.length === 1 ? '' : 's'}</div>
+                <div class="d-flex gap-2">
+                  <button type="button" class="btn btn-sm btn-light" id="bookSelAll">Select all</button>
+                  <button type="button" class="btn btn-sm btn-light" id="bookSelNone">Clear</button>
+                </div>
+              </div>
+              <div class="anki-subdeck-list" id="bookChapters">
+                ${info.chapters
+                  .map(
+                    (ch, idx) => `<label class="anki-subdeck-item">
+                      <input type="checkbox" class="form-check-input" data-book-ch="${escapeHtml(ch.id)}" ${idx === 0 || info.chapters.length <= 5 ? 'checked' : ''}>
+                      <span class="anki-subdeck-name">${escapeHtml(ch.title)}</span>
+                      <span class="anki-subdeck-count">pp. ${ch.startPage}–${ch.endPage}</span>
+                    </label>`,
+                  )
+                  .join('')}
+              </div>
+              <div class="book-mode-row">
+                <label class="form-check small mb-0">
+                  <input type="radio" class="form-check-input" name="bookSynthMode" value="ai" checked>
+                  <span><strong>AI Synthesis</strong> (untangled Cloze + Q&amp;A + WHY + exact page)</span>
+                </label>
+                <label class="form-check small mb-0">
+                  <input type="radio" class="form-check-input" name="bookSynthMode" value="offline">
+                  <span><strong>Instant Offline</strong> (0 tokens, fastest for 600+ pages)</span>
+                </label>
+              </div>
+              <div class="anki-preview-foot">
+                <label class="form-check small mb-0">
+                  <input type="checkbox" class="form-check-input" id="bookKeepVisuals" checked>
+                  <span>Preserve high-res diagrams, tables &amp; images (+ Visual Review deck)</span>
+                </label>
+                <div class="d-flex gap-2">
+                  ${bookRunning ? `<button type="button" class="btn btn-outline-danger btn-sm" id="bookStopBtn"><i class="bi bi-stop-circle me-1"></i>Stop &amp; Keep Saved</button>` : ''}
+                  <button type="button" class="btn btn-primary btn-sm" id="bookConvertBtn" ${bookRunning ? 'disabled' : ''}><i class="bi bi-magic me-1"></i>Convert to Anki</button>
+                </div>
+              </div>
+            </div>`
+          : ''
+      }
+    </section>`;
+}
+
 /** Renders recursive AnkiDroid-style collapsible tree rows. */
 function renderTreeRows(nodes, depth = 0) {
   return nodes
@@ -382,6 +538,7 @@ export async function renderFlashcards() {
   const page = $('#flashcardsPage');
   if (session) return renderReview();
   detachReviewKeys();
+  revokeMediaUrls();
   const cards = (await db.all('flashcards')).sort((a, b) => a.due - b.due);
   await classifyMissing(cards);
   const now = Date.now();
@@ -393,6 +550,10 @@ export async function renderFlashcards() {
     return renderBrowseView(page, cards, tree);
   }
 
+  const libraryPdfs = bookOpen
+    ? (await db.all('documents').catch(() => [])).filter((d) => d.fileType === 'pdf' || /\.pdf$/i.test(d.name || ''))
+    : [];
+
   page.innerHTML = `
     <div class="anki-top-bar">
       <div class="anki-top-main">
@@ -401,10 +562,12 @@ export async function renderFlashcards() {
       </div>
       <div class="anki-top-actions">
         <button type="button" class="anki-icon-btn" id="openBrowseAll" title="Search &amp; browse all cards" aria-label="Search and browse all cards"><i class="bi bi-search"></i></button>
+        <button type="button" class="btn btn-sm btn-outline-primary" id="openBookAnkiBtn"><i class="bi bi-journal-arrow-up me-1"></i>Book → Anki</button>
         <button type="button" class="btn btn-sm btn-outline-primary" id="importAnkiBtn"><i class="bi bi-box-arrow-in-down me-1"></i>Import Anki (.apkg)</button>
         <button type="button" class="anki-icon-btn" id="pairsBtn" title="Look-alike pairs" aria-label="Look-alike pairs"><i class="bi bi-intersect"></i></button>
       </div>
     </div>
+    ${bookToAnkiPanelHtml(libraryPdfs)}
     ${ankiImportPanelHtml()}
     ${forecastCard(cards)}
     ${
@@ -417,10 +580,11 @@ export async function renderFlashcards() {
             <div class="anki-tree-list">${renderTreeRows(tree, 0)}</div>
           </div>
           ${due.length ? `<div class="anki-home-foot"><button class="btn btn-primary btn-sm" id="startReview" type="button"><i class="bi bi-play-fill me-1"></i>Review all due (${Math.min(50, due.length)})</button></div>` : ''}`
-        : `<div class="empty-block"><i class="bi bi-stack"></i><p class="mb-1 fw-semibold">No decks yet</p><p class="mb-2">Ask for a lesson from zero, or import your Anki <code>.apkg</code> decks directly.</p><button type="button" class="btn btn-primary btn-sm" id="emptyImportAnki"><i class="bi bi-box-arrow-in-down me-1"></i>Import Anki (.apkg)</button></div>`
+        : `<div class="empty-block"><i class="bi bi-stack"></i><p class="mb-1 fw-semibold">No decks yet</p><p class="mb-2">Convert a textbook PDF (even 600 MB+) into Anki decks, or import existing <code>.apkg</code> decks directly.</p><div class="d-flex gap-2 justify-content-center flex-wrap"><button type="button" class="btn btn-primary btn-sm" id="emptyBookAnki"><i class="bi bi-journal-arrow-up me-1"></i>Book → Anki (PDF)</button><button type="button" class="btn btn-outline-primary btn-sm" id="emptyImportAnki"><i class="bi bi-box-arrow-in-down me-1"></i>Import .apkg</button></div></div>`
     }`;
 
   wireAnkiImportPanel(page);
+  wireBookToAnkiPanel(page, libraryPdfs);
 
   $('#openBrowseAll')?.addEventListener('click', () => {
     viewMode = 'browse';
@@ -536,6 +700,7 @@ function renderBrowseView(page, allCards, tree) {
                     isOpen
                       ? `<div class="card-read-drawer">
                           <div class="card-read-ans">${formatCardFace(clean.a)}</div>
+                          ${c.mediaId || (Array.isArray(c.mediaIds) && c.mediaIds.length) ? `<div class="anki-card-media" data-card-media="${c.id}"></div>` : ''}
                           ${Array.isArray(c.tags) && c.tags.length ? `<div class="card-tags">${c.tags.slice(0, 6).map((t) => `<span class="card-tag">#${escapeHtml(t)}</span>`).join('')}</div>` : ''}
                           <div class="mt-2 d-flex gap-2 flex-wrap">
                             ${c.chatId ? `<button type="button" class="btn btn-sm btn-primary" data-open-chat="${c.id}"><i class="bi bi-chat-left-text me-1"></i>Open saved chat</button>` : ''}
@@ -616,12 +781,21 @@ function renderBrowseView(page, allCards, tree) {
       renderFlashcards();
     }),
   );
+  page.querySelectorAll('[data-card-media]').forEach((el) => {
+    const card = allCards.find((c) => c.id === el.dataset.cardMedia);
+    if (card) mountCardMedia(el, card);
+  });
 }
 
 function wireAnkiImportPanel(page) {
-  const openAnki = () => { ankiOpen = !ankiOpen; if (!ankiOpen) ankiParsed = null; renderFlashcards(); };
+  const openAnki = () => {
+    ankiOpen = !ankiOpen;
+    if (ankiOpen) bookOpen = false;
+    if (!ankiOpen) ankiParsed = null;
+    renderFlashcards();
+  };
   $('#importAnkiBtn')?.addEventListener('click', openAnki);
-  $('#emptyImportAnki')?.addEventListener('click', () => { ankiOpen = true; renderFlashcards(); });
+  $('#emptyImportAnki')?.addEventListener('click', () => { ankiOpen = true; bookOpen = false; renderFlashcards(); });
   $('#ankiCloseBtn')?.addEventListener('click', () => { ankiOpen = false; ankiParsed = null; renderFlashcards(); });
 
   const handleAnkiFile = async (file) => {
@@ -684,22 +858,26 @@ function wireAnkiImportPanel(page) {
     if (statusEl) {
       statusEl.hidden = false;
       statusEl.className = 'anki-status';
-      statusEl.innerHTML = `<span class="spinner-border spinner-border-sm me-2" role="status" aria-hidden="true"></span><span>Saving cards to your library…</span>`;
+      statusEl.innerHTML = `<span class="spinner-border spinner-border-sm me-2" role="status" aria-hidden="true"></span><span>Saving cards &amp; visuals to your library…</span>`;
     }
     try {
       const { importAnkiCards } = await import('./anki-import.js');
       const res = await importAnkiCards(ankiParsed.cards, {
         selectedDecks,
         preserveProgress,
-        onProgress: (done, total) => {
-          if (statusEl) statusEl.innerHTML = `<span class="spinner-border spinner-border-sm me-2" role="status" aria-hidden="true"></span><span>Saving ${done.toLocaleString()} / ${total.toLocaleString()} cards…</span>`;
+        mediaContext: ankiParsed.mediaContext || null,
+        onProgress: (done, total, phase = 'cards') => {
+          if (!statusEl) return;
+          const label = phase === 'images' ? 'high-res visuals' : 'cards';
+          statusEl.innerHTML = `<span class="spinner-border spinner-border-sm me-2" role="status" aria-hidden="true"></span><span>Saving ${done.toLocaleString()} / ${total.toLocaleString()} ${label}…</span>`;
         },
       });
       await updateDueBadge();
       ankiOpen = false;
       ankiParsed = null;
       viewMode = 'decks';
-      toast(`Imported ${res.added.toLocaleString()} Anki card${res.added === 1 ? '' : 's'}${res.skipped ? ` (${res.skipped.toLocaleString()} duplicates skipped)` : ''}!`, 'success', 3200);
+      const imgNote = res.imagesSaved ? ` + ${res.imagesSaved.toLocaleString()} high-res visuals` : '';
+      toast(`Imported ${res.added.toLocaleString()} Anki card${res.added === 1 ? '' : 's'}${imgNote}${res.skipped ? ` (${res.skipped.toLocaleString()} duplicates skipped)` : ''}!`, 'success', 3600);
       renderFlashcards();
     } catch (err) {
       btn.disabled = false;
@@ -712,9 +890,180 @@ function wireAnkiImportPanel(page) {
   });
 }
 
+function wireBookToAnkiPanel(page, libraryPdfs = []) {
+  const toggleBook = () => {
+    if (bookRunning) return;
+    bookOpen = !bookOpen;
+    if (bookOpen) { ankiOpen = false; ankiParsed = null; }
+    else { bookInfo?.pdf?.destroy?.().catch(() => {}); bookInfo = null; }
+    renderFlashcards();
+  };
+  $('#openBookAnkiBtn')?.addEventListener('click', toggleBook);
+  $('#emptyBookAnki')?.addEventListener('click', () => { bookOpen = true; ankiOpen = false; renderFlashcards(); });
+  $('#bookCloseBtn')?.addEventListener('click', () => {
+    if (bookRunning && bookSignal) bookSignal.aborted = true;
+    bookOpen = false;
+    bookRunning = false;
+    bookInfo?.pdf?.destroy?.().catch(() => {});
+    bookInfo = null;
+    renderFlashcards();
+  });
+
+  const handleBookBlob = async (fileOrBlob, fallbackName = 'Medical Book.pdf') => {
+    if (!fileOrBlob) return;
+    const statusEl = $('#bookStatus');
+    if (statusEl) {
+      statusEl.hidden = false;
+      statusEl.className = 'anki-status';
+      statusEl.innerHTML = `<span class="spinner-border spinner-border-sm me-2" role="status" aria-hidden="true"></span><span>Streaming PDF bookmarks locally (zero upload)…</span>`;
+    }
+    try {
+      const { inspectBookPdf } = await import('./book-to-anki.js');
+      const file = fileOrBlob.name ? fileOrBlob : new File([fileOrBlob], fallbackName, { type: 'application/pdf' });
+      bookInfo?.pdf?.destroy?.().catch(() => {});
+      bookInfo = await inspectBookPdf(file);
+      renderFlashcards();
+    } catch (err) {
+      if (statusEl) {
+        statusEl.hidden = false;
+        statusEl.className = 'anki-status is-error';
+        statusEl.innerHTML = `<i class="bi bi-exclamation-triangle me-1"></i>${escapeHtml(err?.message || 'Could not inspect this PDF.')}`;
+      }
+    }
+  };
+
+  const fileInput = $('#bookFileInput');
+  const dropZone = $('#bookDropZone');
+  $('#bookPickBtn')?.addEventListener('click', () => fileInput?.click());
+  fileInput?.addEventListener('change', () => handleBookBlob(fileInput.files?.[0]));
+  dropZone?.addEventListener('dragover', (e) => { e.preventDefault(); dropZone.classList.add('is-over'); });
+  dropZone?.addEventListener('dragleave', () => dropZone.classList.remove('is-over'));
+  dropZone?.addEventListener('drop', (e) => {
+    e.preventDefault();
+    dropZone.classList.remove('is-over');
+    handleBookBlob(e.dataTransfer?.files?.[0]);
+  });
+
+  page.querySelectorAll('[data-book-lib]').forEach((btn) =>
+    btn.addEventListener('click', async () => {
+      const doc = libraryPdfs.find((d) => d.id === btn.dataset.bookLib);
+      if (!doc) return;
+      const fileRec = await db.get('files', doc.fileId || doc.id).catch(() => null);
+      if (!fileRec?.blob) {
+        toast('Original PDF file is not stored locally on this device — choose it with "Choose PDF" instead.', 'warning', 3600);
+        return;
+      }
+      handleBookBlob(fileRec.blob, doc.name || 'Library Book.pdf');
+    }),
+  );
+
+  const updateConvertCount = () => {
+    const btn = $('#bookConvertBtn');
+    if (!btn || !bookInfo || bookRunning) return;
+    const checkedIds = new Set([...page.querySelectorAll('[data-book-ch]:checked')].map((x) => x.dataset.bookCh));
+    const sel = bookInfo.chapters.filter((ch) => checkedIds.has(ch.id));
+    const pages = sel.reduce((s, ch) => s + Math.max(0, ch.endPage - ch.startPage + 1), 0);
+    btn.disabled = sel.length === 0;
+    btn.innerHTML = `<i class="bi bi-magic me-1"></i>Convert ${sel.length} chapter${sel.length === 1 ? '' : 's'} (${pages.toLocaleString()} pp.)`;
+  };
+  page.querySelectorAll('[data-book-ch]').forEach((cb) => cb.addEventListener('change', updateConvertCount));
+  $('#bookSelAll')?.addEventListener('click', () => { page.querySelectorAll('[data-book-ch]').forEach((cb) => (cb.checked = true)); updateConvertCount(); });
+  $('#bookSelNone')?.addEventListener('click', () => { page.querySelectorAll('[data-book-ch]').forEach((cb) => (cb.checked = false)); updateConvertCount(); });
+  if (bookInfo && !bookRunning) updateConvertCount();
+
+  $('#bookStopBtn')?.addEventListener('click', () => {
+    if (bookSignal) bookSignal.aborted = true;
+  });
+
+  $('#bookConvertBtn')?.addEventListener('click', async () => {
+    if (!bookInfo || bookRunning) return;
+    const checkedIds = new Set([...page.querySelectorAll('[data-book-ch]:checked')].map((x) => x.dataset.bookCh));
+    const chapters = bookInfo.chapters.filter((ch) => checkedIds.has(ch.id));
+    if (!chapters.length) return;
+    const mode = page.querySelector('input[name="bookSynthMode"]:checked')?.value || 'ai';
+    const captureVisuals = Boolean($('#bookKeepVisuals')?.checked);
+
+    bookRunning = true;
+    bookSignal = { aborted: false };
+    const statusEl = $('#bookStatus');
+    const progTrack = $('#bookProgTrack');
+    const progFill = $('#bookProgFill');
+    const convertBtn = $('#bookConvertBtn');
+    if (convertBtn) {
+      convertBtn.disabled = true;
+      convertBtn.innerHTML = `<span class="spinner-border spinner-border-sm me-1" role="status" aria-hidden="true"></span>Converting…`;
+    }
+    if (progTrack) progTrack.hidden = false;
+    if (statusEl) {
+      statusEl.hidden = false;
+      statusEl.className = 'anki-status';
+      statusEl.innerHTML = `<span class="spinner-border spinner-border-sm me-2" role="status" aria-hidden="true"></span><span>Starting ${mode === 'ai' ? 'AI' : 'instant offline'} synthesis…</span>`;
+    }
+    // Insert a live Stop button right beside Convert so the user can pause anytime without losing saved cards
+    let stopBtn = $('#bookStopBtn');
+    if (!stopBtn && convertBtn?.parentElement) {
+      stopBtn = document.createElement('button');
+      stopBtn.type = 'button';
+      stopBtn.id = 'bookStopBtn';
+      stopBtn.className = 'btn btn-outline-danger btn-sm';
+      stopBtn.innerHTML = `<i class="bi bi-stop-circle me-1"></i>Stop &amp; Keep Saved`;
+      stopBtn.addEventListener('click', () => { if (bookSignal) bookSignal.aborted = true; });
+      convertBtn.parentElement.prepend(stopBtn);
+    }
+
+    try {
+      const { synthesizeBookToAnki } = await import('./book-to-anki.js');
+      const res = await synthesizeBookToAnki({
+        pdf: bookInfo.pdf,
+        pdfjsLib: bookInfo.pdfjsLib,
+        bookTitle: bookInfo.bookTitle,
+        chapters,
+        mode,
+        captureVisuals,
+        exam: state.settings.exam || 'step1',
+        signal: bookSignal,
+        onProgress: ({ pagesDone, totalPages, cardsAdded, visualsCaptured, message }) => {
+          const pct = totalPages ? Math.min(100, Math.round((pagesDone / totalPages) * 100)) : 0;
+          if (progFill) progFill.style.width = `${pct}%`;
+          if (statusEl) {
+            statusEl.innerHTML = `<span class="spinner-border spinner-border-sm me-2" role="status" aria-hidden="true"></span><span>${escapeHtml(message)} · <strong>${cardsAdded.toLocaleString()}</strong> cards &amp; <strong>${visualsCaptured.toLocaleString()}</strong> visuals saved (${pct}%)</span>`;
+          }
+        },
+      });
+      await updateDueBadge();
+      bookRunning = false;
+      bookSignal = null;
+      bookOpen = false;
+      bookInfo?.pdf?.destroy?.().catch(() => {});
+      bookInfo = null;
+      viewMode = 'decks';
+      toast(
+        `${res.aborted ? 'Stopped early — kept' : 'Added'} ${res.cardsAdded.toLocaleString()} cards & ${res.visualsCaptured.toLocaleString()} high-res visuals from ${res.pagesDone.toLocaleString()} pages!`,
+        'success',
+        4200,
+      );
+      renderFlashcards();
+    } catch (err) {
+      bookRunning = false;
+      bookSignal = null;
+      if (convertBtn) {
+        convertBtn.disabled = false;
+        convertBtn.innerHTML = `<i class="bi bi-magic me-1"></i>Convert to Anki`;
+      }
+      stopBtn?.remove();
+      if (statusEl) {
+        statusEl.hidden = false;
+        statusEl.className = 'anki-status is-error';
+        statusEl.innerHTML = `<i class="bi bi-exclamation-triangle me-1"></i>${escapeHtml(err?.message || 'Book conversion failed.')}`;
+      }
+    }
+  });
+}
+
 async function renderReview() {
   const page = $('#flashcardsPage');
   detachReviewKeys();
+  revokeMediaUrls();
   const card = session.queue[0];
   if (!card) {
     saveResumeCard(session.deckKey, null);
@@ -804,6 +1153,7 @@ async function renderReview() {
             ? `<div class="anki-study-ans-box">
                 <div class="anki-study-ans-head"><i class="bi bi-info-circle-fill me-1"></i>Answer &amp; Explanation</div>
                 <div class="anki-study-ans-body">${formatCardFace(clean.a)}</div>
+                ${card.mediaId || (Array.isArray(card.mediaIds) && card.mediaIds.length) ? `<div class="anki-card-media" id="reviewCardMedia"></div>` : ''}
                 ${
                   hasWhy && !editingWhy
                     ? `<div class="anki-why-box">
@@ -851,6 +1201,8 @@ async function renderReview() {
         }
       </div>
     </div>`;
+
+  if (session.shown) mountCardMedia($('#reviewCardMedia'), card);
 
   const goNextCard = () => {
     if (!session || session.queue.length <= 1) return;
