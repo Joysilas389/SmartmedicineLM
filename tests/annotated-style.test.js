@@ -97,3 +97,28 @@ test('a parsed question keeps synthesis, contrasts, therapy and recall', () => {
   assert.match(q.therapy, /vancomycin/);
   assert.equal(q.recall.length, 3);
 });
+
+test('non-age USMLE basic-science/research MCQs (spaced or glued options) trigger annotated vignette mode', () => {
+  const spaced =
+    'Highlight clues and distractions as well. Pharmacology researchers develop a novel immunotherapy to treat malignancies. In this therapy, T lymphocytes are harvested from patients with a malignancy and genetically modified to express a chimeric antigen receptor targeting CD19. Use of this treatment is most likely to have which of the following potential complications?\nA. Autoimmune endocrinopathy\nB. Graft versus host disease\nC. Hypogammaglobulinemia\nD. Myelofibrosis\nE. Prolonged myelosuppression';
+  const glued =
+    'Pharmacology researchers develop a novel immunotherapy to treat malignancies. In this therapy, T lymphocytes are harvested from patients and modified to express a chimeric antigen receptor targeting CD19. Use of this treatment is most likely to have which of the following potential complications? AAutoimmune endocrinopathyBGraft versus host diseaseCHypogammaglobulinemiaDMyelofibrosisEProlonged myelosuppression Submit answers QID15048';
+  assert.equal(isPastedVignette(spaced), true);
+  assert.equal(detectIntent(spaced), 'vignette');
+  assert.equal(isPastedVignette(glued), true);
+  assert.equal(detectIntent(glued), 'vignette');
+});
+
+test('cleanSearchStem strips Qbank UI boilerplate, splits glued options, and isolates stem from distractors', async () => {
+  const { cleanSearchStem } = await import('../frontend/js/retrieval.js');
+  const raw =
+    'Highlight clues and distractions as well. Pharmacology researchers modify a chimeric antigen receptor to recognize CD19. Which complication is most likely? AAutoimmune endocrinopathyBGraft versus host diseaseCHypogammaglobulinemiaDMyelofibrosisEProlonged myelosuppression Submit answers Select all that apply. QID15048SubjectImmunology';
+  const { full, stem } = cleanSearchStem(raw);
+  assert.ok(!full.includes('QID15048'), 'QID boilerplate should be stripped');
+  assert.ok(!full.includes('Submit answers'), 'Submit answers boilerplate should be stripped');
+  assert.ok(!full.toLowerCase().includes('highlight clues'), 'leading prompt prefix should be stripped');
+  assert.ok(full.includes('Hypogammaglobulinemia'), 'glued option should be separated cleanly');
+  assert.ok(stem.includes('CD19') && stem.includes('chimeric antigen receptor'), 'stem must keep core medical clues');
+  assert.ok(!stem.includes('Myelofibrosis'), 'wrong MCQ distractors should stay out of coverage stem');
+});
+
