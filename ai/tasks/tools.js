@@ -489,42 +489,5 @@ Shape: {"why":"...","chain":"...","check":"..."}`,
   };
 }
 
-/* ------------------------------------------------------------------ book-to-anki dense page synthesizer */
-export function buildBookCardsRequest(body = {}) {
-  const bookTitle = line(body.bookTitle, 140) || 'Medical Book';
-  const chapter = line(body.chapter, 140) || 'Chapter';
-  const pages = text(body.text, 12000);
-  if (pages.length < 40) return { error: 'Not enough readable text on these pages to synthesize cards.' };
-  const exam = examOf(body.exam);
-  const maxCards = Math.min(26, Math.max(6, Math.round(Number(body.maxCards) || 20)));
-  const alreadyCovered = Array.isArray(body.alreadyCovered)
-    ? body.alreadyCovered.map((x) => line(x, 110)).filter(Boolean).slice(0, 40)
-    : [];
-  const maxTokens = 3600;
-  const continuationNote = alreadyCovered.length
-    ? `\nCONTINUATION SWEEP — ALREADY COVERED (DO NOT REPEAT THESE):\n- ${alreadyCovered.join('\n- ')}\nExtract ONLY the remaining uncovered concepts, subtopics, drugs, diagnostic criteria, thresholds, mechanisms, and clinical pearls from the pages below so ZERO concepts are missed.`
-    : '';
-  return {
-    system: `You are SmartMedicineLM's fast, exhaustive medical textbook-to-Anki synthesizer for ${EXAMS[exam].label}.
-Untangle dense textbook pages into crisp, atomic flashcards that build DEEP FIRST-PRINCIPLES UNDERSTANDING — never skipping any testable concept, subtopic, disease, drug, mechanism, lab threshold, red flag, or pearl.
-${ACCURACY}
-Rules:
-1. Cover EVERY heading, bold term, disease, drug/side-effect, threshold, discriminator, table fact, and pearl.
-2. Untangle dense paragraphs into atomic single-concept cards: mix Cloze (\`{{c1::key term}}\`) and sharp clinical Q&A. Keep each face short & phone-scannable (1–2 crisp lines).
-3. SmartMedicineLM Understanding on EVERY card (tight & high-signal, zero fluff):
-   - \`why\`: 1–2 plain-English sentences giving the physical/mechanistic mental picture so the learner can derive the answer if memory slips.
-   - \`chain\`: Short causal arrow chain (\`Trigger → Mechanism → Finding/Action\`).
-   - \`check\`: Short 1-line "Derive WHY" question shown before flipping.
-4. Record exact \`page\` integer from \`[PAGE N]\`, subtopic \`section\` inside "${chapter}", \`yield\` ("high"|"medium"|"low"), and 1–2 short \`tags\`.
-5. Output up to ${maxCards} non-overlapping cards. List distinct subtopics covered in \`topicsCovered\`. Set \`hasMore: true\` ONLY if major testable concepts still remain uncovered (otherwise \`false\`).
-${jsonBudgetGuide(maxTokens, 'keep every field concise and atomic so the JSON closes cleanly and fast')}
-${JSON_ONLY}
-Shape: {"topicsCovered":["..."],"hasMore":false,"cards":[{"q":"...","a":"...","type":"cloze|basic","section":"...","page":1,"yield":"high|medium|low","why":"...","chain":"...","check":"...","tags":["..."]}]}`,
-    messages: [{ role: 'user', content: `Book: ${bookTitle}\nChapter: ${chapter}${continuationNote}\n\n${pages}` }],
-    maxTokens,
-    temperature: 0.2,
-  };
-}
-
-export const TOOL_TASKS = { bookcards: buildBookCardsRequest, cardwhy: buildCardWhyRequest, scene3d: buildScene3DRequest, examq: buildExamQuestionRequest, answercheck: buildAnswerCheckRequest, bookpick: buildBookPickRequest, pairs: buildPairsRequest, sim: buildSimRequest, dialogue: buildDialogueRequest, ecg: buildEcgRequest, physio: buildPhysioRequest, calc: buildCalcRequest, mech: buildMechRequest, diagnostics: buildDiagnosticsRequest, detective: buildDetectiveRequest, visual: buildVisualRequest };
+export const TOOL_TASKS = { cardwhy: buildCardWhyRequest, scene3d: buildScene3DRequest, examq: buildExamQuestionRequest, answercheck: buildAnswerCheckRequest, bookpick: buildBookPickRequest, pairs: buildPairsRequest, sim: buildSimRequest, dialogue: buildDialogueRequest, ecg: buildEcgRequest, physio: buildPhysioRequest, calc: buildCalcRequest, mech: buildMechRequest, diagnostics: buildDiagnosticsRequest, detective: buildDetectiveRequest, visual: buildVisualRequest };
 

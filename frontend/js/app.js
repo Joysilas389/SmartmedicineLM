@@ -432,11 +432,6 @@ async function boot() {
     if (!document.querySelector('#view-chat:not([hidden]) .msg') && !document.querySelector('.view:not([hidden]) .q-card')) route();
   });
   setTimeout(scheduleIndexing, 3000); // index existing documents by meaning in the background
-  try {
-    if (localStorage.getItem('sm_book_anki_job_v1')) {
-      import('./book-to-anki.js').then((m) => m.autoResumeBookJobIfNeeded(() => updateDueBadge().catch(() => {}))).catch(() => {});
-    }
-  } catch { /* ignore */ }
   // Instant repeat visits and offline use: the app is served from the phone (sw.js); a new
   // version downloads in the background as a complete set, then a "Refresh" offer appears.
   if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
