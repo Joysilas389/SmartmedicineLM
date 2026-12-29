@@ -152,28 +152,71 @@ async function rememberPageOffsets(chunks) {
  * question the library does not cover returns nothing (and the answer can use the web instead)
  * rather than the least-bad passages.
  */
+/**
+ * Cleans pasted Qbank questions for Library retrieval:
+ * - Strips Qbank UI chrome (`Submit answers`, `Select all that apply`, `QID15048...`, `Explanation`)
+ *   and leading study-prompt wrappers (`Highlight clues and distractions...`).
+ * - Separates glued option strings (`AAutoimmune...BGraft...`) so words tokenize cleanly.
+ * - Returns both `full` (for BM25 scoring) and `stem` (question body before A–E options, so 4 wrong
+ *   distractor choices never dilute distinctiveCoverage and hide the exact First Aid page).
+ */
+export function cleanSearchStem(raw = '') {
+  let s = String(raw || '')
+    .replace(/[\u2010-\u2015\u2212]/g, '-')
+    .replace(/[\u00a0\u2000-\u200b\u202f]/g, ' ')
+    .replace(/⇄/g, ' ')
+    .replace(/\bQID\s*\d+[\s\S]*$/i, ' ')
+    .replace(/\bSubmit answers\b[\s\S]*$/i, ' ')
+    .replace(/\bSelect all that apply[^\n.]*\.?/gi, ' ')
+    .replace(/^\s*(?:highlight\s+clues(?:\s+and\s+distract(?:ors|ions))?[^.!?\n]*[.!?\n]+|explain\s+(?:this|from)[^.!?\n]*[.!?\n]+)/i, ' ')
+    .trim();
+
+  // Separate glued Qbank answer choices like "AAutoimmune endocrinopathyBGraft versus host"
+  s = s.replace(/(?<=[a-z.?])\s*([A-E])([A-Z][a-z]{2,})/g, '\n$1. $2');
+
+  // Split stem vs A-E answer options block
+  const optStart = s.search(/(?:\n|\?\s*)\s*\(?A[.)]\s+[A-Z]/);
+  const stem = optStart > 40 ? s.slice(0, optStart).trim() : s;
+  return { full: s.replace(/\s+/g, ' ').trim(), stem: stem.replace(/\s+/g, ' ').trim() };
+}
+
 export async function search(query, { docIds = null, k = 6, pinned = null, minScore = 1.2, strict = true, minCoverage = 0.3 } = {}) {
   const idx = index || (warming && (await warming)) || (await buildIndex());
   const allowed = docIds && docIds.length ? new Set(docIds) : null;
-  // In a long vignette, sentences that only rule things out ("does not use tobacco", "review of
-  // systems is negative") say nothing about which page to study: leave them out of the search.
-  const stem = String(query);
-  const clueText =
-    stem.split(/\s+/).length > 60
-      ? stem
+  // Clean Qbank boilerplate & separate glued options; for long vignettes, drop pure negative-history
+  // filler sentences and compute coverage on the stem so 4 wrong MCQ options don't drown out the clue.
+  const { full: cleanedFull, stem: cleanedStem } = cleanSearchStem(query);
+  const dropNegatives = (txt) =>
+    txt.split(/\s+/).length > 50
+      ? txt
           .split(/(?<=[.!?])\s+/)
           .filter((sn) => !/\b(does not|do not|denies|no (history|known|significant)|negative|unremarkable|feels well|is otherwise healthy|non-?contributory)\b/i.test(sn))
           .join(' ')
-      : stem;
-  const SETTING = new Set(['volunteer', 'hospital', 'office', 'clinic', 'checkup', 'check', 'visit', 'come', 'comes', 'brought', 'emergency', 'department', 'work', 'job', 'starting', 'start', 'prior', 'routine', 'examination', 'physical', 'appointment', 'health', 'healthy', 'year', 'old', 'woman', 'man', 'boy', 'girl', 'patient', 'history', 'following', 'most', 'likely', 'responsible', 'finding', 'type', 'types', 'cell', 'cells'].map((w) => tokenize(w)[0]).filter(Boolean));
-  const allTokens = [...new Set(tokenize(clueText))];
-  const base = allTokens.length >= 18 ? allTokens.filter((t) => !SETTING.has(t)) : allTokens;
-  // A pasted vignette has many rare words (setting, social history) no single page shares; judge
-  // pages on a wider set of its distinctive terms with a lower bar, and let BM25 rank the clues.
-  const longQuery = allTokens.length >= 18;
-  const effMin = longQuery ? Math.min(minCoverage, 0.15) : minCoverage;
-  const topTerms = longQuery ? 14 : 8;
-  const qTokens = expand(base);
+      : txt;
+  const clueStem = dropNegatives(cleanedStem);
+  const clueFull = dropNegatives(cleanedFull);
+
+  const SETTING = new Set([
+    'volunteer', 'hospital', 'office', 'clinic', 'checkup', 'check', 'visit', 'come', 'comes', 'brought',
+    'emergency', 'department', 'work', 'job', 'starting', 'start', 'prior', 'routine', 'examination',
+    'physical', 'appointment', 'health', 'healthy', 'year', 'old', 'woman', 'man', 'boy', 'girl',
+    'patient', 'patients', 'history', 'following', 'most', 'likely', 'responsible', 'finding', 'type',
+    'types', 'cell', 'cells', 'researcher', 'researchers', 'experiment', 'experiments', 'novel',
+    'develop', 'harvest', 'harvested', 'modify', 'modified', 'expand', 'expanded', 'infuse', 'infused',
+    'treatment', 'therapy', 'potential', 'complication', 'complications', 'highlight', 'clue', 'clues',
+    'distraction', 'distractions', 'distractor', 'distractors', 'explain', 'explanation', 'submit', 'answer', 'answers',
+  ].map((w) => tokenize(w)[0]).filter(Boolean));
+
+  const stemTokens = [...new Set(tokenize(clueStem))];
+  const allTokens = [...new Set(tokenize(clueFull))];
+  const base = stemTokens.length >= 14 ? stemTokens.filter((t) => !SETTING.has(t)) : stemTokens;
+  const scoreBase = allTokens.length >= 18 ? allTokens.filter((t) => !SETTING.has(t)) : allTokens;
+  // A pasted vignette has many narrative words no single page shares; judge pages on its distinctive
+  // stem clues with a lower bar, while letting BM25 score matches from both stem and answer options.
+  const longQuery = allTokens.length >= 18 || stemTokens.length >= 14;
+  const effMin = longQuery ? Math.min(minCoverage, 0.14) : minCoverage;
+  const topTerms = longQuery ? 12 : 8;
+  const qTokens = expand(scoreBase.length ? scoreBase : allTokens);
   // synonyms count as the term they expand (a passage saying "renal" covers "kidney")
   const synonymsOf = new Map(base.map((t) => [t, new Set(expand([t]))]));
   const k1 = 1.4;
@@ -199,7 +242,11 @@ export async function search(query, { docIds = null, k = 6, pinned = null, minSc
     }
     if (score < minScore) continue;
     const coverage = distinctiveCoverage(base, (t) => [...synonymsOf.get(t)].some((x) => tf.has(x)), (t) => idx.df.get(t) || 0, idx.n, topTerms);
-    if (strict && !isRelevant({ coverage }, { minCoverage: effMin })) continue;
+    // For long exam vignettes/MCQs, a page with strong high-IDF BM25 score + >=2 matched medical terms
+    // (e.g. "CD19" + "hypogammaglobulinemia" or "chimeric antigen receptor") is genuinely relevant even
+    // when the stem has lots of narrative/research prose.
+    const strongEntityHit = longQuery && matched >= 2 && score >= 6.5;
+    if (strict && !strongEntityHit && !isRelevant({ coverage }, { minCoverage: effMin })) continue;
     scored.push({ chunk, score, coverage });
   }
 

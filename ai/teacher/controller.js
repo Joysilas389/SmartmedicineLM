@@ -47,7 +47,7 @@ export function detectIntent(text = '', hasImages = false) {
   if (/\b(test|quiz|examine|drill|grill) me\b|\bask me (some |a few )?questions\b|\bactive recall\b/.test(t)) return 'recall';
   // A pasted question stem is a vignette even when it contains words like "review of systems".
   if (/^(please )?guide me through (this|the|that) (question|case|vignette)\b/.test(t)) return 'guide';
-  if (isPastedVignette(t)) return 'vignette';
+  if (isPastedVignette(text)) return 'vignette';
   if (/absolute zero|from zero|from scratch|know nothing|from the (very )?(beginning|start)|first principles|\bteach me\b/.test(t)) return 'learn';
   if (/\b\d+[- ]?min(ute)?s?\b|\bquick (review|recap|summary)\b|\brecap\b|\breview\b|\brevise\b|\bsummar(y|ise|ize)\b|\bhigh[- ]yield (points|facts)\b/.test(t)) return 'review';
   if (hasImages) return 'image';
@@ -73,7 +73,7 @@ export function resolveMode(controls = {}, text = '', hasImages = false) {
   // Illustrated notes cannot annotate an attached image; the image teacher takes it.
   // A pasted question stem always gets the clinical-reasoning case breakdown, whatever general
   // teaching mode (Learn, Review, Explain…) happens to be selected.
-  if (!hasImages && ['learn', 'review', 'standard', 'concise'].includes(chosen) && isPastedVignette(text.toLowerCase().replace(/\s+/g, ' ').trim())) return 'vignette';
+  if (!hasImages && ['learn', 'review', 'standard', 'concise'].includes(chosen) && isPastedVignette(text)) return 'vignette';
   if (chosen !== 'auto' && chosen !== 'booklet' && chosen !== 'spoterror' && MODES.includes(chosen)) return chosen;
   return detectIntent(text, hasImages);
 }
