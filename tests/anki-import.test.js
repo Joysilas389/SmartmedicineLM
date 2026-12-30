@@ -265,3 +265,41 @@ test('TOOL_TASKS.cardwhy builds a low-token first-principles WHY anchor request 
   assert.match(chatJs, /renderCardReturnBar/);
   assert.match(chatJs, /onChatCreated/);
 });
+
+test('extractCardsFromAnkiDb maps named Anki models (Front/Back/Why/Bedside, Past Question, Read, Cloze) cleanly', () => {
+  const models = {
+    10: { name: 'AnaesPrim Card', flds: ['Key', 'Topic', 'Kind', 'KindId', 'Front', 'FrontImages', 'Back', 'Why', 'Bedside', 'Note', 'Images', 'Source'].map((name) => ({ name })) },
+    20: { name: 'AnaesPrim Past Question', flds: ['Key', 'Topic', 'Kind', 'KindId', 'Stem', 'Options', 'Answered', 'Explain', 'Papers', 'Source'].map((name) => ({ name })) },
+  };
+  const mockDb = {
+    exec(sql) {
+      if (sql.includes('FROM col')) {
+        return [{ values: [[JSON.stringify({ 1: { name: 'Anaesthesia Primaries::01 Pharmacology' } }), JSON.stringify(models)]] }];
+      }
+      if (sql.includes('FROM notes')) {
+        return [{
+          values: [
+            [1001, 10, ['21|K|propofol', 'IV Drugs', 'Key concept', 'kc', 'Why does propofol drop BP?', '', 'Vasodilation + myocardial depression.', 'Reduces SVR via direct smooth-muscle relaxation and blunts baroreflex.', 'Titrate slowly in elderly.', '', '<img src="propofol_bp.png">', 'Update in Anaesthesia'].join('\x1f'), 'core'],
+            [1002, 20, ['v|glyco', 'Pharmacology', 'Past question', 'past', '<p>Which antimuscarinic avoids CNS confusion?</p>', '<ol type="A"><li>Atropine</li><li>Glycopyrronium</li></ol>', '', '<p><b>Answer: B.</b> Quaternary amine cannot cross BBB.</p>', 'GCPS Mar 2025', 'Recalled'].join('\x1f'), 'past'],
+          ],
+        }];
+      }
+      if (sql.includes('FROM cards')) {
+        return [{ values: [[1001, 1, 0, 0, 0, 0], [1002, 1, 0, 0, 0, 0]] }];
+      }
+      return [];
+    },
+  };
+  const { cards } = extractCardsFromAnkiDb(mockDb, 'Primaries');
+  assert.equal(cards.length, 2);
+  assert.equal(cards[0].q, 'Why does propofol drop BP?');
+  assert.ok(!cards[0].q.includes('21|K|'), 'Key metadata must never leak into Question');
+  assert.match(cards[0].why, /baroreflex/);
+  assert.match(cards[0].a, /Bedside: Titrate slowly/);
+  assert.deepEqual(cards[0].mediaNames, ['propofol_bp.png']);
+  assert.match(cards[1].q, /A\. Atropine/);
+  assert.match(cards[1].q, /B\. Glycopyrronium/);
+  assert.match(cards[1].a, /Quaternary amine/);
+  assert.match(cards[1].a, /GCPS Mar 2025/);
+});
+
