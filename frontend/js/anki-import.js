@@ -271,15 +271,35 @@ const isIdField = (raw) => NUMERIC_ID_RE.test(cleanAnkiHtml(raw));
  * Supports both classic Anki 2.0/2.1 (`col.decks` JSON) and Anki 2.1.50+ (`decks` table),
  * plus note types (like JAnki/AnKing) where field 0 is a numeric Note ID and field 1+ holds Cloze text.
  */
+function formatAnkiOptionsHtml(html = '') {
+  const items = [...String(html || '').matchAll(/<li[^>]*>([\s\S]*?)<\/li>/gi)].map((m) => cleanAnkiHtml(m[1])).filter(Boolean);
+  if (items.length >= 2) {
+    const letters = 'ABCDEFGHIJ';
+    return items.map((txt, i) => `${letters[i] || i + 1}. ${txt}`).join('\n');
+  }
+  return cleanAnkiHtml(html);
+}
+
+const META_FIELDS = new Set(['key', 'id', 'note id', 'noteid', 'topic', 'kind', 'kindid', 'images', 'frontimages', 'tags', 'sort']);
+
 export function extractCardsFromAnkiDb(sqlDb, fallbackDeckName = 'Anki Deck') {
-  // 1. Read deck map (did -> deck name)
+  // 1. Read deck map (did -> deck name) and model field map (mid -> [lowercase field names])
   const deckMap = new Map();
+  const modelFields = new Map();
   try {
     const res = sqlDb.exec('SELECT decks, models FROM col LIMIT 1');
     if (res[0]?.values?.[0]?.[0]) {
       const parsed = JSON.parse(res[0].values[0][0]);
       for (const [id, info] of Object.entries(parsed || {})) {
         if (info?.name) deckMap.set(String(id), String(info.name));
+      }
+    }
+    if (res[0]?.values?.[0]?.[1]) {
+      const parsedModels = JSON.parse(res[0].values[0][1]);
+      for (const [id, info] of Object.entries(parsedModels || {})) {
+        if (Array.isArray(info?.flds)) {
+          modelFields.set(String(id), info.flds.map((f) => String(f?.name || '').trim().toLowerCase()));
+        }
       }
     }
   } catch {
@@ -289,7 +309,6 @@ export function extractCardsFromAnkiDb(sqlDb, fallbackDeckName = 'Anki Deck') {
     try {
       const res = sqlDb.exec('SELECT id, name FROM decks');
       for (const [id, name] of res[0]?.values || []) {
-        // Anki 2.1.50 uses \x1f as deck hierarchy separator in `decks.name`
         deckMap.set(String(id), String(name || '').replace(/\x1f/g, '::'));
       }
     } catch {
@@ -297,11 +316,23 @@ export function extractCardsFromAnkiDb(sqlDb, fallbackDeckName = 'Anki Deck') {
     }
   }
 
-  // 2. Read all notes into a fast Map (nid -> { fields, tags })
+  // 2. Read all notes into a fast Map (nid -> { mid, fields, tags })
   const noteMap = new Map();
-  const notesRes = sqlDb.exec('SELECT id, flds, tags FROM notes');
-  for (const [id, flds, tags] of notesRes[0]?.values || []) {
+  let notesRows = [];
+  let hasMid = true;
+  try {
+    const notesRes = sqlDb.exec('SELECT id, mid, flds, tags FROM notes');
+    notesRows = notesRes[0]?.values || [];
+    if (notesRows.length && notesRows[0].length < 4) hasMid = false;
+  } catch {
+    hasMid = false;
+    const notesRes = sqlDb.exec('SELECT id, flds, tags FROM notes');
+    notesRows = notesRes[0]?.values || [];
+  }
+  for (const row of notesRows) {
+    const [id, mid, flds, tags] = hasMid ? row : [row[0], null, row[1], row[2]];
     noteMap.set(String(id), {
+      mid: mid != null ? String(mid) : null,
       fields: String(flds || '').split('\x1f'),
       tags: String(tags || '').trim().split(/\s+/).filter(Boolean),
     });
@@ -326,47 +357,10 @@ export function extractCardsFromAnkiDb(sqlDb, fallbackDeckName = 'Anki Deck') {
     }
 
     const fields = note.fields;
-    let q = '';
-    let a = '';
-    let extra = '';
-    let type = 'basic';
-
-    // Search ALL fields for Cloze syntax (decks like JAnki put a numeric Note ID in field 0 and Cloze text in field 1)
-    const clozeIdx = fields.findIndex((f) => {
-      CLOZE_RE.lastIndex = 0;
-      return CLOZE_RE.test(f || '');
-    });
-
-    if (clozeIdx >= 0) {
-      const clozeField = fields[clozeIdx] || '';
-      const otherExtras = fields
-        .filter((_, idx) => idx !== clozeIdx)
-        .filter((f) => !isIdField(f))
-        .map(cleanAnkiHtml)
-        .filter(Boolean);
-      const combinedExtra = otherExtras.join('\n\n');
-      CLOZE_RE.lastIndex = 0;
-      const cloze = renderClozeCard(clozeField, ord, combinedExtra);
-      if (cloze) {
-        q = cloze.q;
-        a = cloze.a;
-        extra = cloze.extra;
-        type = 'cloze';
-      }
-    } else {
-      // Basic / Reversed card — strip pure-numeric Note ID / sort fields before picking Front & Back
-      const contentFields = fields.filter((f) => cleanAnkiHtml(f) && !isIdField(f));
-      const f0 = contentFields[0] || fields[0] || '';
-      const f1 = contentFields[1] || fields[1] || '';
-      const extraFields = contentFields.slice(2).map(cleanAnkiHtml).filter(Boolean);
-      const isReversed = ord === 1 && contentFields.length >= 2;
-      q = cleanAnkiHtml(isReversed ? f1 : f0);
-      a = cleanAnkiHtml(isReversed ? f0 : f1);
-      extra = extraFields.join('\n\n');
-      if (extra) a = `${a}\n\n${extra}`.trim();
-    }
-
-    if (!q || !a) continue;
+    const fNames = note.mid ? modelFields.get(note.mid) : null;
+    const byName = fNames && fNames.length === fields.length
+      ? Object.fromEntries(fNames.map((nm, idx) => [nm, fields[idx] || '']))
+      : null;
 
     // Collect any embedded <img src="..."> filenames referenced by this note so tables & diagrams stay intact
     const mediaNames = [];
@@ -377,10 +371,96 @@ export function extractCardsFromAnkiDb(sqlDb, fallbackDeckName = 'Anki Deck') {
       }
     }
 
+    let q = '';
+    let a = '';
+    let extra = '';
+    let why = '';
+    let type = 'basic';
+
+    // Model-aware mapping for structured Anki note types (e.g. AnaesPrim Card/Past Question/Read/Cloze, AnKing)
+    if (byName && (byName.stem !== undefined || byName.front !== undefined || (byName.title !== undefined && byName.body !== undefined))) {
+      if (byName.stem !== undefined && (byName.explain !== undefined || byName.options !== undefined)) {
+        // Past Question / MCQ note type
+        const stemTxt = cleanAnkiHtml(byName.stem);
+        const optTxt = formatAnkiOptionsHtml(byName.options || '');
+        const expTxt = cleanAnkiHtml(byName.explain || byName.answered || '');
+        const papersTxt = cleanAnkiHtml(byName.papers || '');
+        const srcTxt = cleanAnkiHtml(byName.source || '');
+        q = [stemTxt, optTxt].filter(Boolean).join('\n\n');
+        a = [expTxt, papersTxt ? `Exam record: ${papersTxt}` : '', srcTxt ? `Source: ${srcTxt}` : ''].filter(Boolean).join('\n\n');
+        why = cleanAnkiHtml(byName.why || '');
+        type = 'mcq';
+      } else if (byName.title !== undefined && byName.body !== undefined) {
+        // Read-first / Lesson note type
+        const titleTxt = cleanAnkiHtml(byName.title);
+        const topicTxt = cleanAnkiHtml(byName.topic || '');
+        const bodyTxt = cleanAnkiHtml(byName.body);
+        const checkTxt = cleanAnkiHtml(byName.check || '');
+        const srcTxt = cleanAnkiHtml(byName.source || '');
+        q = topicTxt && topicTxt.toLowerCase() !== titleTxt.toLowerCase() ? `Read first (${topicTxt}): ${titleTxt}` : `Read first: ${titleTxt}`;
+        a = [bodyTxt, checkTxt ? `Check yourself: ${checkTxt}` : '', srcTxt ? `Source: ${srcTxt}` : ''].filter(Boolean).join('\n\n');
+        type = 'read';
+      } else if (byName.front !== undefined) {
+        // Structured Front/Back/Why/Bedside card
+        q = cleanAnkiHtml(byName.front);
+        const backTxt = cleanAnkiHtml(byName.back || '');
+        const bedsideTxt = cleanAnkiHtml(byName.bedside || '');
+        const noteTxt = cleanAnkiHtml(byName.note || '');
+        const srcTxt = cleanAnkiHtml(byName.source || '');
+        why = cleanAnkiHtml(byName.why || '');
+        const baseAns = backTxt || (mediaNames.length ? 'Inspect the high-resolution figure/table below (tap image to enlarge).' : '');
+        a = [baseAns, bedsideTxt ? `Bedside: ${bedsideTxt}` : '', noteTxt, srcTxt ? `Source: ${srcTxt}` : ''].filter(Boolean).join('\n\n');
+        type = 'basic';
+      }
+    }
+
+    // Fallback / Cloze extraction (handles AnKing, JAnki, AnaesPrim Cloze, and classic Basic/Reversed decks)
+    if (!q || !a) {
+      const clozeIdx = fields.findIndex((f) => {
+        CLOZE_RE.lastIndex = 0;
+        return CLOZE_RE.test(f || '');
+      });
+
+      if (clozeIdx >= 0) {
+        const clozeField = fields[clozeIdx] || '';
+        const otherExtras = fields
+          .map((f, idx) => ({ f, idx, name: fNames?.[idx] || '' }))
+          .filter(({ f, idx, name }) => idx !== clozeIdx && !isIdField(f) && !META_FIELDS.has(name) && name !== 'why')
+          .map(({ f, name }) => {
+            const c = cleanAnkiHtml(f);
+            return c && name === 'source' ? `Source: ${c}` : c;
+          })
+          .filter(Boolean);
+        if (byName?.why) why = cleanAnkiHtml(byName.why);
+        const combinedExtra = otherExtras.join('\n\n');
+        CLOZE_RE.lastIndex = 0;
+        const cloze = renderClozeCard(clozeField, ord, combinedExtra);
+        if (cloze) {
+          q = cloze.q;
+          a = cloze.a;
+          extra = cloze.extra;
+          type = 'cloze';
+        }
+      } else {
+        const contentFields = fields.filter((f, idx) => cleanAnkiHtml(f) && !isIdField(f) && !META_FIELDS.has(fNames?.[idx] || ''));
+        const f0 = contentFields[0] || fields[0] || '';
+        const f1 = contentFields[1] || fields[1] || '';
+        const extraFields = contentFields.slice(2).map(cleanAnkiHtml).filter(Boolean);
+        const isReversed = ord === 1 && contentFields.length >= 2;
+        q = cleanAnkiHtml(isReversed ? f1 : f0);
+        a = cleanAnkiHtml(isReversed ? f0 : f1);
+        extra = extraFields.join('\n\n');
+        if (extra) a = `${a}\n\n${extra}`.trim();
+      }
+    }
+
+    if (!q || !a) continue;
+
     cards.push({
       q,
       a,
       extra,
+      why,
       deck: deckName,
       type,
       tags: note.tags,
@@ -540,6 +620,8 @@ export async function importAnkiCards(cards, { selectedDecks = null, preservePro
       q: c.q,
       a: c.a,
       extra: c.extra || '',
+      why: c.why || '',
+      whyCheck: c.why ? 'Explain WHY this happens from first principles before flipping.' : '',
       type: c.type || 'basic',
       tags: Array.isArray(c.tags) ? c.tags.slice(0, 12) : [],
       mediaId: mediaIds[0] || null,
