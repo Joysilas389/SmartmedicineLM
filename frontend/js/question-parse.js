@@ -90,6 +90,19 @@ export function normalizeQuestion(q, { rand = Math.random, uid = () => Math.rand
 
   const shuffled = shuffle(options, rand).map((o, i) => ({ ...o, id: LETTERS[i] }));
   const fc = q.flashcard && typeof q.flashcard === 'object' ? { q: str(q.flashcard.q, 300), a: str(q.flashcard.a, 600) } : null;
+  const rawLens = q.examiner_lens ?? q.examinerLens;
+  const examinerLens =
+    rawLens && typeof rawLens === 'object'
+      ? {
+          testing: str(rawLens.testing, 400),
+          contrastOrSimilarity: str(rawLens.contrast_or_similarity ?? rawLens.contrastOrSimilarity, 450),
+          mustKeepInMind: (Array.isArray(rawLens.must_keep_in_mind ?? rawLens.mustKeepInMind) ? (rawLens.must_keep_in_mind ?? rawLens.mustKeepInMind) : [])
+            .map((m) => str(m, 260))
+            .filter(Boolean)
+            .slice(0, 5),
+        }
+      : null;
+  const hasLens = Boolean(examinerLens && (examinerLens.testing || examinerLens.contrastOrSimilarity || examinerLens.mustKeepInMind.length));
   return {
     id: `q_${uid()}`,
     concept: str(q.concept, 80) || 'General',
@@ -99,6 +112,7 @@ export function normalizeQuestion(q, { rand = Math.random, uid = () => Math.rand
     stem,
     options: shuffled,
     answer: shuffled.find((o) => o.correct).id,
+    examinerLens: hasLens ? examinerLens : null,
     clues: parseClues(q.clues, stem),
     synthesis: str(q.synthesis, 500),
     contrasts: (Array.isArray(q.contrasts) ? q.contrasts : [])

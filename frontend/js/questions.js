@@ -892,6 +892,21 @@ async function renderReveal(host, q, a) {
 
     <section class="rv-section"><h4>Why ${correct.id} is right</h4><p>${escapeHtml(correct.explanation)}</p></section>
 
+    ${
+      q.examinerLens
+        ? `<div class="callout callout-examiner"><div class="callout-title"><i class="bi bi-eye"></i>What the examiner is testing</div>
+          <ul class="examiner-list">
+            ${q.examinerLens.testing ? `<li><b>Concept / idea tested:</b> ${escapeHtml(q.examinerLens.testing)}</li>` : ''}
+            ${q.examinerLens.contrastOrSimilarity ? `<li><b>Contrast / similarity:</b> ${escapeHtml(q.examinerLens.contrastOrSimilarity)}</li>` : ''}
+            ${
+              q.examinerLens.mustKeepInMind?.length
+                ? `<li><b>Keep in mind at all times (micro-details):</b><ul>${q.examinerLens.mustKeepInMind.map((m) => `<li>${escapeHtml(m)}</li>`).join('')}</ul></li>`
+                : ''
+            }
+          </ul></div>`
+        : ''
+    }
+
     ${clues.length ? `<div class="callout callout-margin hand rv-margin"><div class="callout-title"><i class="bi bi-pen"></i>Clues decoded</div>
       <ul>${clues.map((c) => `<li><mark class="qclue hl-${{ decisive: 'green', red_flag: 'pink' }[c.weight] || 'yellow'}">${escapeHtml(c.text)}</mark>${c.means ? `: ${escapeHtml(c.means)}` : ''}</li>`).join('')}</ul></div>` : ''}
 

@@ -32,6 +32,7 @@ Item-writing rules:
 - Medical content must be accurate and consistent with standard US teaching.
 
 Teach like an annotated study booklet:
+- "examiner_lens": reveal the item writer's exact mind for THIS scenario: "testing" (the exact concept, principle, or 2nd/3rd-order idea being tested), "contrast_or_similarity" (the exact look-alike contrast A vs. B and single splitting clue OR shared similarity/mechanism connecting two entities), and "must_keep_in_mind" (2–4 razor-sharp testable micro-details the learner must keep in mind at all times — exact receptor/CD marker, enzyme/cofactor, chromosome/gene, nerve/artery, lab arrow, drug toxicity, or pertinent negative).
 - "clues": the 3–5 clues that decide the question. "text" must be copied word for word from the stem (a short phrase, so it can be highlighted there); "weight" is "decisive" for the finding that clinches it, "red_flag" for a trap or danger sign, otherwise "key".
 - "mechanism": first principles, from the organism, molecule or defect to every finding in the stem.
 - "contrasts": 1–2 high-yield look-alikes.
@@ -53,6 +54,11 @@ Output ONLY valid JSON (no markdown fences, no commentary) of this shape:
    {"text": "...", "correct": true, "explanation": "..."},
    {"text": "...", "correct": false, "explanation": "...", "would_be_right_if": "...", "trap": "differential_confusion"}
  ],
+ "examiner_lens": {
+   "testing": "exact concept, idea, or 2nd/3rd-order principle being tested",
+   "contrast_or_similarity": "exact contrast (A vs. B) or shared similarity/mechanism tested",
+   "must_keep_in_mind": ["exact micro-detail 1 (marker, enzyme, arrow, or trap)", "exact micro-detail 2"]
+ },
  "clues": [{"text": "exact words copied from the stem", "means": "what this clue points to and why", "weight": "key|decisive|red_flag"}],
  "mechanism": "one causal chain written as: step → step → step${exam === 'step1' ? '' : ' (for management questions, the decision chain: finding → diagnosis → risk → action)'}",
  "high_yield": "one-sentence ${e.short} takeaway",

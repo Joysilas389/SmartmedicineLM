@@ -157,6 +157,11 @@ A USMLE-style stem (age, sex, setting, history, examination with meaningful posi
 > **<letter>. <full answer>**, with one sentence on why.
 ${opts.audit ? '\nIf the source question, its stated answer or its explanation is wrong, ambiguous or outdated, add a > [!CORRECTION] callout that states the error, the correct fact and why. Never invent an error.' : ''}
 
+> [!EXAMINER]
+> - **Concept / idea tested:** exact principle, pathway, or 2nd/3rd-order leap the examiner built this scenario around.
+> - **Contrast or similarity tested:** the exact look-alike contrast (A vs. B and the single finding that splits them) OR shared similarity/mechanism linking two entities.
+> - **Keep in mind at all times (micro-details):** 2–3 exact testable micro-details (specific marker/receptor, enzyme/cofactor, gene/chromosome, nerve/artery, lab arrow, drug toxicity, or pertinent negative).
+
 If one basic-science idea underpins the question (an adhesion protein, opsonisation, a receptor), explain it first in a > [!CONCEPT] callout ("Foundational concept: …") of 2–3 sentences.
 
 ### First-principles mechanism

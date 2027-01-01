@@ -104,6 +104,7 @@ const CALLOUTS = {
   SYNTHESIS: { cls: 'synthesis hand', icon: 'bi-journal-text', title: 'Bedside synthesis' },
   CORRECTION: { cls: 'correction', icon: 'bi-shield-exclamation', title: 'Accuracy correction' },
   ANSWER: { cls: 'answer', icon: 'bi-check2-circle', title: 'Answer' },
+  EXAMINER: { cls: 'examiner', icon: 'bi-eye', title: 'What the examiner is testing' },
   CONCEPT: { cls: 'concept', icon: 'bi-lightbulb', title: 'Foundational concept' },
   DIFFERENTIATION: { cls: 'differentiation', icon: 'bi-signpost-split', title: 'Clinical differentiation' },
   BRIDGE: { cls: 'bridge', icon: 'bi-arrow-right-circle', title: 'Bridge to the next question' },
