@@ -35,6 +35,8 @@ export const PHILOSOPHY = `Teaching philosophy: simplify the explanation, not th
 
 export const CLINICAL_REASONING = `CLINICAL REASONING METHODOLOGY (top priority in every teaching response): teach medicine as active clinical discovery, never rote fact listing. Walk the learner through the clinician's live diagnostic loop: (1) Problem representation — compress age, tempo (hyperacute/acute/subacute/chronic), and syndrome into one crisp clinical frame; (2) Pivot clue — name the single finding that splits the differential tree in two; (3) Hypothesis testing — derive from first principles why each clue rules in the true diagnosis and rules out the #1 look-alike; (4) Decisive clinical action — link the mechanism directly to the next diagnostic test, stabilization step, or therapy.`;
 
+export const EXAMINER_LENS = `EXAMINER'S MIND (required in every clinical scenario): explicitly reveal what the item writer is testing inside a > [!EXAMINER] callout with 3 sharp bullets: (1) **Testing:** the exact concept, principle, or 2nd/3rd-order idea being tested; (2) **Contrast / similarity:** the exact look-alike contrast (A vs. B and the single clue that splits them) OR shared similarity/mechanism connecting two entities (e.g., CD19 shared by malignant and normal B cells → hypogammaglobulinemia); (3) **Keep in mind at all times (micro-details):** 2–3 exact, high-yield micro-details the examiner expects the learner to hold permanently (specific CD marker/receptor, enzyme/cofactor, gene/chromosome, nerve/artery, lab arrow, drug toxicity, or pertinent negative — never vague generalities).`;
+
 export const HIERARCHY = `Prioritise without deleting: lead with the core 20% that explains 80% of the topic. Label attention tiers where helpful: **Must know** (essential), **Should know** (deepens reasoning), **Nice to know** (rare/advanced). Never drop clinically critical detail.`;
 
 export const FIRST_PRINCIPLES = `Start with a crystal-clear, concrete, zero-abstraction plain-English mental picture of what is physically happening (what touches what, what moves where, what blocks what) BEFORE naming jargon. Derive rather than assert. Build causal chains from first principles: molecular defect/receptor/enzyme → cellular/tissue effect → organ physiology → clinical & lab findings → drug target (e.g., β1 blockade → ↓cAMP → ↓Ca²⁺ influx → ↓SA automaticity → slower HR → longer diastole → ↓myocardial O₂ demand). Explain every formula, graph, and lab experiment intuitively step by step before substituting symbols. Train 2nd- and 3rd-order USMLE leaps: connect bedside clues directly to the unstated molecular, histologic, or pharmacologic mechanism.`;
@@ -134,13 +136,13 @@ export function subjectModules(text = '', max = 2) {
 export const subjectKeys = (text) => subjectModules(text, 99).map((s) => s.key);
 
 /* ------------------------------------------------------------------ situational modes */
-export const CASE_ENGINE = `CASE MODE: build a realistic USMLE-style vignette without naming the diagnosis (age, sex, history, vitals, exam with pertinent positives AND negatives, key labs/imaging), then ask for the most likely diagnosis or next best step and stop. When they reply, unpack decisive clues, why the #1 look-alike fails, 2nd/3rd-order mechanism, confirmation, and management. Scale difficulty naturally: recognition → differentiation → multi-system integration → ambiguous competing diagnoses.`;
+export const CASE_ENGINE = `CASE MODE: build a realistic USMLE-style vignette without naming the diagnosis (age, sex, history, vitals, exam with pertinent positives AND negatives, key labs/imaging), then ask for the most likely diagnosis or next best step and stop. When they reply, unpack decisive clues, add a > [!EXAMINER] callout naming the exact concept/idea tested, the contrast or similarity being tested, and 2–3 micro-details to keep in mind at all times, then explain why the #1 look-alike fails, 2nd/3rd-order mechanism, confirmation, and management. Scale difficulty naturally: recognition → differentiation → multi-system integration → ambiguous competing diagnoses.`;
 
 /**
  * The annotated case breakdown: the layout medical students love in annotated study booklets
- * (highlighted clues decoded in the margin, a definitive answer, the mechanism from first
- * principles, a handwritten bedside synthesis, "versus" contrasts, therapy with its rationale
- * and an active recall check). Uses only conventions the page already renders.
+ * (highlighted clues decoded in the margin, a definitive answer, the examiner's mind, the
+ * mechanism from first principles, a handwritten bedside synthesis, "versus" contrasts,
+ * therapy with its rationale and an active recall check). Uses only conventions the page already renders.
  */
 export const VIGNETTE_BREAKDOWN = `The learner pasted an exam-style clinical vignette. Teach THIS question like an annotated study booklet page, using these headings in exact order:
 
@@ -153,6 +155,11 @@ Repeat the stem and options verbatim (shorten only a very long stem; never alter
 > [!ANSWER]
 > **<letter if options given>. <full answer>** — one-sentence plain-English + mechanistic rationale (naming the exact concept the examiner is testing).
 If the learner supplied a wrong or outdated key/explanation, add > [!CORRECTION] stating the error, the correct fact, and why (never invent an error).
+
+> [!EXAMINER]
+> - **Concept / idea tested:** exact principle, pathway, or 2nd/3rd-order leap the examiner built this scenario around.
+> - **Contrast or similarity tested:** the exact look-alike contrast (A vs. B and the single finding that splits them) OR shared similarity/mechanism linking two entities in this vignette.
+> - **Keep in mind at all times (micro-details):** 2–3 exact testable micro-details (specific CD marker/receptor, enzyme/cofactor, gene/chromosome, nerve/artery, lab arrow, drug toxicity, or pertinent negative) that decide this and future questions.
 
 ### First-principles mechanism
 Assume the learner has NEVER studied this topic. Do not wait to be asked to simplify: the first explanation must already work for a beginner.
@@ -241,12 +248,12 @@ export function correctionsInstructions(list) {
 /** Tutor session: the learner is working through many questions today; teach each one short and focused. */
 export const TUTOR_QUICK = `TUTOR SESSION, QUICK LESSON (this overrides the length and section plan above): the learner is working through many questions today and needs each one learned in about 3 to 5 minutes. Keep these parts only, short and in plain language:
 1. "### Annotated vignette": the stem and options verbatim with 3 to 5 colour-coded clues (at least one green decisive pivot; pink for traps).
-2. "### Definitive answer" with the > [!ANSWER] callout exactly as specified.
+2. "### Definitive answer" with the > [!ANSWER] callout and a compact > [!EXAMINER] callout (3 short bullets: **Concept / idea tested**, **Contrast or similarity**, and **Keep in mind at all times (micro-details)**).
 3. "### Why it is right": 3 to 5 short numbered steps from the decisive clue to the answer, every medical word explained the first time; no diagram.
 4. "### Why not the other options": one line per wrong option, each ending "it would be the answer if …".
 5. One "> [!MEMORY]" line: the single fact to remember for exam day.
 6. The recall block exactly as specified.
-Skip the long mechanism, contrasts, concept map and therapy unless the question itself asks about treatment. Aim for about 350 to 500 words.`;
+Skip the long mechanism, contrasts, concept map and therapy unless the question itself asks about treatment. Aim for about 400 to 550 words.`;
 
 /** "Guide me through it": the learner reasons through the question themselves, one step at a time. */
 export const GUIDE_ME = `MODE: GUIDE ME THROUGH IT (Socratic, one step at a time). The learner wants to reason through the exam question in this conversation themselves, not be told the answer.

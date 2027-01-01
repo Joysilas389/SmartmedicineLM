@@ -5424,6 +5424,14 @@ body.chat-focus .thread { padding-bottom: 80px; }
 [data-bs-theme="dark"] .callout-bottomline { border-left-color: #a78bfa; background: linear-gradient(90deg, rgba(167, 139, 250, .16), rgba(167, 139, 250, .05)); }
 [data-bs-theme="dark"] .callout-bottomline .callout-head { color: #ddd6fe; }
 
+/* Examiner's Mind — What the examiner is testing callout */
+.callout-examiner { border-left: 4px solid #0e7490; background: linear-gradient(90deg, rgba(14, 116, 144, .10), rgba(14, 116, 144, .03)); }
+.callout-examiner .callout-head, .callout-examiner .callout-title { color: #0f4c5c; font-weight: 800; }
+.callout-examiner .examiner-list { margin: 6px 0 0; padding-left: 18px; display: grid; gap: 6px; }
+.callout-examiner .examiner-list ul { margin: 4px 0 0; padding-left: 18px; display: grid; gap: 3px; }
+[data-bs-theme="dark"] .callout-examiner { border-left-color: #38bdf8; background: linear-gradient(90deg, rgba(56, 189, 248, .15), rgba(56, 189, 248, .04)); }
+[data-bs-theme="dark"] .callout-examiner .callout-head, [data-bs-theme="dark"] .callout-examiner .callout-title { color: #bae6fd; }
+
 /* Today Exam-Date Countdown & Daily Pacing banner */
 .today-countdown { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin: 0 0 14px; padding: 10px 14px; border-radius: 12px; border: 1px solid rgba(109, 40, 217, .28); background: rgba(109, 40, 217, .06); font-size: .88rem; }
 .today-countdown .tc-left { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }

@@ -314,8 +314,11 @@ export function buildTeachingRequest(body = {}) {
   if (teaching && !lean) staticParts.push(M.NOTEBOOK_STYLE);
   if (full) {
     if (depth !== 'quick') staticParts.push(P.HIERARCHY, P.MISCONCEPTIONS, P.ANALOGY);
-    staticParts.push(P.CROSS_LINK, P.COGNITIVE_LOAD);
-  } else if (mode === 'vignette') staticParts.push(P.CROSS_LINK);
+    staticParts.push(P.EXAMINER_LENS, P.CROSS_LINK, P.COGNITIVE_LOAD);
+  } else if (['vignette', 'case', 'compare', 'image'].includes(mode)) {
+    staticParts.push(P.EXAMINER_LENS);
+    if (mode === 'vignette') staticParts.push(P.CROSS_LINK);
+  }
   if (full && depth !== 'quick') staticParts.push(P.SYNTHESIS);
   if (policy.mermaid_diagrams && full && !hasSvg) staticParts.push(P.MINDMAP);
   staticParts.push(M.COMMIT);
